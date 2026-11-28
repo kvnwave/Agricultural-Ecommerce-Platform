@@ -1,3 +1,6 @@
+from allauth.account.forms import LoginForm as AllauthLoginForm
+from allauth.account.forms import ResetPasswordForm as AllauthResetPasswordForm
+from allauth.account.forms import ResetPasswordKeyForm as AllauthResetPasswordKeyForm
 from allauth.account.forms import SignupForm as AllauthSignupForm
 from allauth.core import context as allauth_context
 from allauth.socialaccount.forms import SignupForm as AllauthSocialSignupForm
@@ -23,16 +26,65 @@ def configure_username_field(form):
         return
     field.min_length = usernames.USERNAME_MIN_LENGTH
     field.max_length = usernames.USERNAME_MAX_LENGTH
+    # allauth's field ships minlength=1, which would win over the field rule.
+    field.widget.attrs["minlength"] = str(usernames.USERNAME_MIN_LENGTH)
     field.widget.attrs["maxlength"] = str(usernames.USERNAME_MAX_LENGTH)
     field.help_text = USERNAME_HELP_TEXT
 
 
+def configure_auth_widgets(form):
+    """Apply the shared auth page labels, classes, and placeholders."""
+
+    field = form.fields.get("email")
+    if field is not None:
+        field.label = "Email"
+        field.widget.attrs.update(
+            {
+                "class": "auth-input",
+                "placeholder": "Email Address",
+                "autocomplete": "email",
+            }
+        )
+
+    field = form.fields.get("username")
+    if field is not None:
+        field.label = "Username (optional)"
+        field.widget.attrs.update(
+            {
+                "class": "auth-input",
+                "placeholder": "e.g. farm_shop",
+                "autocomplete": "username",
+            }
+        )
+
+    password_fields = (
+        ("password1", "Password", "Password"),
+        ("password2", "Confirm password", "Confirm password"),
+    )
+    for name, label, placeholder in password_fields:
+        field = form.fields.get(name)
+        if field is not None:
+            field.label = label
+            field.widget.attrs.update(
+                {
+                    "class": "auth-input auth-input-password",
+                    "placeholder": placeholder,
+                    "autocomplete": "new-password",
+                }
+            )
+
+    field = form.fields.get("role")
+    if field is not None:
+        field.label = "Account type"
+        field.widget.attrs.update({"class": "auth-input auth-select"})
+
+
 def account_role_field(*, initial=None):
     return forms.ChoiceField(
-        choices=Profile.Role.choices,
+        choices=[("", "Account type"), *Profile.Role.choices],
         label="Account type",
         initial=initial,
-        widget=forms.RadioSelect,
+        widget=forms.Select(attrs={"class": "auth-input auth-select"}),
         help_text="Choose Farmer if you want to sell produce.",
     )
 
@@ -42,15 +94,44 @@ def save_profile_role(user, role):
     user.profile.save(update_fields=["role"])
 
 
+class LoginForm(AllauthLoginForm):
+    """allauth's email login with the marketplace auth styling."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["login"].label = "Email"
+        self.fields["login"].widget.attrs.update(
+            {
+                "class": "auth-input",
+                "placeholder": "Email Address",
+                "autocomplete": "email",
+            }
+        )
+        self.fields["password"].label = "Password"
+        self.fields["password"].widget.attrs.update(
+            {
+                "class": "auth-input auth-input-password",
+                "placeholder": "Password",
+                "autocomplete": "current-password",
+            }
+        )
+        if "remember" in self.fields:
+            self.fields["remember"].label = "Keep me logged in"
+            self.fields["remember"].widget.attrs.update(
+                {"class": "auth-checkbox-input"}
+            )
+
+
 class SignupForm(AllauthSignupForm):
     """allauth's email signup plus the marketplace account type."""
 
-    role = account_role_field(initial=Profile.Role.BUYER)
+    role = account_role_field()
     field_order = ["role", "username", "email", "password1", "password2"]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         configure_username_field(self)
+        configure_auth_widgets(self)
 
     def save(self, request):
         user = super().save(request)
@@ -67,6 +148,7 @@ class SocialSignupForm(AllauthSocialSignupForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         configure_username_field(self)
+        configure_auth_widgets(self)
         request = allauth_context.request
         role = request.session.get(SOCIAL_SIGNUP_ROLE_SESSION_KEY) if request else None
         if role in Profile.Role.values:
@@ -145,3 +227,42 @@ class ProfileForm(forms.ModelForm):
         # The URL was cached before the upload replaced or cleared the file.
         profile.__dict__.pop("avatar_url", None)
         return profile
+
+
+class ResetPasswordForm(AllauthResetPasswordForm):
+    """Password reset request with the shared auth page styling."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        field = self.fields.get("email")
+        if field is not None:
+            field.label = "Email"
+            field.widget.attrs.update(
+                {
+                    "class": "auth-input",
+                    "placeholder": "Email Address",
+                    "autocomplete": "email",
+                }
+            )
+
+
+class ResetPasswordKeyForm(AllauthResetPasswordKeyForm):
+    """Set-new-password form (from reset link) with the shared auth page styling."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        password_fields = (
+            ("password1", "New password", "New password"),
+            ("password2", "Confirm new password", "Confirm new password"),
+        )
+        for name, label, placeholder in password_fields:
+            field = self.fields.get(name)
+            if field is not None:
+                field.label = label
+                field.widget.attrs.update(
+                    {
+                        "class": "auth-input auth-input-password",
+                        "placeholder": placeholder,
+                        "autocomplete": "new-password",
+                    }
+                )

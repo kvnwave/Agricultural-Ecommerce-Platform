@@ -130,8 +130,14 @@ AUTHENTICATION_BACKENDS = [
 # Users remember their email, not the internal username Django requires.
 ACCOUNT_LOGIN_METHODS = {'email'}
 ACCOUNT_SIGNUP_FIELDS = ['username', 'email*', 'password1*', 'password2*']
-# Adds the buyer/farmer choice before allauth creates the account.
-ACCOUNT_FORMS = {'signup': 'accounts.forms.SignupForm'}
+# Adds the buyer/farmer choice before allauth creates the account and gives
+# the login fields the shared auth page styling.
+ACCOUNT_FORMS = {
+    'login': 'accounts.forms.LoginForm',
+    'signup': 'accounts.forms.SignupForm',
+    'reset_password': 'accounts.forms.ResetPasswordForm',
+    'reset_password_from_key': 'accounts.forms.ResetPasswordKeyForm',
+}
 # One username policy and generated fallback for email and social signup.
 ACCOUNT_ADAPTER = 'accounts.adapters.AccountAdapter'
 # First change is immediate; later changes wait this many days.
