@@ -162,15 +162,15 @@ must live under `templates/` and extend `base.html`.
 | --- | --- | --- |
 | `base.html` | Every page | Header, navigation, messages, blocks |
 | `listings/listings.html` | `listings_view` | Browse and filters |
-| `listings/_listing_card.html` | Included by browse and saved pages | Expects `listing` |
+| `listings/_listing_card.html` | Included by browse and saved pages | Expects `listing`; see "Browse and saved listing card" |
 | `listings/listing_detail.html` | `listing_detail` | Detail, photos, like button |
-| `listings/_like_button.html` | htmx response from `listing_like_toggle` | Expects `listing`, `is_liked` |
+| `listings/_like_button.html` | htmx response from `listing_like_toggle` | Expects `listing`, `is_liked`; `compact=True` renders the round card heart |
 | `listings/liked_listings.html` | `liked_listings` | Saved grid |
 | `listings/my_listings.html` | `my_listings` | Farmer dashboard |
 | `listings/listing_form.html` | `listing_create`, `listing_update` | Create/edit form |
 | `listings/listing_confirm_delete.html` | `listing_delete` | Delete confirmation |
 | `partials/pagination.html` | Browse, saved, dashboard | Expects `page_obj` |
-| `partials/avatar.html` | Profile and seller displays | Expects `avatar_user` or current `user` |
+| `partials/avatar.html` | Profile and seller displays | Expects `avatar_user` or current `user`; `avatar_class` overrides the default `h-10 w-10` |
 | `accounts/accounts.html` | `profile_view` | Profile and avatar upload |
 | `accounts/username_change.html` | `username_change` | Username form and cooldown |
 | `account/base_entrance.html`, `account/base_manage.html` | allauth shells | Extend `base.html` |
@@ -318,7 +318,7 @@ Context:
 | Variable | Type | Notes |
 | --- | --- | --- |
 | `page_obj` | Django `Page` | Paginated listings |
-| `listings` | list | Current page; each has `likes_total`, `category`, `farmer`, and prefetched `images` |
+| `listings` | list | Current page; each has `likes_total`, `is_liked`, `category`, `farmer`, and prefetched `images` |
 | `categories` | QuerySet | All categories, ordered by name |
 | `conditions` | list of `(value, label)` | `Listing.Condition.choices` |
 | `pricing_options` | tuple | `(("free", "Free"), ("paid", "Paid"))` |
@@ -330,6 +330,55 @@ Context:
 Use `{% url 'listing_detail' listing.public_id %}` for cards,
 `{% url 'liked_listings' %}` for saved, and `{% url 'my_listings' %}` for the
 dashboard.
+
+`is_liked` is annotated per listing with `with_is_liked` (an `Exists`
+subquery for the signed-in user; `False` for anonymous visitors). It exists
+only on querysets from the browse view; the saved page hardcodes `True`.
+Templates that need the save state on a card must pass it explicitly:
+
+```django
+{% include 'listings/_like_button.html' with listing=listing is_liked=listing.is_liked %}
+```
+
+### Browse and saved listing card
+
+`templates/listings/_listing_card.html` is shared by browse and saved pages.
+Anatomy, top to bottom:
+
+- A landscape 4:3 (`aspect-[4/3]`) cover photo (or a "No photo yet"
+  placeholder), linked to the detail page.
+- A timestamp badge (`{{ listing.created_at|age_since }}`) in the top-left
+  corner. `age_since` is a custom filter in
+  `listings/templatetags/listing_filters.py` that renders "just now" for the
+  first minute, then "X ago" via Django's `timesince`.
+- A "Sold out" badge under the timestamp in the top-left corner, and the
+  save heart plus an inert three-dot "More options" button stacked in the
+  top-right corner. The dots have no action yet; they copy the reference
+  card design until a per-card menu exists. The save heart lives on the
+  image (the standard save placement on marketplace cards) so it is always
+  at the same spot regardless of whether the listing has a location.
+- A fixed two-line title block (`line-clamp-2 min-h-10`, medium weight) on
+  the left with the bold price line (`Free` when `is_free`) top-aligned and
+  right-aligned beside it (`items-start`), then the meet-up location below
+  with a pin icon, wrapping up to two lines via `line-clamp-2`.
+- The `status_note` line for sold-out listings, below the info row.
+- The like button: `_like_button.html` with `compact=True` when
+  `user.is_authenticated`; the compact variant is a 36px round heart on a
+  white circle (`bg-paper shadow-sm`) whose label is `sr-only`. Anonymous
+  visitors get an equivalent round heart link to `account_login` whose
+  `next` is the listing detail page (never the like URL — an anonymous
+  visitor who logs in there would land on a `GET` of the like endpoint and
+  get 405).
+- A footer row with the seller avatar (`partials/avatar.html` with
+  `avatar_class='h-6 w-6'`) and an "N likes" count.
+
+Cards in a grid row share one height: the `<li>` and `<article>` are
+`h-full` and the content wrapper is `flex flex-1 flex-col`, so the box
+borders stay equal. The content flows naturally from the top — the footer
+sits directly under the info with `mt-2.5` (no `mt-auto`), and a listing
+without a location leaves the leftover space at the card's bottom below the
+footer, the standard marketplace pattern. Pinning the footer instead would
+put an empty gap between the title and the footer on those cards.
 
 ### Listing detail — `/listings/<uuid>/`
 
@@ -391,7 +440,8 @@ Anonymous login link:
 - Only `active` and `sold_out` listings can be liked; otherwise 404.
 - Creates the `ListingLike` if missing; deletes it if present.
 - With `HX-Request: true`, renders `listings/_like_button.html` with `listing`
-  (fresh `likes_total`) and `is_liked`.
+  (fresh `likes_total`), `is_liked`, and `compact` (`True` when the form
+  included `compact=1`).
 - Otherwise redirects to a safe `next`, then a same-origin `Referer`, then the
   listing detail. External or malformed destinations are ignored.
 
@@ -411,16 +461,30 @@ Form:
 For htmx, keep `hx-post`, `hx-target="this"`, and `hx-swap="outerHTML"`. The
 normal form POST must still work without JavaScript.
 
+The card renders the same partial with `compact=True`: a 36px round heart
+with an `sr-only` `♥ Saved`/`♡ Save` label, plus
+`<input type="hidden" name="compact" value="1">`. The view echoes `compact`
+back into the htmx response so the swapped markup keeps the card's round
+heart style; the detail page omits the field and gets the full pill. Both
+variants contain the `♥ Saved`/`♡ Save` strings the tests assert.
+
 ### Saved listings — `/listings/liked/`
 
 Context: `page_obj`, `listings`. Listings include `category` and `farmer`
-select-related and `images` prefetched. Only `active` and `sold_out` are
+select-related and `images` prefetched, and are annotated with
+`is_liked=Value(True)` and `likes_total`. Only `active` and `sold_out` are
 included, newest save first.
 
 ### Farmer dashboard — `/listings/mine/`
 
 Context: `page_obj`, `listings`. Includes every status, newest first. Each
-listing has `likes_total`; `category` is select-related.
+listing has `likes_total`; `category` is select-related and `images` are
+prefetched so `cover_image` costs no extra query. The cards share the
+browse/saved card style: 4:3 cover with the `age_since` badge, a
+`get_status_display` chip in the top-right corner, the fixed two-line title
+block with the bold price top-aligned and right-aligned beside it,
+category/likes/stock metadata, a two-line description clamp, the
+`status_note` box, and an Edit/Delete footer row.
 
 ### Create listing — `/listings/new/`
 
@@ -835,6 +899,8 @@ Only change Python when the task requires it. Follow the existing patterns.
   avoid N+1 queries. Browse, detail, and saved select-relate
   `farmer__profile` so seller avatars cost no extra query. Use
   `with_likes_total` for like counts; it is a correlated subquery, not a join.
+  Use `with_is_liked` to annotate the signed-in user's save state on browse;
+  the saved page hardcodes `is_liked=True` instead.
 - **Transactions:** use `transaction.atomic` and `select_for_update` for
   limits, edits, and multi-row writes. Do not check a limit outside the lock.
 - **Validation:** put rules in forms and models; database constraints are the
@@ -924,6 +990,15 @@ Only change Python when the task requires it. Follow the existing patterns.
 
 - `likes_total` exists only on querysets annotated by the browse, detail,
   saved, or farmer dashboard views.
+- `is_liked` exists only on querysets from the browse view (annotated with
+  `with_is_liked`) and the saved page (hardcoded `True`). Detail computes its
+  own `is_liked` context variable. A `{% include %}` with `is_liked` must
+  also pass `listing` explicitly — `{% include ... with %}` limits the
+  context to the listed variables.
+- `{% load listing_filters %}` provides `age_since`; the templatetags package
+  must exist before templates using it are requested, otherwise Django
+  raises `TemplateSyntaxError: 'listing_filters' is not a registered tag
+  library`.
 - `listing.cover_image` relies on the prefetched `images` cache. A listing
   fetched without `prefetch_related("images")` can query per card.
 - `user.profile.avatar_url` is cached per profile instance. Clear the cache

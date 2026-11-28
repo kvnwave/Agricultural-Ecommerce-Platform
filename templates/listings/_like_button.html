@@ -7,12 +7,26 @@
   hx-swap="outerHTML"
 >
   {% csrf_token %}
+  {% if compact %}<input type="hidden" name="compact" value="1">{% endif %}
   <button
     type="submit"
     aria-pressed="{{ is_liked|yesno:'true,false' }}"
-    class="inline-flex items-center gap-2 rounded-full border border-leaf/60 bg-paper px-4 py-1.5 text-sm font-medium text-ink transition hover:bg-leaf/10"
+    class="{% if compact %}inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-black/30 text-white backdrop-blur-sm transition hover:bg-black/50{% else %}inline-flex items-center gap-1 rounded-full border border-leaf/60 bg-paper px-2.5 py-1 text-xs font-medium text-ink transition hover:bg-leaf/10 sm:gap-2 sm:px-4 sm:py-1.5 sm:text-sm{% endif %}"
   >
-    {% if is_liked %}♥ Saved{% else %}♡ Save{% endif %}
-    <span class="text-mute">{{ listing.likes_total }}</span>
+    {% if compact %}
+      <span class="sr-only">{% if is_liked %}♥ Saved{% else %}♡ Save{% endif %}</span>
+      {% if is_liked %}
+        <svg aria-hidden="true" class="h-5 w-5 fill-leaf text-leaf" viewBox="0 0 24 24" fill="currentColor">
+          <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
+        </svg>
+      {% else %}
+        <svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75">
+          <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
+        </svg>
+      {% endif %}
+    {% else %}
+      {% if is_liked %}♥ Saved{% else %}♡ Save{% endif %}
+      <span class="text-mute">{{ listing.likes_total }}</span>
+    {% endif %}
   </button>
 </form>
