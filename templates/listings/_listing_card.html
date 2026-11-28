@@ -1,56 +1,121 @@
-<li class="overflow-hidden rounded-2xl border border-mist bg-paper shadow-sm">
-  <a href="{% url 'listing_detail' listing.public_id %}" class="block">
-    {% with cover=listing.cover_image %}
-      {% if cover %}
-        <img
-          src="{{ cover.image.url }}"
-          alt="{{ cover.alt_text|default:listing.title }}"
-          class="h-48 w-full object-cover"
-        >
-      {% else %}
-        <div class="flex h-48 items-center justify-center bg-mist text-sm text-mute">
-          No photo yet
-        </div>
-      {% endif %}
-    {% endwith %}
-  </a>
+{% load listing_filters %}
+<li class="h-full">
+  <article class="group flex h-full flex-col rounded-2xl bg-paper p-3 shadow-sm transition-shadow hover:shadow-md">
 
-  <div class="space-y-2 p-4">
-    <div class="flex items-start justify-between gap-3">
-      <h2 class="text-h5 font-semibold text-ink">
-        <a href="{% url 'listing_detail' listing.public_id %}">{{ listing.title }}</a>
-      </h2>
-      {% if listing.status == 'sold_out' %}
-        <span class="rounded-full bg-mist px-2.5 py-0.5 text-xs font-medium text-ink">
-          Sold out
+    {# ── Inset image — fixed 4:3 box, object-cover crops any aspect ratio ── #}
+    <div class="relative aspect-[4/3] overflow-hidden rounded-xl">
+      <a href="{% url 'listing_detail' listing.public_id %}" class="block h-full" tabindex="-1" aria-hidden="true">
+        {% with cover=listing.cover_image %}
+          {% if cover %}
+            <img
+              src="{{ cover.image.url }}"
+              alt="{{ cover.alt_text|default:listing.title }}"
+              class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+            >
+          {% else %}
+            <div class="flex h-full w-full items-center justify-center bg-mist">
+              <svg class="h-10 w-10 text-mute/30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                <rect x="3" y="3" width="18" height="18" rx="2"/>
+                <circle cx="8.5" cy="8.5" r="1.5"/>
+                <path d="m21 15-5-5L5 21"/>
+              </svg>
+            </div>
+          {% endif %}
+        {% endwith %}
+      </a>
+
+      {# Top-left: timestamp + sold-out #}
+      <div class="pointer-events-none absolute left-2 top-2 flex flex-col items-start gap-1">
+        <span class="rounded-lg bg-black/40 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">
+          {{ listing.created_at|age_since }}
         </span>
-      {% endif %}
+        {% if listing.status == 'sold_out' %}
+          <span class="rounded-lg bg-ink/80 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
+            Sold out
+          </span>
+        {% endif %}
+      </div>
+
+      {# Top-right: save + three-dot #}
+      <div class="absolute right-2 top-2 flex flex-col items-end gap-1">
+        {% if user.is_authenticated %}
+          {% include 'listings/_like_button.html' with listing=listing is_liked=listing.is_liked compact=True %}
+        {% else %}
+          <a href="{% url 'account_login' %}?next={% url 'listing_detail' listing.public_id %}"
+             aria-label="Save {{ listing.title }}"
+             class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/30 text-white backdrop-blur-sm transition hover:bg-black/50">
+            <span class="sr-only">♡ Save</span>
+            <svg aria-hidden="true" class="h-4.5 w-4.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
+            </svg>
+          </a>
+        {% endif %}
+        <button
+          type="button"
+          aria-label="More options for {{ listing.title }}"
+          class="flex h-7 w-7 items-center justify-center rounded-full bg-black/30 text-white backdrop-blur-sm transition hover:bg-black/50"
+        >
+          <svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
+            <circle cx="12" cy="5" r="1.75"/>
+            <circle cx="12" cy="12" r="1.75"/>
+            <circle cx="12" cy="19" r="1.75"/>
+          </svg>
+        </button>
+      </div>
     </div>
 
-    <p class="text-sm text-mute">
-      {{ listing.category.name }} · {{ listing.get_condition_display }}
-    </p>
+    {# ── Card body ── #}
+    <div class="mt-3 flex flex-1 flex-col gap-2">
 
-    <p class="text-lg font-medium text-ink">
-      {% if listing.is_free %}
-        Free
-      {% else %}
-        ₱{{ listing.price|floatformat:2 }} / {{ listing.get_unit_display }}
+      {# Row 1: title + price pill #}
+      <div class="flex items-start justify-between gap-2">
+        <h2 class="line-clamp-2 text-sm font-semibold leading-snug text-ink">
+          <a href="{% url 'listing_detail' listing.public_id %}" class="hover:text-leaf-deep focus-visible:outline-leaf">
+            {{ listing.title }}
+          </a>
+        </h2>
+        <span class="shrink-0 rounded-full bg-leaf/15 px-2.5 py-0.5 text-sm font-bold text-leaf-deep ring-1 ring-leaf/20">
+          {% if listing.is_free %}Free{% else %}₱{{ listing.price|floatformat:2 }}{% endif %}
+        </span>
+      </div>
+
+      {# Row 2: location #}
+      {% if listing.meetup_location %}
+        <p class="flex min-w-0 items-start gap-1 text-xs text-mute">
+          <svg aria-hidden="true" class="mt-px h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/>
+            <circle cx="12" cy="10" r="3"/>
+          </svg>
+          <span class="line-clamp-1">{{ listing.meetup_location }}</span>
+        </p>
       {% endif %}
-    </p>
 
-    <p class="text-sm text-mute">
-      Stock {{ listing.stock_quantity|floatformat:"-2" }} {{ listing.get_unit_display }}
-      {% if listing.bulk_order %}· Bulk orders welcome{% endif %}
-    </p>
+      {# Row 3: chips — category + condition #}
+      <div class="flex flex-wrap gap-1.5">
+        {% if listing.category %}
+          <span class="rounded-full border border-mist bg-mist px-2.5 py-0.5 text-[11px] font-medium text-mute">
+            {{ listing.category.name }}
+          </span>
+        {% endif %}
+        {% if listing.condition %}
+          <span class="rounded-full border border-mist bg-mist px-2.5 py-0.5 text-[11px] font-medium text-mute">
+            {{ listing.get_condition_display }}
+          </span>
+        {% endif %}
+        {% if listing.status == 'sold_out' and listing.status_note %}
+          <p class="w-full truncate text-xs italic text-mute/70">{{ listing.status_note }}</p>
+        {% endif %}
+      </div>
 
-    {% if listing.status == 'sold_out' and listing.status_note %}
-      <p class="text-sm text-ink/70">{{ listing.status_note }}</p>
-    {% endif %}
+      {# Footer: seller + likes — pushed to bottom #}
+      <div class="mt-auto flex items-center justify-between gap-2 border-t border-mist pt-2.5">
+        <span class="flex min-w-0 items-center gap-2">
+          {% include 'partials/avatar.html' with avatar_user=listing.farmer avatar_class='h-6 w-6' %}
+          <span class="truncate text-xs text-mute">{{ listing.farmer.get_full_name|default:listing.farmer.username }}</span>
+        </span>
+        <span class="shrink-0 text-xs text-mute">{{ listing.likes_total }} likes</span>
+      </div>
+    </div>
 
-    <p class="text-xs text-mute">
-      {{ listing.likes_total }} likes ·
-      {{ listing.farmer.get_full_name|default:listing.farmer.username }}
-    </p>
-  </div>
+  </article>
 </li>

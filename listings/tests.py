@@ -1274,6 +1274,20 @@ class ListingBrowseTests(TestCase):
         self.assertNotContains(response, self.draft.title)
         self.assertNotContains(response, self.archived.title)
 
+    def test_browse_card_shows_saved_state_for_the_liker(self):
+        buyer = create_farmer("browse-liker")
+        ListingLike.objects.create(user=buyer, listing=self.active)
+        self.client.force_login(buyer)
+
+        response = self.client.get(reverse("listings"))
+
+        self.assertContains(response, "♥ Saved")
+
+    def test_browse_card_shows_save_link_for_anonymous_visitors(self):
+        response = self.client.get(reverse("listings"))
+
+        self.assertContains(response, "♡ Save")
+
     def test_search_matches_title_description_and_category(self):
         cases = (
             ("tomatoes", self.active.title),
@@ -1558,6 +1572,21 @@ class ListingLikeViewTests(TestCase):
         self.assertTemplateUsed(response, "listings/_like_button.html")
         self.assertContains(response, "♥ Saved")
         self.assertTrue(response.context["is_liked"])
+
+    def test_like_toggle_returns_compact_partial_for_card_htmx(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.post(
+            self.like_url(self.listing),
+            {"compact": "1"},
+            headers={"HX-Request": "true"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "listings/_like_button.html")
+        self.assertContains(response, "♥ Saved")
+        self.assertContains(response, "sr-only")
+        self.assertTrue(response.context["compact"])
 
     def test_like_toggle_rejects_get(self):
         self.client.force_login(self.buyer)
