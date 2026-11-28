@@ -592,6 +592,8 @@
       padding-top: 4.5rem;
     }
   }
+}
+
 /* Listing form ("List an item" sheet). The checkboxes behind the toggles
    stay in the tab order but are painted by their wrapper instead. */
 #listing-form input[name="is_free"],
