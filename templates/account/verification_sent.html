@@ -1,0 +1,16 @@
+{% extends "account/base_entrance.html" %}
+{% load i18n %}
+
+{% block head_title %}Verify Your Email{% endblock %}
+
+{% block content %}
+  <h1 class="auth-title">Verify your email</h1>
+  <p class="auth-subtitle">
+    We've sent a verification email to your address. Follow the link in the email
+    to complete sign up. If you don't see it, check your spam folder.
+  </p>
+
+  <p class="auth-footer">
+    <a href="{% url 'account_login' %}" class="auth-link">Back to sign in</a>
+  </p>
+{% endblock %}

@@ -1,0 +1,110 @@
+{% extends "account/base_entrance.html" %}
+{% load i18n socialaccount %}
+
+{% block head_title %}Signup{% endblock %}
+
+{% block content %}
+  <h1 class="auth-title">Sign up</h1>
+
+  {% if form.non_field_errors %}
+    <div class="auth-alert" role="alert">
+      {% for error in form.non_field_errors %}
+        <p>{{ error }}</p>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  <form
+    method="post"
+    action="{% url 'account_signup' %}"
+    class="auth-form"
+    aria-label="Sign up"
+  >
+    {% csrf_token %}
+    {{ redirect_field }}
+
+    <div class="auth-field{% if form.email.errors %} has-error{% endif %}">
+      {{ form.email }}
+      <label for="{{ form.email.id_for_label }}" class="auth-label">
+        {{ form.email.label }}
+      </label>
+      {% for error in form.email.errors %}
+        <p class="auth-error" role="alert">{{ error }}</p>
+      {% endfor %}
+    </div>
+
+    <div class="auth-field auth-field-select{% if form.role.errors %} has-error{% endif %}">
+      {{ form.role }}
+      <label for="{{ form.role.id_for_label }}" class="auth-label">
+        {{ form.role.label }}
+      </label>
+      <span class="auth-select-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+          <circle cx="12" cy="12" r="9"/>
+          <path d="m8.5 10.5 3.5 3.5 3.5-3.5"/>
+        </svg>
+      </span>
+      {% for error in form.role.errors %}
+        <p class="auth-error" role="alert">{{ error }}</p>
+      {% endfor %}
+    </div>
+
+    <div class="auth-field{% if form.password1.errors %} has-error{% endif %}">
+      {{ form.password1 }}
+      <label for="{{ form.password1.id_for_label }}" class="auth-label">
+        {{ form.password1.label }}
+      </label>
+      {% include 'partials/password_toggle.html' with input_id=form.password1.id_for_label %}
+      {% for error in form.password1.errors %}
+        <p class="auth-error" role="alert">{{ error }}</p>
+      {% endfor %}
+    </div>
+
+    <div class="auth-field{% if form.password2.errors %} has-error{% endif %}">
+      {{ form.password2 }}
+      <label for="{{ form.password2.id_for_label }}" class="auth-label">
+        {{ form.password2.label }}
+      </label>
+      {% include 'partials/password_toggle.html' with input_id=form.password2.id_for_label %}
+      {% for error in form.password2.errors %}
+        <p class="auth-error" role="alert">{{ error }}</p>
+      {% endfor %}
+    </div>
+
+    <div class="auth-field{% if form.username.errors %} has-error{% endif %}">
+      {{ form.username }}
+      <label for="{{ form.username.id_for_label }}" class="auth-label">
+        {{ form.username.label }}
+      </label>
+      {% for error in form.username.errors %}
+        <p class="auth-error" role="alert">{{ error }}</p>
+      {% endfor %}
+      {% if form.username.help_text %}
+        <p class="auth-help">{{ form.username.help_text }}</p>
+      {% endif %}
+    </div>
+
+    <button type="submit" class="auth-btn-primary">Sign up</button>
+  </form>
+
+  {% get_providers as socialaccount_providers %}
+  {% for provider in socialaccount_providers %}
+    {% if provider.id == "google" %}
+      <div class="auth-divider" aria-hidden="true"><span>or</span></div>
+      <a
+        href="{% url 'social_signup_start' 'google' 'buyer' %}"
+        class="auth-btn-google"
+        data-google-signup-link
+        data-base-url="{% url 'social_signup_start' 'google' 'buyer' %}"
+      >
+        <span>Sign up with Google</span>
+        {% include 'partials/google_icon.html' %}
+      </a>
+    {% endif %}
+  {% endfor %}
+
+  <p class="auth-footer">
+    Already have an account?
+    <a href="{% url 'account_login' %}" class="auth-link">Sign in</a>
+  </p>
+{% endblock %}
