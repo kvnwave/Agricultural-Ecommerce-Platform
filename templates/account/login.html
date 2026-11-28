@@ -1,0 +1,77 @@
+{% extends "account/base_entrance.html" %}
+{% load i18n socialaccount %}
+
+{% block head_title %}Sign In{% endblock %}
+
+{% block content %}
+  <h1 class="auth-title">Sign in</h1>
+
+  {% if form.non_field_errors %}
+    <div class="auth-alert" role="alert">
+      {% for error in form.non_field_errors %}
+        <p>{{ error }}</p>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  <form
+    method="post"
+    action="{% url 'account_login' %}"
+    class="auth-form"
+    aria-label="Log in"
+  >
+    {% csrf_token %}
+    {{ redirect_field }}
+
+    <div class="auth-field{% if form.login.errors %} has-error{% endif %}">
+      {{ form.login }}
+      <label for="{{ form.login.id_for_label }}" class="auth-label">
+        {{ form.login.label }}
+      </label>
+      {% for error in form.login.errors %}
+        <p class="auth-error" role="alert">{{ error }}</p>
+      {% endfor %}
+    </div>
+
+    <div class="auth-field{% if form.password.errors %} has-error{% endif %}">
+      {{ form.password }}
+      <label for="{{ form.password.id_for_label }}" class="auth-label">
+        {{ form.password.label }}
+      </label>
+      {% include 'partials/password_toggle.html' with input_id=form.password.id_for_label %}
+      {% for error in form.password.errors %}
+        <p class="auth-error" role="alert">{{ error }}</p>
+      {% endfor %}
+    </div>
+
+    <div class="auth-remember">
+      <label class="auth-checkbox" for="{{ form.remember.id_for_label }}">
+        {{ form.remember }}
+        <span class="auth-checkbox-box" aria-hidden="true">
+          <svg viewBox="0 0 12 10" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+            <path d="M1 5.5 4.2 8.5 11 1.5"/>
+          </svg>
+        </span>
+        <span class="auth-checkbox-label">{{ form.remember.label }}</span>
+      </label>
+    </div>
+
+    <button type="submit" class="auth-btn-primary">Sign in</button>
+  </form>
+
+  {% get_providers as socialaccount_providers %}
+  {% for provider in socialaccount_providers %}
+    {% if provider.id == "google" %}
+      <div class="auth-divider" aria-hidden="true"><span>or</span></div>
+      <a href="{% provider_login_url 'google' process='login' %}" class="auth-btn-google">
+        <span>Sign in with Google</span>
+        {% include 'partials/google_icon.html' %}
+      </a>
+    {% endif %}
+  {% endfor %}
+
+  <p class="auth-footer">
+    Need an account?
+    <a href="{% url 'account_signup' %}" class="auth-link" aria-label="Sign up">Create one</a>
+  </p>
+{% endblock %}

@@ -1,0 +1,47 @@
+{% extends "account/base_entrance.html" %}
+{% load i18n account %}
+
+{% block head_title %}Confirm Email{% endblock %}
+
+{% block content %}
+  <h1 class="auth-title">Confirm your email</h1>
+
+  {% if confirmation %}
+    {% user_display confirmation.email_address.user as user_display %}
+    {% if can_confirm %}
+      <p class="auth-subtitle">
+        Confirm that
+        <a href="mailto:{{ confirmation.email_address.email }}" class="auth-link">
+          {{ confirmation.email_address.email }}
+        </a>
+        belongs to <strong>{{ user_display }}</strong>.
+      </p>
+
+      {% url 'account_confirm_email' confirmation.key as action_url %}
+      <form method="post" action="{{ action_url }}" class="auth-form" aria-label="Confirm email">
+        {% csrf_token %}
+        {{ redirect_field }}
+        <button type="submit" class="auth-btn-primary">Confirm email</button>
+      </form>
+    {% else %}
+      <p class="auth-subtitle">
+        Unable to confirm <strong>{{ confirmation.email_address.email }}</strong>
+        — it has already been confirmed by a different account.
+      </p>
+    {% endif %}
+  {% else %}
+    <p class="auth-subtitle">
+      This confirmation link has expired or is invalid.
+    </p>
+    <a
+      href="{% url 'account_email' %}"
+      class="auth-btn-primary no-underline"
+    >
+      Request a new link
+    </a>
+  {% endif %}
+
+  <p class="auth-footer">
+    <a href="{% url 'account_login' %}" class="auth-link">Back to sign in</a>
+  </p>
+{% endblock %}
