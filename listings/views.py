@@ -6,7 +6,16 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
 from django.db import transaction
-from django.db.models import Count, IntegerField, OuterRef, Q, Subquery
+from django.db.models import (
+    BooleanField,
+    Count,
+    Exists,
+    IntegerField,
+    OuterRef,
+    Q,
+    Subquery,
+    Value,
+)
 from django.db.models.functions import Coalesce
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
@@ -44,6 +53,17 @@ def with_likes_total(queryset):
             0,
         )
     )
+
+
+def with_is_liked(queryset, user):
+    """Annotate ``is_liked`` for the signed-in user; false for anonymous."""
+
+    if not user.is_authenticated:
+        return queryset.annotate(
+            is_liked=Value(False, output_field=BooleanField())
+        )
+    liked = ListingLike.objects.filter(listing=OuterRef("pk"), user=user)
+    return queryset.annotate(is_liked=Exists(liked))
 
 
 def listing_limit_message(user):
@@ -93,7 +113,7 @@ def listings_view(request):
         .prefetch_related("images")
         .order_by("-created_at", "-id")
     )
-    listings = with_likes_total(listings)
+    listings = with_is_liked(with_likes_total(listings), request.user)
 
     query = (request.GET.get("q") or "").strip()[:SEARCH_QUERY_MAX_LENGTH]
     if query:
@@ -203,7 +223,11 @@ def listing_like_toggle(request, public_id):
         return render(
             request,
             "listings/_like_button.html",
-            {"listing": listing, "is_liked": created},
+            {
+                "listing": listing,
+                "is_liked": created,
+                "compact": request.POST.get("compact") == "1",
+            },
         )
 
     # Return to the page that submitted the form (the detail page, saved
@@ -237,7 +261,10 @@ def liked_listings(request):
         .prefetch_related("images")
         .order_by("-likes__created_at", "-id")
     )
-    listings = with_likes_total(listings)
+    listings = with_likes_total(listings).annotate(
+        # Every listing on this page is saved by the signed-in user.
+        is_liked=Value(True, output_field=BooleanField())
+    )
     page_obj = Paginator(listings, LISTINGS_PER_PAGE).get_page(
         request.GET.get("page")
     )
@@ -349,9 +376,9 @@ def listing_delete(request, public_id):
 @farmer_required
 def my_listings(request):
     listings = (
-        request.user.listings.select_related("category").order_by(
-            "-created_at", "-id"
-        )
+        request.user.listings.select_related("category")
+        .prefetch_related("images")
+        .order_by("-created_at", "-id")
     )
     listings = with_likes_total(listings)
     page_obj = Paginator(listings, LISTINGS_PER_PAGE).get_page(
