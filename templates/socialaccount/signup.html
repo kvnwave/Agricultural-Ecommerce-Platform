@@ -1,0 +1,75 @@
+{% extends "socialaccount/base_entrance.html" %}
+{% load i18n %}
+
+{% block head_title %}Signup{% endblock %}
+
+{% block content %}
+  <h1 class="auth-title">Complete sign up</h1>
+  <p class="auth-subtitle">
+    Finish setting up your account with
+    {{ account.get_provider.name|default:"Google" }}.
+  </p>
+
+  {% if form.non_field_errors %}
+    <div class="auth-alert" role="alert">
+      {% for error in form.non_field_errors %}
+        <p>{{ error }}</p>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  <form
+    method="post"
+    action="{% url 'socialaccount_signup' %}"
+    class="auth-form"
+    aria-label="Sign up"
+  >
+    {% csrf_token %}
+    {{ redirect_field }}
+
+    <div class="auth-field{% if form.email.errors %} has-error{% endif %}">
+      {{ form.email }}
+      <label for="{{ form.email.id_for_label }}" class="auth-label">
+        {{ form.email.label }}
+      </label>
+      {% for error in form.email.errors %}
+        <p class="auth-error" role="alert">{{ error }}</p>
+      {% endfor %}
+    </div>
+
+    <div class="auth-field auth-field-select{% if form.role.errors %} has-error{% endif %}">
+      {{ form.role }}
+      <label for="{{ form.role.id_for_label }}" class="auth-label">
+        {{ form.role.label }}
+      </label>
+      <span class="auth-select-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+          <circle cx="12" cy="12" r="9"/>
+          <path d="m8.5 10.5 3.5 3.5 3.5-3.5"/>
+        </svg>
+      </span>
+      {% for error in form.role.errors %}
+        <p class="auth-error" role="alert">{{ error }}</p>
+      {% endfor %}
+    </div>
+
+    <div class="auth-field{% if form.username.errors %} has-error{% endif %}">
+      {{ form.username }}
+      <label for="{{ form.username.id_for_label }}" class="auth-label">
+        {{ form.username.label }}
+      </label>
+      {% for error in form.username.errors %}
+        <p class="auth-error" role="alert">{{ error }}</p>
+      {% endfor %}
+      {% if form.username.help_text %}
+        <p class="auth-help">{{ form.username.help_text }}</p>
+      {% endif %}
+    </div>
+
+    <button type="submit" class="auth-btn-primary">Complete sign up</button>
+  </form>
+
+  <p class="auth-footer">
+    <a href="{% url 'account_login' %}" class="auth-link">Cancel and sign in</a>
+  </p>
+{% endblock %}

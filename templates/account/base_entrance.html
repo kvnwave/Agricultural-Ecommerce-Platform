@@ -1,6 +1,6 @@
-{% extends "base.html" %}
+{% extends "account/base_auth.html" %}
 {% comment %}
-  Shared shell for sign-in and sign-up.
+  Shared shell for sign-in, sign-up, and the other signed-out account pages.
 
   allauth provides `form`, `redirect_field`, and the `login_url` / `signup_url`
   links between the two pages. `user` exists here but is normally anonymous
