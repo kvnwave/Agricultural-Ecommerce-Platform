@@ -1,0 +1,26 @@
+{% load static %}
+{% comment %}
+  Standalone shell for the signed-out authentication pages.
+
+  The design is intentionally separate from `base.html`: no marketplace header,
+  navigation, or footer, just the centred auth card on a light page.
+{% endcomment %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}Agricultural Ecommerce Platform{% endblock %}</title>
+  <link href="{% static 'css_output/output.css' %}" rel="stylesheet">
+  <script src="{% static 'js/auth.js' %}" defer></script>
+</head>
+<body class="min-h-screen bg-page p-0 text-ink antialiased">
+  <main class="auth-page">
+    <div class="auth-card">
+      {% include 'partials/logo.html' %}
+      {% block content %}{% endblock %}
+    </div>
+  </main>
+  {% block extra_body %}{% endblock %}
+</body>
+</html>

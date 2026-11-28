@@ -130,8 +130,14 @@ AUTHENTICATION_BACKENDS = [
 # Users remember their email, not the internal username Django requires.
 ACCOUNT_LOGIN_METHODS = {'email'}
 ACCOUNT_SIGNUP_FIELDS = ['username', 'email*', 'password1*', 'password2*']
-# Adds the buyer/farmer choice before allauth creates the account.
-ACCOUNT_FORMS = {'signup': 'accounts.forms.SignupForm'}
+# Adds the buyer/farmer choice before allauth creates the account and gives
+# the login fields the shared auth page styling.
+ACCOUNT_FORMS = {
+    'login': 'accounts.forms.LoginForm',
+    'signup': 'accounts.forms.SignupForm',
+    'reset_password': 'accounts.forms.ResetPasswordForm',
+    'reset_password_from_key': 'accounts.forms.ResetPasswordKeyForm',
+}
 # One username policy and generated fallback for email and social signup.
 ACCOUNT_ADAPTER = 'accounts.adapters.AccountAdapter'
 # First change is immediate; later changes wait this many days.
@@ -194,9 +200,8 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
-    # DEBUG only: sign anonymous visitors in as a local developer account so
-    # the protected pages can be reviewed. No effect when DEBUG is False.
-    'accounts.middleware.DebugAutoLoginMiddleware',
+    # TEMPORARILY DISABLED to design the authentication page.
+    # 'accounts.middleware.DebugAutoLoginMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     # Enforces allauth's email-verification and social-login flow state.
