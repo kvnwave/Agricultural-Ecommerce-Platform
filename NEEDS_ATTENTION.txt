@@ -1,0 +1,39 @@
+Items that need a decision or follow-up (found during the code review)
+=====================================================================
+
+Product decisions (ask before changing)
+---------------------------------------
+1. Photo pixel limit mismatch.
+   config/settings.py sets Image.MAX_IMAGE_PIXELS = 12_000_000 (12 MP), but
+   AGENTS.md and the listing contract say "25 megapixels". Pick one value and
+   update the other. Changing it changes what sellers may upload.
+
+2. Search scaling.
+   Search uses one icontains per word across four columns. It works but cannot
+   use a normal index. Plan a trigram or full-text index before the listings
+   table grows large. This is a search-semantics choice, so decide first.
+
+Deployment and CI
+-----------------
+3. Procfile binds to 0.0.0.0.
+   `web: daphne -b 0.0.0.0 -p ${PORT:-8000} config.asgi:application` is normal
+   for a PaaS that routes traffic into the container. Confirm the host does not
+   expose the port directly, and keep the admin path restricted at the proxy.
+
+4. Supabase direct connection is IPv6-only.
+   On IPv4-only networks, DIRECT_URL must use the session pooler string. Noted
+   in AGENTS.md; verify the production secret uses it.
+
+Repository hygiene
+------------------
+5. Stray untracked folder `marketplace-course/` contains only `.DS_Store`.
+   Not part of the project. Delete it locally, or add `.DS_Store` to .gitignore.
+   It was left alone because it is outside the scope of the commits.
+
+Fixed in this review (for reference)
+------------------------------------
+- Duplicate `accounts/become-farmer/` route removed from config/urls.py.
+- `.env.example` and README now say DATABASE_URL is required (sqlite:///db.sqlite3
+  locally). The code and tests already required it; the docs wrongly allowed
+  an empty value.
+- CI pins pip-audit to 2.10.1 instead of installing the latest release.
