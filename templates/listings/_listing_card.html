@@ -38,9 +38,9 @@
 
       {# Top-right: save + three-dot #}
       <div class="absolute right-2 top-2 flex flex-col items-end gap-1">
-        {% if user.is_authenticated %}
+        {% if user.is_authenticated and listing.farmer_id != user.id %}
           {% include 'listings/_like_button.html' with listing=listing is_liked=listing.is_liked compact=True %}
-        {% else %}
+        {% elif not user.is_authenticated %}
           <a href="{% url 'account_login' %}?next={% url 'listing_detail' listing.public_id %}"
              aria-label="Save {{ listing.title }}"
              class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/30 text-white backdrop-blur-sm transition hover:bg-black/50">
@@ -107,11 +107,11 @@
         {% endif %}
       </div>
 
-      {# Footer: seller + likes — pushed to bottom #}
-      <div class="mt-auto flex items-center justify-between gap-2 border-t border-mist pt-2.5">
+      {# Footer: seller + likes — directly under the info, not pinned #}
+      <div class="mt-2.5 flex items-center justify-between gap-2 border-t border-mist pt-2.5">
         <span class="flex min-w-0 items-center gap-2">
           {% include 'partials/avatar.html' with avatar_user=listing.farmer avatar_class='h-6 w-6' %}
-          <span class="truncate text-xs text-mute">{{ listing.farmer.username }}</span>
+          <span class="truncate text-xs text-mute">{{ listing.farmer.public_name }}</span>
         </span>
         <span class="shrink-0 text-xs text-mute">{{ listing.likes_total }} likes</span>
       </div>

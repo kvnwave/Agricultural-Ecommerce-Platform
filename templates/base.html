@@ -31,6 +31,8 @@
             <a href="{% url 'listing_create' %}" class="rounded-full bg-leaf px-4 py-1.5 font-medium text-white transition hover:bg-leaf-deep">
               Sell produce
             </a>
+          {% else %}
+            <a href="{% url 'profile' %}#start-selling" class="hover:text-ink">Start selling</a>
           {% endif %}
           <a href="{% url 'profile' %}" class="hover:text-ink">Profile</a>
           <form method="post" action="{% url 'account_logout' %}" class="inline">
