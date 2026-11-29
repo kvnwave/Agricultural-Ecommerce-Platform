@@ -402,14 +402,21 @@ Anatomy, top to bottom:
   placeholder), linked to the detail page.
 - A timestamp badge (`{{ listing.created_at|age_since }}`) in the top-left
   corner. `age_since` is a custom filter in
-  `listings/templatetags/listing_filters.py` that renders "just now" for the
-  first minute, then "X ago" via Django's `timesince`.
-- A "Sold out" badge under the timestamp in the top-left corner, and the
-  save heart plus an inert three-dot "More options" button stacked in the
+  `listings/templatetags/listing_filters.py` that reports one unit only —
+  "just now", then minutes, hours, days, weeks, months or years ("19 hours
+  ago", never Django's "18 hours, 59 minutes ago") — so the badge stays
+  short.
+- The save heart plus an inert three-dot "More options" button stacked in the
   top-right corner. The dots have no action yet; they copy the reference
   card design until a per-card menu exists. The save heart lives on the
   image (the standard save placement on marketplace cards) so it is always
   at the same spot regardless of whether the listing has a location.
+- A full-width banner across the bottom of the cover for a sold-out listing:
+  a `Sold out` label with the restock `status_note` alongside it in the same
+  strip. The strip spans the cover rather than sitting in the top-left
+  corner because a phone card's cover is only ~139px wide — next to the
+  timestamp and the heart there is no room for a note, so the strip wraps
+  the note onto its own line there and shows both on one line from `sm` up.
 - A single-line title (`truncate`, medium weight) with the bold `text-xs`
   price pill (`Free` when `is_free`). The card is mobile-first: on phones the
   title takes the full card width and the price sits on the line below it, and
@@ -428,13 +435,11 @@ Anatomy, top to bottom:
   the desired state in a hidden `liked` field (`1`/`0`), so retries are
   idempotent. Anonymous visitors get an equivalent round heart link to
   `account_login` whose `next` is the listing detail page.
-- A footer block, separated by a `border-t`, with the seller avatar
+- A footer row, separated by a `border-t`, with the seller avatar
   (`partials/avatar.html` with `avatar_class='h-6 w-6'`) and an "N saves"
-  count, then the sold-out restock `status_note` as a closing line
-  (`line-clamp-2`, small italic) when the listing has one. The note is body
-  content, never an image overlay: the seller row and the divider sit at the
-  same offset on every card, and the note fills the card's leftover height
-  instead of opening a gap above the footer.
+  count. The restock note is not body content: it lives in the cover's
+  sold-out strip, so every card's body and footer are identical whether or
+  not it has a note.
 
 Cards in a grid row share one height: the `<li>` and `<article>` are
 `h-full` and the content wrapper is `flex flex-1 flex-col`, so the box
@@ -443,6 +448,10 @@ sits directly under the info in the body's `gap-2` flow (no `mt-auto`), and a li
 without a location leaves the leftover space at the card's bottom below the
 footer, the standard marketplace pattern. Pinning the footer instead would
 put an empty gap between the title and the footer on those cards.
+
+Template comments in these files must stay single-line (`{# ... #}`): Django
+only honours a one-line tag, so a wrapped comment renders as visible text
+inside the card.
 
 ### Listing detail — `/listings/<uuid>/`
 
@@ -552,15 +561,15 @@ Context: `page_obj`, `listings`. Includes every status, newest first. Each
 listing has `likes_total`; `category` is select-related and `images` are
 prefetched so `cover_image` costs no extra query. The cards share the
 browse/saved card style: 4:3 cover with the `age_since` badge, a
-`get_status_display` chip in the top-right corner, then the same phone-first
+`get_status_display` in the full-width banner across the bottom of the cover
+(leaf for `active`, ink for the rest), with the restock `status_note` beside
+it exactly as on the browse card, then the same phone-first
 body as the browse card: a single-line title (`truncate`, full text in a
 `title` tooltip), the bold `text-xs` price pill beneath it on phones and
 beside it from `sm` up, and category/stock/saves as a `flex-nowrap`
 `overflow-x-auto` pill row that stays on one line. The Edit/Delete footer row
-follows the content (no `mt-auto`), and the `status_note` box is the last
-child inside that bordered footer, so the footer sits one gap under the pill
-row whether or not a listing has a restock note and a note never opens empty
-space above it.
+follows the content (no `mt-auto`), so a listing with or without a restock
+note keeps the same footer spacing; the note itself is in the cover banner.
 
 ### Create listing — `/listings/new/`
 
