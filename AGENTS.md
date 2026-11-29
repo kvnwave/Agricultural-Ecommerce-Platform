@@ -1217,6 +1217,11 @@ Only change Python when the task requires it. Follow the existing patterns.
   `ui:`, `listings:`, `accounts:`, `fix:`, `perf:`, `security:`, `docs:`,
   `ci:`, `chore:`.
 - Explain *why* in the commit body, including tradeoffs.
+- Never credit an AI tool in a commit. No `Co-Authored-By: <assistant>` or
+  `Generated with …` trailer, no attribution footer, no assistant name in the
+  author or committer fields. The commit is authored by the person who made
+  the decision and the message reads as theirs, so the history stays free of
+  tool attribution.
 - Open a pull request against `main`; do not push directly to `main`.
 - Keep pull requests focused. Update this file when the contract changes.
 - Never commit or push screenshots, page snapshots, browser recordings, or
