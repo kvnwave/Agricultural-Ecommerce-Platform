@@ -6,8 +6,10 @@ from .views import with_likes_total
 
 @admin.register(Category)
 class CategoryAdmin(admin.ModelAdmin):
-    list_display = ("name", "slug")
-    search_fields = ("name",)
+    list_display = ("name", "parent", "slug", "public_id")
+    list_filter = ("parent",)
+    list_select_related = ("parent",)
+    search_fields = ("name", "slug", "public_id")
     prepopulated_fields = {"slug": ("name",)}
 
 

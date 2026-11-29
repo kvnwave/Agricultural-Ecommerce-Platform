@@ -17,7 +17,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.db import IntegrityError, connection, transaction
 from django.db.models import ProtectedError
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -26,6 +26,7 @@ from PIL import Image
 
 from accounts.models import Profile, User
 
+from .category_data import iter_categories
 from .forms import ListingForm
 from .models import (
     Category,
@@ -34,6 +35,7 @@ from .models import (
     ListingImage,
     ListingLike,
 )
+from .templatetags.listing_filters import age_since
 from .views import LISTINGS_PER_PAGE, SEARCH_QUERY_MAX_LENGTH
 
 
@@ -98,6 +100,133 @@ class CategoryTests(TestCase):
     def test_seeded_categories_are_available(self):
         self.assertTrue(Category.objects.filter(slug="rice").exists())
         self.assertTrue(Category.objects.filter(slug="tomato").exists())
+
+    def test_new_categories_get_a_url_safe_public_id(self):
+        category = Category.objects.create(name="Admin Added Produce")
+
+        self.assertRegex(category.public_id, r"^[A-Za-z0-9_-]{8,16}$")
+        self.assertNotEqual(category.public_id, str(category.pk))
+
+    def test_a_category_cannot_be_its_own_parent(self):
+        category = Category.objects.create(name="Self Parent Produce")
+        category.parent = category
+
+        with self.assertRaises(ValidationError):
+            category.full_clean()
+
+    def test_a_subcategory_cannot_have_children(self):
+        parent = Category.objects.create(name="Root Produce")
+        child = Category.objects.create(name="Root Leaf", parent=parent)
+        grandchild = Category(name="Root Leaf Extra", parent=child)
+
+        with self.assertRaises(ValidationError):
+            grandchild.full_clean()
+
+
+class CategoryTaxonomyTests(TestCase):
+    def test_identifiers_are_unique_and_url_safe(self):
+        specs = [child or parent for parent, child in iter_categories()]
+        ids = [spec["id"] for spec in specs]
+        slugs = [spec["slug"] for spec in specs]
+
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertEqual(len(slugs), len(set(slugs)))
+        for value in ids:
+            self.assertRegex(value, r"^[A-Za-z0-9_-]{8,16}$")
+        for value in slugs:
+            self.assertRegex(value, r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+
+    def test_seed_matches_the_taxonomy_module(self):
+        categories = list(Category.objects.all())
+        specs = [child or parent for parent, child in iter_categories()]
+
+        # No leftover placeholder rows from the pre-taxonomy seed.
+        self.assertEqual(len(categories), len(specs))
+
+        by_public_id = {category.public_id: category for category in categories}
+        pk_by_public_id = {
+            category.public_id: category.pk for category in categories
+        }
+
+        for parent_spec, child_spec in iter_categories():
+            spec = child_spec or parent_spec
+            with self.subTest(category=spec["slug"]):
+                category = by_public_id[spec["id"]]
+                self.assertEqual(category.name, spec["name"])
+                self.assertEqual(category.slug, spec["slug"])
+                expected_parent = (
+                    pk_by_public_id[parent_spec["id"]]
+                    if child_spec is not None
+                    else None
+                )
+                self.assertEqual(category.parent_id, expected_parent)
+
+    def test_taxonomy_is_exactly_two_levels(self):
+        for parent, child in iter_categories():
+            self.assertIsNotNone(parent["id"])
+            if child is not None:
+                self.assertIn(child, parent["children"])
+
+        for category in Category.objects.exclude(parent=None).select_related(
+            "parent"
+        ):
+            self.assertIsNone(category.parent.parent_id)
+
+    def test_display_names_translate_only_uncommon_english(self):
+        names = {
+            category.slug: category.name for category in Category.objects.all()
+        }
+
+        # Everyday English market words stand alone.
+        for slug in ("tomato", "rice", "animal-feed", "poultry", "fish"):
+            with self.subTest(slug=slug):
+                self.assertNotIn("(", names[slug])
+
+        # An English name locals rarely use keeps the market word.
+        self.assertEqual(names["bitter-melon"], "Bitter Melon (Ampalaya)")
+        self.assertEqual(names["water-spinach"], "Water Spinach (Kangkong)")
+        self.assertEqual(names["round-scad"], "Round Scad (Galunggong)")
+
+
+class CategoryIndexTests(TestCase):
+    def test_index_lists_parents_and_subcategories(self):
+        response = self.client.get(reverse("category_index"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "listings/categories.html")
+        self.assertContains(response, "All categories")
+        self.assertContains(response, "Vegetables")
+        self.assertContains(response, "Tomato")
+        self.assertContains(response, 'id="category-search"')
+        self.assertContains(response, "data-category-group")
+
+    def test_index_exposes_tagalog_names_to_client_search(self):
+        response = self.client.get(reverse("category_index"))
+
+        self.assertContains(
+            response,
+            'data-search="Bitter Melon (Ampalaya)"',
+        )
+
+    def test_index_links_to_category_pages(self):
+        response = self.client.get(reverse("category_index"))
+        vegetables = Category.objects.get(slug="vegetables")
+        bitter_melon = Category.objects.get(slug="bitter-melon")
+
+        self.assertContains(
+            response,
+            reverse(
+                "category_detail",
+                args=[vegetables.public_id, vegetables.slug],
+            ),
+        )
+        self.assertContains(
+            response,
+            reverse(
+                "category_detail",
+                args=[bitter_melon.public_id, bitter_melon.slug],
+            ),
+        )
 
 
 class ListingModelTests(TestCase):
@@ -338,6 +467,135 @@ class ListingModelTests(TestCase):
         },
     }
 )
+
+
+class CategoryDetailTests(TestCase):
+    def setUp(self):
+        self.media_root = tempfile.mkdtemp()
+        media_override = override_settings(MEDIA_ROOT=self.media_root)
+        media_override.enable()
+        self.addCleanup(media_override.disable)
+        self.addCleanup(shutil.rmtree, self.media_root, ignore_errors=True)
+
+        self.farmer = create_farmer("category-farmer")
+        self.vegetables = Category.objects.get(slug="vegetables")
+        self.tomato = Category.objects.get(slug="tomato")
+        self.okra = Category.objects.get(slug="okra")
+        self.cucumber = Category.objects.get(slug="cucumber")
+
+        self.tomato_listing = self.make_listing("Ripe tomatoes", self.tomato)
+        self.okra_listing = self.make_listing("Tender okra", self.okra)
+        self.draft = self.make_listing(
+            "Draft tomatoes",
+            self.tomato,
+            status=Listing.Status.DRAFT,
+        )
+
+    def make_listing(self, title, category, **overrides):
+        data = {
+            "farmer": self.farmer,
+            "category": category,
+            "title": title,
+            "description": "Fresh from the farm.",
+            "price": Decimal("100.00"),
+            "stock_quantity": Decimal("10"),
+        }
+        data.update(overrides)
+        return Listing.objects.create(**data)
+
+    def detail_url(self, category, slug=None):
+        return reverse(
+            "category_detail",
+            args=[category.public_id, slug or category.slug],
+        )
+
+    def test_category_page_uses_the_shared_template(self):
+        response = self.client.get(self.detail_url(self.tomato))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "listings/category_detail.html")
+        self.assertContains(response, "Tomato")
+        self.assertContains(response, self.tomato_listing.title)
+        self.assertContains(response, "1 product<")
+
+    def test_category_url_is_built_from_the_public_id(self):
+        self.assertEqual(
+            self.detail_url(self.tomato),
+            f"/categories/{self.tomato.public_id}/{self.tomato.slug}/",
+        )
+
+        # The numeric primary key is not a category URL.
+        response = self.client.get(
+            f"/categories/{self.tomato.pk}/{self.tomato.slug}/",
+            follow=True,
+        )
+
+        self.assertRedirects(response, reverse("category_index"))
+        self.assertContains(response, "That category could not be found.")
+
+    def test_subcategory_page_lists_only_its_own_products(self):
+        response = self.client.get(self.detail_url(self.okra))
+
+        self.assertContains(response, self.okra_listing.title)
+        self.assertNotContains(response, self.tomato_listing.title)
+        self.assertNotContains(response, self.draft.title)
+
+    def test_parent_page_counts_and_lists_all_subcategories(self):
+        response = self.client.get(self.detail_url(self.vegetables))
+
+        self.assertContains(response, self.tomato_listing.title)
+        self.assertContains(response, self.okra_listing.title)
+        self.assertContains(response, "2 products")
+        self.assertNotContains(response, self.draft.title)
+
+    def test_empty_category_still_reports_zero_products(self):
+        response = self.client.get(self.detail_url(self.cucumber))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "0 products")
+        self.assertContains(response, "No products in Cucumber yet.")
+
+    def test_wrong_slug_redirects_to_the_canonical_url(self):
+        response = self.client.get(
+            reverse(
+                "category_detail",
+                args=[self.tomato.public_id, "not-the-slug"],
+            )
+        )
+
+        self.assertRedirects(
+            response,
+            self.detail_url(self.tomato),
+            fetch_redirect_response=False,
+        )
+
+    def test_missing_slug_redirects_to_the_canonical_url(self):
+        response = self.client.get(
+            reverse("category_detail_bare", args=[self.tomato.public_id])
+        )
+
+        self.assertRedirects(
+            response,
+            self.detail_url(self.tomato),
+            fetch_redirect_response=False,
+        )
+
+    def test_unknown_id_redirects_to_the_index_with_a_message(self):
+        response = self.client.get(
+            reverse("category_detail", args=["not-a-real-id", "tomato"]),
+            follow=True,
+        )
+
+        self.assertRedirects(response, reverse("category_index"))
+        self.assertTemplateUsed(response, "listings/categories.html")
+        self.assertContains(response, "That category could not be found.")
+
+    def test_anonymous_visitors_can_open_category_pages(self):
+        response = self.client.get(self.detail_url(self.vegetables))
+
+        self.assertEqual(response.status_code, 200)
+
+
 class ListingImageTests(TestCase):
     def setUp(self):
         self.farmer = create_farmer()
@@ -1306,6 +1564,58 @@ class ListingViewTests(TestCase):
         },
     }
 )
+
+
+class ListingAgeFilterTests(TestCase):
+    """`age_since` reports one unit, so a card badge stays short and readable."""
+
+    def test_age_since_reports_a_single_unit(self):
+        now = timezone.now()
+        cases = [
+            (None, ""),
+            (timedelta(seconds=30), "just now"),
+            (timedelta(seconds=59), "just now"),
+            (timedelta(minutes=1), "1 minute ago"),
+            (timedelta(minutes=59), "59 minutes ago"),
+            (timedelta(hours=1), "1 hour ago"),
+            (timedelta(hours=18, minutes=59), "18 hours ago"),
+            (timedelta(hours=23, minutes=59), "23 hours ago"),
+            (timedelta(days=1, hours=5), "1 day ago"),
+            (timedelta(days=6, hours=23), "6 days ago"),
+            (timedelta(days=10), "1 week ago"),
+            (timedelta(days=29), "4 weeks ago"),
+            (timedelta(days=60), "2 months ago"),
+            (timedelta(days=400), "1 year ago"),
+            (timedelta(days=800), "2 years ago"),
+        ]
+
+        for delta, expected in cases:
+            with self.subTest(delta=delta):
+                value = None if delta is None else now - delta
+                self.assertEqual(age_since(value), expected)
+
+    def test_card_shows_single_unit_age(self):
+        listing = Listing.objects.create(
+            farmer=create_farmer("agefarmer"),
+            category=Category.objects.create(name="Age Test Produce"),
+            title="Aged squash",
+            description="From last season.",
+            price=Decimal("10.00"),
+            unit=Listing.Unit.KILOGRAM,
+            stock_quantity=Decimal("2"),
+            status=Listing.Status.ACTIVE,
+            meetup_location="Public market",
+        )
+        Listing.objects.filter(pk=listing.pk).update(
+            created_at=timezone.now() - timedelta(days=1, hours=3)
+        )
+
+        response = self.client.get(reverse("listings"))
+
+        self.assertContains(response, "1 day ago")
+        self.assertNotContains(response, "1 day, 3 hours ago")
+
+
 class ListingBrowseTests(TestCase):
     def setUp(self):
         self.farmer = create_farmer("browse-farmer")
@@ -2110,36 +2420,3 @@ class DeleteDemoListingsCommandTests(TestCase):
         call_command("delete_demo_listings", stdout=output)
 
         self.assertIn("No demo listings found", output.getvalue())
-
-
-class AgeSinceFilterTests(SimpleTestCase):
-    """The card badge must stay short enough for a narrow two-column card."""
-
-    def setUp(self):
-        from listings.templatetags.listing_filters import age_since
-
-        self.age_since = age_since
-        self.now = timezone.now()
-
-    def rendered(self, value):
-        # timesince joins number and unit with a non-breaking space.
-        return self.age_since(value).replace("\xa0", " ")
-
-    def test_under_a_minute_reads_just_now(self):
-        self.assertEqual(
-            self.age_since(self.now - timedelta(seconds=30)),
-            "just now",
-        )
-
-    def test_only_the_largest_unit_is_shown(self):
-        self.assertEqual(
-            self.rendered(self.now - timedelta(hours=20, minutes=30)),
-            "20 hours ago",
-        )
-        self.assertEqual(
-            self.rendered(self.now - timedelta(days=2, hours=5)),
-            "2 days ago",
-        )
-
-    def test_missing_value_renders_nothing(self):
-        self.assertEqual(self.age_since(None), "")
