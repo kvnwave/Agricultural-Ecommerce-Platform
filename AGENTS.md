@@ -381,8 +381,10 @@ Anatomy, top to bottom:
   the desired state in a hidden `liked` field (`1`/`0`), so retries are
   idempotent. Anonymous visitors get an equivalent round heart link to
   `account_login` whose `next` is the listing detail page.
-- A footer row with the seller avatar (`partials/avatar.html` with
-  `avatar_class='h-6 w-6'`) and an "N saves" count.
+- An **Inquire** action above the footer: a POST form to `chat_start` for
+  signed-in buyers who do not own the listing, and a login link for anonymous
+  visitors. Farmers and owners get no button, because only buyers may start a
+  conversation.
 
 Cards in a grid row share one height: the `<li>` and `<article>` are
 `h-full` and the content wrapper is `flex flex-1 flex-col`, so the box
