@@ -88,8 +88,8 @@
                   </p>
                 {% endif %}
 
-                {# Edit / Delete footer #}
-                <div class="mt-auto flex items-center justify-between gap-2 border-t border-mist pt-2.5">
+                {# Edit / Delete footer — follows the content, never a stretched gap #}
+                <div class="flex items-center justify-between gap-2 border-t border-mist pt-2.5">
                   <a href="{% url 'listing_update' listing.public_id %}"
                      class="rounded-lg bg-leaf/10 px-3 py-1.5 text-xs font-semibold text-leaf-deep transition hover:bg-leaf/20">
                     Edit
