@@ -18,12 +18,20 @@ def allow(scope, identity, *, limit, window):
 
     digest = hashlib.sha256(str(identity).encode("utf-8")).hexdigest()
     key = f"throttle:{scope}:{digest}"
+    # ``add`` only creates a missing (or expired) key, then ``incr`` counts
+    # this request. Every request increments exactly once; the older
+    # incr-then-add-then-read path could let two simultaneous first requests
+    # both read the initial value and pass a limit of one.
+    cache.add(key, 0, window)
     try:
         count = cache.incr(key)
     except ValueError:
-        cache.add(key, 1, window)
-        count = cache.get(key, 1)
-        # A concurrent request may have created the key between add and get.
-        if count == 1:
+        # The key expired between add and incr. Start the window again.
+        cache.add(key, 0, window)
+        try:
+            count = cache.incr(key)
+        except ValueError:
+            # Another worker expired it again. Failing open keeps a cache
+            # hiccup from turning a page action into a 500.
             return True
     return count <= limit
