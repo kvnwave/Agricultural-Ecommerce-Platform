@@ -282,7 +282,9 @@ exposes these blocks:
 Do not add a second header, navigation, or logout form. The navigation shows:
 
 - Browse for everyone.
-- Saved, Profile, and Log out for signed-in users.
+- Saved, Messages, Profile, and Log out for signed-in users. Messages opens the
+  chat inbox at `/chat/`, so buyers and farmers can return to a conversation
+  without starting a new inquiry.
 - My listings and "Sell produce" only for signed-in farmers.
 - "Become a farmer", Saved, Profile, and Log out for signed-in buyers.
 - Log in and Sign up for anonymous visitors.
@@ -1089,6 +1091,10 @@ Only change Python when the task requires it. Follow the existing patterns.
 - Chat lives in `scope["user"]`, never a client-supplied `sender_id`. The
   channel layer is in-memory unless `REDIS_URL` is set, so a multi-process
   deployment without Redis will not deliver messages across workers.
+- `config/channels.py` probes a configured `REDIS_URL` and, in `DEBUG` only,
+  falls back to the in-memory layer with a warning naming the host and port
+  (never the password). Production keeps the Redis configuration even when the
+  probe fails: silently splitting workers would drop messages.
 
 ## Git and CI
 

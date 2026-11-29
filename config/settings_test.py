@@ -45,6 +45,11 @@ CACHES = {
         "LOCATION": "allauth-tests",
     }
 }
+# Never reach for the developer's Redis: each test process gets its own
+# in-memory layer, and consumer tests override this per class anyway.
+CHANNEL_LAYERS = {
+    "default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}
+}
 ACCOUNT_RATE_LIMITS = False
 # Cache keys persist across TestCases, so action throttles would leak counts
 # between tests. The throttle helper is covered by its own unit test instead.
