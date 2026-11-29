@@ -410,10 +410,16 @@ Anatomy, top to bottom:
   card design until a per-card menu exists. The save heart lives on the
   image (the standard save placement on marketplace cards) so it is always
   at the same spot regardless of whether the listing has a location.
-- A single-line title (`truncate`, medium weight, `min-w-0 flex-1`) on the
-  left with the bold `text-xs` price pill (`Free` when `is_free`) right-aligned
-  beside it (`items-center`), then the meet-up location below with a pin icon,
-  clamped to one line (`line-clamp-1`) with the full text in a `title` tooltip.
+- A single-line title (`truncate`, medium weight) with the bold `text-xs`
+  price pill (`Free` when `is_free`). The card is mobile-first: on phones the
+  title takes the full card width and the price sits on the line below it, and
+  from `sm` up they share one row (`items-center`, price right-aligned). A
+  side-by-side title at the two-column phone width left the title room for
+  only eight or so characters.
+- The meet-up location below the title with a pin icon, clamped to two lines
+  on phones (`line-clamp-2`, because touch has no hover) and one line from
+  `sm` (`line-clamp-1`), with the full text in a `title` tooltip for pointer
+  devices.
 - The category and condition pills in a `flex-nowrap overflow-x-auto` row, so
   they stay on one line and scroll sideways instead of wrapping.
 - The like button: `_like_button.html` with `compact=True` when
