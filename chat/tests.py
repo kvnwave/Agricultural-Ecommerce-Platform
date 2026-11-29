@@ -313,6 +313,17 @@ class ChatViewTests(TestCase):
         response = self.client.get(self.detail_url)
         self.assertNotContains(response, "Message seller")
 
+    def test_navigation_links_to_messages_for_signed_in_users(self):
+        chat_url = reverse("chat")
+
+        response = self.client.get(reverse("listings"))
+        self.assertNotContains(response, f'href="{chat_url}"')
+
+        self.client.force_login(self.buyer)
+        response = self.client.get(reverse("listings"))
+        self.assertContains(response, f'href="{chat_url}"')
+        self.assertContains(response, ">Messages<")
+
     def test_listing_cards_offer_inquire_to_buyers_only(self):
         browse = reverse("listings")
 
