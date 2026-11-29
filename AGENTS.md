@@ -42,7 +42,7 @@ buyers browse and save them.
 | Sold-out status with restock note | Done |
 | Marketplace frontend templates | Present and passing |
 | Buyer/farmer chat (Channels WebSocket) | Done |
-| Notifications (email, SMS) | Placeholder |
+| Notifications (in-app + email outbox) | Backend done; SMS deferred |
 
 ### Stack
 
@@ -148,7 +148,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `listings/` | Categories, listings, images, likes, views, forms, admin, demo-data command |
 | `listings/category_data.py` | Frozen two-level category taxonomy seeded by data migration |
 | `chat/` | Conversations, messages, WebSocket consumer, inbox and thread views |
-| `notifications/` | Login-gated placeholder view |
+| `notifications/` | In-app notifications, email outbox, and delivery command |
 | `templates/` | Base shell, marketplace pages, account pages, allauth shells |
 | `assets/css/input.css` | Tailwind source and theme tokens |
 | `static/css_output/output.css` | Built CSS; committed and CI-checked |
@@ -184,7 +184,8 @@ must live under `templates/` and extend `base.html`.
 | `chat/inbox.html` | `inbox` (URL name `chat`) | Conversation list with unread badges |
 | `chat/thread.html` | `chat_thread` | Messages, send form, history script |
 | `chat/chat.html` | none | Retired placeholder; kept for history |
-| `notifications/notifications.html` | `notifications_view` | Placeholder |
+| `notifications/notifications.html` | `notifications_view` | Paginated list; opening marks items read |
+| `notifications/email/new_message.txt` | Delivery command | Plain-text new-message email |
 | `home.html`, `bare.html` | Temporary menu | Not final design |
 
 ## Non-negotiable product decisions
@@ -285,9 +286,10 @@ exposes these blocks:
 Do not add a second header, navigation, or logout form. The navigation shows:
 
 - Browse for everyone.
-- Saved, Messages, Profile, and Log out for signed-in users. Messages opens the
-  chat inbox at `/chat/`, so buyers and farmers can return to a conversation
-  without starting a new inquiry.
+- Saved, Messages, Notifications, Profile, and Log out for signed-in users.
+  Messages opens the chat inbox at `/chat/`, so buyers and farmers can return
+  to a conversation without starting a new inquiry. Notifications shows the
+  user's unread count.
 - My listings and "Sell produce" only for signed-in farmers.
 - "Become a farmer", Saved, Profile, and Log out for signed-in buyers.
 - Log in and Sign up for anonymous visitors.
@@ -791,14 +793,32 @@ mark means never opened and must count every message.
   `scope["user"]`; 2000-character cap; 5 messages per 5 seconds per connection;
   messages are saved before broadcast; malformed JSON is answered with an error
   frame instead of closing the socket.
-- `chat/notify.py:notify_new_message` is an empty hook, called through
-  `transaction.on_commit`.
+- `chat/notify.py:notify_new_message` creates the recipient's in-app
+  notification and queues any email, called through `transaction.on_commit`.
+  It never sends email inline, so a slow SMTP server cannot delay the
+  WebSocket broadcast.
 
-### Placeholder page — `/notifications/`
+### Notifications — `/notifications/`
 
-Context: none. `GET` only and login-gated. It is a static placeholder with no
-models or logic yet. Keep it login-gated so adding real data later cannot
-expose it to anonymous visitors.
+Context: `page_obj` (24 per page), `notifications` (the current page, newest
+first). `GET` only and login-gated. The context processor
+`notifications.context_processors.unread_count` supplies
+`unread_notifications_count` to `base.html`; the nav link and badge appear
+only for signed-in users.
+
+Opening the page marks the notifications it shows read in one `update()`,
+matching the chat thread's "opening marks read" behavior. Other pages and
+other users' rows are untouched.
+
+New messages create one `Notification` per message for the recipient (never
+the sender), plus at most one queued email per conversation per 10 minutes.
+The email is rendered from `notifications/email/new_message.txt` and sent by
+`python manage.py send_notification_emails`, which records `sent`, `failed`,
+and retry state on `NotificationDelivery`. A scheduler (Render Cron Job or
+equivalent) must run the command every 1–2 minutes; without it, in-app
+notifications still work and email rows stay `pending`. Absolute email links
+use the `django.contrib.sites` row, so production must point Site 1 at the real
+domain (already required by allauth).
 
 ### Authentication pages
 
@@ -950,6 +970,28 @@ Storage in production.
 `role`, `display_name`, `phone`, `location`,
 `email_notifications`, `sms_notifications`, `avatar`, `avatar_url`,
 `created_at`, and `updated_at`.
+
+### Notification
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `recipient` | FK `User` | Cascades with the user; `related_name="notifications"` |
+| `actor` | FK `User`, nullable | Who caused it; `SET_NULL` |
+| `kind` | `message` | `Notification.Kind`; add choices with new events |
+| `conversation` | FK `chat.Conversation`, nullable | `SET_NULL` |
+| `listing` | FK `Listing`, nullable | `SET_NULL` |
+| `title`, `body`, `url` | char | Snapshots, safe after renames or deletions |
+| `read_at` | datetime, nullable | Set when the list page is opened |
+| `created_at` | datetime | Newest first with `-id` as a tiebreaker |
+
+### NotificationDelivery
+
+The email outbox. One row per `(notification, channel)`, with `channel`
+(`email`), `status` (`pending`, `sent`, `failed`, `skipped`), a `dedupe_key`
+such as `chat:<conversation_id>`, `attempts`, `next_attempt_at`, `sent_at`,
+and `last_error`. The delivery command claims a due row with a conditional
+update, sends it, and records the outcome; three failed attempts mark it
+`failed`.
 
 ## Styling and accessibility
 
@@ -1178,6 +1220,11 @@ Only change Python when the task requires it. Follow the existing patterns.
   change commits. Deleting a profile or user removes the stored avatar too.
 - `base.html` owns the navigation and logout form. "Sell produce" is only for
   signed-in farmers.
+- Notification email is queued, not sent, from the chat path. A scheduler must
+  run `python manage.py send_notification_emails`; without it the outbox grows
+  with `pending` rows. The 10-minute coalescing window applies to email only.
+- Notification email links use the `Site` row, not `request.build_absolute_uri`
+  (the queue has no request). A wrong Site domain produces broken email links.
 - The category tree is exactly two levels. `Category.parent` is `None` for a
   parent and `PROTECT` stops deleting one that still has children. Seeded IDs
   and slugs are frozen in `listings/category_data.py`; do not regenerate them,

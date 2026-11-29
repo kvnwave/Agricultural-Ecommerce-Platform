@@ -22,7 +22,6 @@ from django.views.generic import TemplateView
 
 from accounts import views as accounts_views
 from config.csp import csp_report_view
-from notifications import views as notifications_views
 
 urlpatterns = [
     # Temporary main page: a bare menu of links, no header or navigation.
@@ -60,7 +59,7 @@ urlpatterns = [
     path('csp-report/', csp_report_view, name='csp_report'),
     path('categories/', include('listings.category_urls')),
     path('listings/', include('listings.urls')),
-    path('notifications/', notifications_views.notifications_view, name='notifications'),
+    path('notifications/', include('notifications.urls')),
 ] + static(settings.STATIC_URL, document_root=settings.STATIC_ROOT) + static(
     settings.MEDIA_URL, document_root=settings.MEDIA_ROOT
 )
