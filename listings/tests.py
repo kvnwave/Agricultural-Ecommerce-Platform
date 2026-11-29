@@ -166,6 +166,21 @@ class CategoryTaxonomyTests(TestCase):
         ):
             self.assertIsNone(category.parent.parent_id)
 
+    def test_display_names_translate_only_uncommon_english(self):
+        names = {
+            category.slug: category.name for category in Category.objects.all()
+        }
+
+        # Everyday English market words stand alone.
+        for slug in ("tomato", "rice", "animal-feed", "poultry", "fish"):
+            with self.subTest(slug=slug):
+                self.assertNotIn("(", names[slug])
+
+        # An English name locals rarely use keeps the market word.
+        self.assertEqual(names["bitter-melon"], "Bitter Melon (Ampalaya)")
+        self.assertEqual(names["water-spinach"], "Water Spinach (Kangkong)")
+        self.assertEqual(names["round-scad"], "Round Scad (Galunggong)")
+
 
 class CategoryIndexTests(TestCase):
     def test_index_lists_parents_and_subcategories(self):
@@ -174,8 +189,8 @@ class CategoryIndexTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertTemplateUsed(response, "listings/categories.html")
         self.assertContains(response, "All categories")
-        self.assertContains(response, "Vegetables (Gulay)")
-        self.assertContains(response, "Tomato (Kamatis)")
+        self.assertContains(response, "Vegetables")
+        self.assertContains(response, "Tomato")
         self.assertContains(response, 'id="category-search"')
         self.assertContains(response, "data-category-group")
 
