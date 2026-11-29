@@ -8,7 +8,7 @@ from django import forms
 from django.core.files.uploadedfile import UploadedFile
 from django.db import transaction
 
-from config.images import scrub_image
+from config.images import MAX_IMAGE_BYTES, scrub_image
 
 from . import usernames
 from .models import Profile
@@ -174,11 +174,6 @@ class UsernameChangeForm(forms.Form):
             attrs={
                 "autocomplete": "username",
                 "maxlength": str(usernames.USERNAME_MAX_LENGTH),
-                "class": (
-                    "mt-1.5 w-full rounded-xl border border-mist bg-paper "
-                    "px-3.5 py-2.5 text-sm text-ink focus:border-leaf "
-                    "focus:outline-none focus:ring-2 focus:ring-leaf/40"
-                ),
             }
         ),
     )
@@ -197,7 +192,23 @@ class UsernameChangeForm(forms.Form):
         return value
 
 
+class AvatarField(forms.ImageField):
+    """Reject oversized avatars before Django hands the file to Pillow."""
+
+    def clean(self, data, initial=None):
+        if isinstance(data, UploadedFile) and data.size > MAX_IMAGE_BYTES:
+            raise forms.ValidationError("Choose an image smaller than 5 MB.")
+        return super().clean(data, initial)
+
+
 class ProfileForm(forms.ModelForm):
+    avatar = AvatarField(
+        required=False,
+        widget=forms.ClearableFileInput(
+            attrs={"accept": "image/*", "class": "mt-2 block w-full text-sm text-fg"}
+        ),
+    )
+
     class Meta:
         model = Profile
         fields = ("display_name", "avatar", "show_google_avatar")
@@ -214,19 +225,9 @@ class ProfileForm(forms.ModelForm):
                         "focus:border-leaf focus:outline-none focus:ring-2 "
                         "focus:ring-leaf/40"
                     ),
-                    "placeholder": "e.g. Maria's Farm",
-                    "maxlength": "80",
-                }
-            ),
-            "avatar": forms.ClearableFileInput(
-                attrs={
-                    "accept": "image/*",
-                    "class": (
-                        "mt-2 block w-full text-sm text-ink/70 "
-                        "file:mr-3 file:cursor-pointer file:rounded-lg "
-                        "file:border-0 file:bg-leaf/10 file:px-3 file:py-1.5 "
-                        "file:text-sm file:font-semibold file:text-leaf-deep"
-                    ),
+                    "placeholder": "e.g. Santos Family Farm",
+                    "maxlength": "60",
+                    "autocomplete": "organization",
                 }
             ),
             "show_google_avatar": forms.CheckboxInput(
@@ -239,6 +240,9 @@ class ProfileForm(forms.ModelForm):
         # ``_post_clean`` replaces the field before ``save`` runs, so keep the
         # stored name now and delete it only after the new one commits.
         self._old_avatar = self.instance.avatar.name if self.instance.pk else ""
+
+    def clean_display_name(self):
+        return (self.cleaned_data.get("display_name") or "").strip()
 
     def clean_avatar(self):
         avatar = self.cleaned_data.get("avatar")

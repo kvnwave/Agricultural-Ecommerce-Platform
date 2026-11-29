@@ -28,27 +28,13 @@ class User(AbstractUser):
                 Lower("username"),
                 name="accounts_user_username_ci_unique",
             ),
-            # Postgres compares email case-sensitively. Without this, admin
-            # creation or createsuperuser can add A@x.com beside a@x.com and
-            # split one person's account.
+            # Email is the login identifier, so Postgres must agree with the
+            # form that "A@x.com" and "a@x.com" are the same account.
             models.UniqueConstraint(
                 Lower("email"),
                 name="accounts_user_email_ci_unique",
             ),
         ]
-
-    @property
-    def public_name(self):
-        """Name shown to other users, without the reverse ``profile.user`` query.
-
-        ``select_related("farmer__profile")`` loads the profile but not the
-        profile's back-reference to this user. Reading the name from the user
-        keeps card rendering free of an N+1 query.
-        """
-
-        profile = getattr(self, "profile", None)
-        display_name = (profile.display_name if profile else "").strip()
-        return display_name or self.get_full_name().strip() or "Farmer"
 
 
 class UsernameHistory(models.Model):
@@ -106,12 +92,12 @@ class Profile(models.Model):
         choices=Role.choices,
         default=Role.BUYER,
     )
-    # Public-facing name. Usernames are internal handles, so the marketplace
-    # never falls back to one: an empty display name renders as "Farmer".
+    # Public, editable label shown on listings. The username stays internal
+    # because allauth derives it from the email local part.
     display_name = models.CharField(
-        max_length=80,
+        max_length=60,
         blank=True,
-        help_text="Shown on your listings. Leave empty to show “Farmer”.",
+        help_text="Shown on your listings instead of your username.",
     )
     phone = models.CharField(max_length=32, blank=True)
     location = models.CharField(max_length=255, blank=True)
@@ -132,13 +118,16 @@ class Profile(models.Model):
 
     @property
     def public_name(self):
-        """Name shown to other marketplace users, never the internal handle."""
+        """Name shown to other users, never the internal username.
 
-        return (
-            (self.display_name or "").strip()
-            or self.user.get_full_name().strip()
-            or "Farmer"
-        )
+        An explicit display name wins. The fallback is a neutral role label so
+        a listing never leaks the email-derived handle.
+        """
+
+        name = (self.display_name or "").strip()
+        if name:
+            return name
+        return f"{self.get_role_display()} #{self.user_id}"
 
     @cached_property
     def avatar_url(self):
@@ -154,15 +143,12 @@ class Profile(models.Model):
         if not self.show_google_avatar:
             return ""
 
-        account = self.user.socialaccount_set.filter(provider="google").first()
-        if not account:
-            return ""
-        # A linked account can outlive its provider credentials (for example
-        # after rotating the Google app). get_avatar_url() raises in that case;
-        # an avatar is optional, so fall back to the initial instead.
         try:
-            return account.get_avatar_url() or ""
+            account = self.user.socialaccount_set.filter(provider="google").first()
+            return (account.get_avatar_url() or "") if account else ""
         except Exception:
+            # A linked account stored without usable credentials or extra data
+            # must not break a page that only wants an avatar.
             return ""
 
     def __str__(self):
