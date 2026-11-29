@@ -1148,6 +1148,9 @@
     border-bottom-width: 0px;
   }
   @media (hover: hover) {
+    .hover\:border-leaf:hover {
+      border-color: var(--color-leaf);
+    }
     .hover\:border-leaf\/40:hover {
       border-color: color-mix(in srgb, #8DB355 40%, transparent);
     }

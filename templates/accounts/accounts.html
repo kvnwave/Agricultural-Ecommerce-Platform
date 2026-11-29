@@ -97,5 +97,26 @@
         </button>
       </form>
     </section>
+
+    <section class="mt-8 max-w-xl rounded-2xl border border-mist bg-paper p-6 shadow-sm">
+      <h2 class="text-h6 font-semibold text-ink">Two-factor authentication</h2>
+      {% if mfa_enabled %}
+        <p class="mt-1 text-sm text-ink/70">
+          An authenticator app protects this account. You will be asked for a
+          code from it when you sign in.
+        </p>
+        <a href="{% url 'mfa_index' %}" class="mt-4 inline-flex rounded-xl border border-mist px-4 py-2.5 text-sm font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
+          Manage two-factor authentication
+        </a>
+      {% else %}
+        <p class="mt-1 text-sm text-ink/70">
+          Add an authenticator app so a stolen password is not enough to sign in.
+          {% if user.is_staff %}Staff accounts must set this up.{% endif %}
+        </p>
+        <a href="{% url 'mfa_activate_totp' %}" class="mt-4 inline-flex rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep">
+          Set up two-factor authentication
+        </a>
+      {% endif %}
+    </section>
   </main>
 {% endblock %}

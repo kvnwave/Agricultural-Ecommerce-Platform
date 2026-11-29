@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 from urllib.parse import urlencode
 
+from allauth.mfa.totp.internal.auth import TOTP
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.files.storage import storages
@@ -43,6 +44,12 @@ def image_bytes():
     buffer = io.BytesIO()
     Image.new("RGB", (20, 20), "green").save(buffer, format="PNG")
     return buffer.getvalue()
+
+
+def enable_totp(user):
+    """Staff accounts need a second factor before the admin stays reachable."""
+
+    return TOTP.activate(user, "JBSWY3DPEHPK3PXP").instance
 
 
 def uploaded_image(filename="photo.png"):
@@ -2375,6 +2382,7 @@ class ListingAdminTests(TestCase):
             email="admin@example.com",
             password="temporary-pass-1",
         )
+        enable_totp(self.admin)
         self.farmer = create_farmer()
         self.buyer = User.objects.create_user(
             "admin-buyer",

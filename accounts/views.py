@@ -1,3 +1,4 @@
+from allauth.mfa.utils import is_mfa_enabled
 from allauth.socialaccount.providers import registry
 from django.conf import settings
 from django.contrib import messages
@@ -45,7 +46,11 @@ def profile_view(request):
     return render(
         request,
         "accounts/accounts.html",
-        {"form": form, "cooldown_ends": cooldown_ends},
+        {
+            "form": form,
+            "cooldown_ends": cooldown_ends,
+            "mfa_enabled": is_mfa_enabled(request.user),
+        },
     )
 
 
