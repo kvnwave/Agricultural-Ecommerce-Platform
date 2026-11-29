@@ -336,21 +336,53 @@ class TestDatabaseIsolationTests(SimpleTestCase):
 
 
 class ContentSecurityPolicyTests(TestCase):
-    def test_pages_send_report_only_policy(self):
-        # The middleware applies to every response. Use a route whose template
-        # exists during the frontend handoff so this only tests the header.
+    def test_pages_enforce_csp_with_report_uri(self):
         response = self.client.get(reverse("account_login"))
 
-        policy = response.headers["Content-Security-Policy-Report-Only"]
+        policy = response.headers["Content-Security-Policy"]
 
         self.assertIn("default-src 'self'", policy)
+        self.assertIn("script-src 'self'", policy)
         self.assertIn(
             "img-src 'self' https://*.googleusercontent.com",
             policy,
         )
         self.assertIn("object-src 'none'", policy)
         self.assertIn("base-uri 'self'", policy)
-        self.assertNotIn("Content-Security-Policy", response.headers)
+        self.assertIn("report-uri /csp-report/", policy)
+        self.assertNotIn("Content-Security-Policy-Report-Only", response.headers)
+
+    def test_listing_form_includes_matching_csp_nonce(self):
+        from accounts.models import Profile, User
+
+        farmer = User.objects.create_user(
+            username="csp-farmer",
+            email="csp-farmer@example.com",
+            password="temporary-pass-1",
+        )
+        Profile.objects.filter(user=farmer).update(role=Profile.Role.FARMER)
+        self.client.force_login(farmer)
+
+        response = self.client.get(reverse("listing_create"))
+
+        policy = response.headers["Content-Security-Policy"]
+        self.assertRegex(policy, r"script-src 'self' 'nonce-[^']+'")
+        nonce = policy.split("'nonce-", 1)[1].split("'", 1)[0]
+        self.assertContains(response, f'<script nonce="{nonce}">')
+
+    def test_csp_report_endpoint_accepts_reports(self):
+        response = self.client.post(
+            reverse("csp_report"),
+            data='{"csp-report": {"blocked-uri": "inline"}}',
+            content_type="application/csp-report",
+        )
+
+        self.assertEqual(response.status_code, 204)
+
+    def test_max_image_pixels_is_bounded(self):
+        from PIL import Image
+
+        self.assertEqual(Image.MAX_IMAGE_PIXELS, 12_000_000)
 
 
 class ProductionSettingsTests(SimpleTestCase):
@@ -377,6 +409,7 @@ class ProductionSettingsTests(SimpleTestCase):
 class AdminPathTests(SimpleTestCase):
     def test_admin_is_not_at_the_default_path(self):
         self.assertNotEqual(settings.DJANGO_ADMIN_PATH, "admin/")
+        self.assertNotEqual(settings.DJANGO_ADMIN_PATH, "control-panel/")
         self.assertEqual(
             reverse("admin:index"),
             f"/{settings.DJANGO_ADMIN_PATH}",

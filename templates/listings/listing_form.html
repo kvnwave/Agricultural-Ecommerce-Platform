@@ -181,6 +181,7 @@
                   </svg>
                   <ul id="location-suggestions" class="location-suggestions hidden" role="listbox" aria-label="Location suggestions"></ul>
                 </div>
+                <p class="mt-1 text-xs text-mute">Location suggestions are queried from OpenStreetMap.</p>
                 {% for error in form.meetup_location.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
               </div>
               <div>
@@ -252,7 +253,7 @@
 {% endblock %}
 
 {% block extra_body %}
-  <script>
+  <script nonce="{{ csp_nonce }}">
     (function () {
       var form = document.getElementById('listing-form');
       if (!form) return;
