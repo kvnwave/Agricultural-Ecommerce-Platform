@@ -19,6 +19,7 @@ from django.utils.csp import CSP
 from dotenv import load_dotenv
 from PIL import Image
 
+from config.channels import channel_layer_settings
 from config.database import database_config
 from config.env import env_bool
 from config.storage import supabase_storage_options
@@ -270,24 +271,11 @@ DATABASES = {
 
 # Channels. Redis is needed only when more than one process serves sockets;
 # a single process works with the in-memory layer, so local dev needs no Redis.
+# In DEBUG an unreachable Redis falls back to memory, so a stale REDIS_URL in
+# an old .env cannot break chat on a machine without Redis.
 REDIS_URL = os.getenv("REDIS_URL", "")
 
-if REDIS_URL:
-    CHANNEL_LAYERS = {
-        "default": {
-            "BACKEND": "channels_redis.core.RedisChannelLayer",
-            "CONFIG": {
-                "hosts": [REDIS_URL],
-                "capacity": 1000,
-                "expiry": 10,
-                "prefix": "agri",
-            },
-        }
-    }
-else:
-    CHANNEL_LAYERS = {
-        "default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}
-    }
+CHANNEL_LAYERS = channel_layer_settings(REDIS_URL, debug=DEBUG)
 
 # Password validation
 # https://docs.djangoproject.com/en/6.1/ref/settings/#auth-password-validators
