@@ -15,8 +15,10 @@
       <ul class="mt-2 space-y-2 text-sm">
         <li><a class="text-leaf-deep underline hover:text-leaf" href="{% url 'listings' %}">Browse listings</a></li>
         <li><a class="text-leaf-deep underline hover:text-leaf" href="{% url 'liked_listings' %}">Saved listings</a></li>
-        <li><a class="text-leaf-deep underline hover:text-leaf" href="{% url 'my_listings' %}">My listings</a></li>
-        <li><a class="text-leaf-deep underline hover:text-leaf" href="{% url 'listing_create' %}">Sell produce</a></li>
+        {% if user.is_authenticated and user.profile.role == 'farmer' %}
+          <li><a class="text-leaf-deep underline hover:text-leaf" href="{% url 'my_listings' %}">My listings</a></li>
+          <li><a class="text-leaf-deep underline hover:text-leaf" href="{% url 'listing_create' %}">Sell produce</a></li>
+        {% endif %}
       </ul>
     </section>
 

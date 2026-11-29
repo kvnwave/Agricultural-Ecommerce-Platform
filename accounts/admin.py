@@ -134,4 +134,10 @@ class ProfileAdmin(admin.ModelAdmin):
         "sms_notifications",
     )
     list_filter = ("role", "email_notifications", "sms_notifications")
-    search_fields = ("user__username", "user__email", "phone", "location")
+    search_fields = (
+        "user__username",
+        "user__email",
+        "display_name",
+        "phone",
+        "location",
+    )

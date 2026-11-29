@@ -7,8 +7,7 @@
     Profile page context:
     - `user`: the signed-in account. Its profile is created by the post_save
       signal, so `user.profile` is safe on this authenticated page.
-    - `form`: ProfileForm with the display name, avatar upload, and the
-      Google-avatar opt-in.
+    - `form`: ProfileForm, currently containing the avatar upload field.
     - `cooldown_ends`: when the next username change is allowed, or None.
 
     `user.profile.avatar_url` returns an uploaded photo first, then the Google
@@ -36,6 +35,22 @@
       </div>
     </div>
 
+    {% if user.profile.role != 'farmer' %}
+      <section class="mt-8 max-w-xl rounded-2xl border border-leaf/30 bg-leaf/10 p-6">
+        <h2 class="text-h6 font-semibold text-ink">Start selling</h2>
+        <p class="mt-1 text-sm text-ink/70">
+          Buyers can switch their account to a farmer account. Your saved
+          listings and account stay the same.
+        </p>
+        <form method="post" action="{% url 'become_farmer' %}" class="mt-4">
+          {% csrf_token %}
+          <button type="submit" class="rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+            Become a farmer
+          </button>
+        </form>
+      </section>
+    {% endif %}
+
     <section class="mt-8 max-w-xl rounded-2xl border border-mist bg-paper p-6 shadow-sm">
       <form method="post" enctype="multipart/form-data" class="space-y-4">
         {% csrf_token %}
@@ -44,7 +59,10 @@
             {{ form.display_name.label }}
           </label>
           {{ form.display_name }}
-          <p class="mt-1 text-xs text-mute">Shown on your listings. Leave blank to show “Farmer”.</p>
+          <p class="mt-1 text-xs text-mute">
+            Shown on your listings. Leave blank to show a neutral label instead
+            of your username.
+          </p>
           {% for error in form.display_name.errors %}
             <p class="mt-1.5 text-sm text-red-600">{{ error }}</p>
           {% endfor %}
@@ -79,21 +97,5 @@
         </button>
       </form>
     </section>
-
-    {% if user.profile.role == 'buyer' %}
-      <section id="start-selling" class="mt-6 max-w-xl rounded-2xl border border-mist bg-paper p-6 shadow-sm">
-        <h2 class="text-h5 font-semibold text-ink">Start selling</h2>
-        <p class="mt-1 text-sm text-mute">
-          Buyer accounts can browse and save listings. Switch to a farmer
-          account to post produce; your saved listings and profile stay.
-        </p>
-        <form method="post" action="{% url 'become_farmer' %}" class="mt-4">
-          {% csrf_token %}
-          <button type="submit" class="rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
-            Become a farmer
-          </button>
-        </form>
-      </section>
-    {% endif %}
   </main>
 {% endblock %}

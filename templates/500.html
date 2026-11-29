@@ -1,16 +1,16 @@
-{% extends 'base.html' %}
+{% extends 'bare.html' %}
 
-{% block title %}Something went wrong{% endblock %}
+{% block title %}Server error{% endblock %}
 
 {% block content %}
-  <main class="mx-auto max-w-2xl px-4 py-16 text-center">
+  <main class="mx-auto max-w-xl px-4 py-16 text-center">
     <p class="text-sm font-semibold uppercase tracking-wide text-mute">500</p>
     <h1 class="mt-2 text-h3 font-semibold text-ink">Something went wrong</h1>
     <p class="mt-3 text-sm text-ink/70">
-      The request could not be completed. Please try again.
+      The page could not be loaded. Please try again in a moment.
     </p>
-    <a href="{% url 'listings' %}" class="mt-6 inline-flex rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep">
-      Back to browse
+    <a href="/" class="mt-6 inline-block rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep">
+      Go to the home page
     </a>
   </main>
 {% endblock %}

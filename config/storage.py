@@ -24,13 +24,12 @@ def supabase_storage_options(
         raise ValueError("SUPABASE_S3_ENDPOINT must be an absolute URL.")
     if not bucket:
         raise ValueError("SUPABASE_BUCKET must not be empty.")
-    # boto3 silently falls back to its credential chain (environment, shared
-    # config, instance role) when keys are blank. That turns a configuration
-    # mistake into a failed upload much later, so reject it at startup.
-    if not access_key or not secret_key:
+    # Without both keys boto falls back to its own credential chain, which
+    # fails only at the first upload. Fail at startup instead.
+    if not (access_key or "").strip() or not (secret_key or "").strip():
         raise ValueError(
-            "SUPABASE_S3_ACCESS_KEY and SUPABASE_S3_SECRET_KEY must be set "
-            "when SUPABASE_S3_ENDPOINT is configured."
+            "SUPABASE_S3_ACCESS_KEY and SUPABASE_S3_SECRET_KEY must both be "
+            "set when SUPABASE_S3_ENDPOINT is configured."
         )
 
     options = {
