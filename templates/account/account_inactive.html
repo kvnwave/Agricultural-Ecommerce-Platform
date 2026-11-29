@@ -1,0 +1,16 @@
+{% extends "account/base_entrance.html" %}
+{% load i18n %}
+
+{% block head_title %}Account Inactive{% endblock %}
+
+{% block content %}
+  <h1 class="auth-title">Account inactive</h1>
+  <p class="auth-subtitle">
+    This account has been deactivated. Please contact support if you believe this
+    is a mistake.
+  </p>
+
+  <p class="auth-footer">
+    <a href="{% url 'account_login' %}" class="auth-link">Back to sign in</a>
+  </p>
+{% endblock %}
