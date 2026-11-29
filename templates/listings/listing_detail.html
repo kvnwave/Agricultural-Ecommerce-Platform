@@ -98,7 +98,7 @@
         <div class="mt-6 border-t border-mist pt-4 text-sm text-ink/70">
           <p>
             Seller:
-            {{ listing.farmer.get_full_name|default:listing.farmer.username }}
+            {{ listing.farmer.username }}
           </p>
           <div class="mt-3">
             {% if user.is_authenticated %}
