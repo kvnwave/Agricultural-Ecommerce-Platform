@@ -404,15 +404,12 @@ Anatomy, top to bottom:
   corner. `age_since` is a custom filter in
   `listings/templatetags/listing_filters.py` that renders "just now" for the
   first minute, then "X ago" via Django's `timesince`.
-- A "Sold out" badge under the timestamp in the top-left corner, with the
-  restock `status_note` clamped to two lines beneath it when the listing has
-  one, and the save heart plus an inert three-dot "More options" button
-  stacked in the top-right corner. The dots have no action yet; they copy the
-  reference card design until a per-card menu exists. The save heart lives on
-  the image (the standard save placement on marketplace cards) so it is always
-  at the same spot regardless of whether the listing has a location. The note
-  sits on the image rather than in the card body so its presence never
-  changes the body's height.
+- A "Sold out" badge under the timestamp in the top-left corner, and the
+  save heart plus an inert three-dot "More options" button stacked in the
+  top-right corner. The dots have no action yet; they copy the reference
+  card design until a per-card menu exists. The save heart lives on the
+  image (the standard save placement on marketplace cards) so it is always
+  at the same spot regardless of whether the listing has a location.
 - A single-line title (`truncate`, medium weight, `min-w-0 flex-1`) on the
   left with the bold `text-xs` price pill (`Free` when `is_free`) right-aligned
   beside it (`items-center`), then the meet-up location below with a pin icon,
@@ -425,8 +422,13 @@ Anatomy, top to bottom:
   the desired state in a hidden `liked` field (`1`/`0`), so retries are
   idempotent. Anonymous visitors get an equivalent round heart link to
   `account_login` whose `next` is the listing detail page.
-- A footer row with the seller avatar (`partials/avatar.html` with
-  `avatar_class='h-6 w-6'`) and an "N saves" count.
+- A footer block, separated by a `border-t`, with the seller avatar
+  (`partials/avatar.html` with `avatar_class='h-6 w-6'`) and an "N saves"
+  count, then the sold-out restock `status_note` as a closing line
+  (`line-clamp-2`, small italic) when the listing has one. The note is body
+  content, never an image overlay: the seller row and the divider sit at the
+  same offset on every card, and the note fills the card's leftover height
+  instead of opening a gap above the footer.
 
 Cards in a grid row share one height: the `<li>` and `<article>` are
 `h-full` and the content wrapper is `flex flex-1 flex-col`, so the box
@@ -547,7 +549,9 @@ browse/saved card style: 4:3 cover with the `age_since` badge, a
 `get_status_display` chip in the top-right corner, the fixed two-line title
 block with the bold price top-aligned and right-aligned beside it,
 category/likes/stock metadata, a two-line description clamp, the
-`status_note` box, and an Edit/Delete footer row.
+  `status_note` box, and an Edit/Delete footer row that follows the content
+  (no `mt-auto`), so a listing without a restock note keeps the same spacing
+  above the footer as one with it.
 
 ### Create listing — `/listings/new/`
 

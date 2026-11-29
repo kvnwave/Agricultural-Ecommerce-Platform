@@ -486,9 +486,6 @@
   .max-w-6xl {
     max-width: var(--container-6xl);
   }
-  .max-w-44 {
-    max-width: calc(var(--spacing) * 44);
-  }
   .max-w-md {
     max-width: var(--container-md);
   }
@@ -1008,6 +1005,9 @@
   }
   .uppercase {
     text-transform: uppercase;
+  }
+  .italic {
+    font-style: italic;
   }
   .no-underline {
     text-decoration-line: none;
