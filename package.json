@@ -3,6 +3,9 @@
     "@tailwindcss/cli": "^4.3.5",
     "tailwindcss": "^4.3.5"
   },
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "watch": "npx @tailwindcss/cli -i assets/css/input.css -o static/css_output/output.css --watch",
     "build": "npx @tailwindcss/cli -i assets/css/input.css -o static/css_output/output.css"

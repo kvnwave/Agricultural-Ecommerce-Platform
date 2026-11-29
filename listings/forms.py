@@ -1,4 +1,5 @@
 import logging
+from decimal import Decimal
 
 from django import forms
 from django.db import transaction
@@ -8,6 +9,26 @@ from config.images import MAX_IMAGE_BYTES, scrub_image as _scrub_image
 from .models import Listing, ListingImage
 
 logger = logging.getLogger(__name__)
+
+PHOTO_REQUIRED_STATUSES = (Listing.Status.ACTIVE, Listing.Status.SOLD_OUT)
+
+
+def photo_total_error(existing_count, cleaned_data, status):
+    """Return the photo-count error for a form or a locked re-check.
+
+    One rule shared by validation, the edit view's recount under the row lock,
+    and ``ListingForm.clean``.
+    """
+
+    removed = cleaned_data.get("remove_images") or []
+    removed_count = len(removed)
+    new_count = len(cleaned_data.get("images") or [])
+    total = existing_count - removed_count + new_count
+    if total == 0 and status in PHOTO_REQUIRED_STATUSES:
+        return "Add at least one photo."
+    if total > Listing.MAX_IMAGES:
+        return f"Add at most {Listing.MAX_IMAGES} photos."
+    return None
 
 
 class MultipleFileInput(forms.FileInput):
@@ -166,64 +187,33 @@ class ListingForm(forms.ModelForm):
             return cleaned_data
 
         existing = self.instance.images.count() if self.instance.pk else 0
-        error = self.photo_total_error(existing)
+        error = photo_total_error(
+            existing,
+            cleaned_data,
+            cleaned_data.get("status") or self.instance.status,
+        )
         if error:
             self.add_error("images", error)
 
         return cleaned_data
 
     def _post_clean(self):
-        """Drop the model's echo of a field that already failed validation.
-
-        Django excludes an invalid field from *field* validation but still
-        runs ``Model.clean()``, and ``add_error`` appends its message to the
-        same list. A malformed price would otherwise show "Enter a number."
-        followed by "Set a price or mark the listing as free.", which reads
-        like two separate problems.
-        """
-
-        # Read ``_errors`` rather than ``errors``: the property calls
-        # ``full_clean()`` again. Field validation has already run here.
-        counts = {
-            name: len(errors) for name, errors in self._errors.items()
-        }
+        # A malformed price is already reported on the field. Model.full_clean
+        # would add "Set a price or mark the listing as free." on top of it,
+        # because the invalid value never reaches cleaned_data. Satisfy the
+        # model rule for the duration of validation; the field error stands.
+        if "price" in self.errors and not self.instance.is_free:
+            self.instance.price = Decimal("0.01")
         super()._post_clean()
-        for name, count in counts.items():
-            errors = self._errors.get(name)
-            if errors is not None and len(errors) > count:
-                self._errors[name] = self.error_class(list(errors)[:count])
-
-    def photo_total_error(self, existing):
-        """Return the photo-count error for ``existing`` stored photos.
-
-        Called during validation and again under the row lock by the edit
-        view, so two concurrent edits cannot both pass the minimum check.
-        """
-
-        images = self.cleaned_data.get("images") or []
-        removed = self.cleaned_data.get("remove_images")
-        remaining = existing - (removed.count() if removed else 0)
-        total = remaining + len(images)
-        status = self.cleaned_data.get("status")
-
-        if total > Listing.MAX_IMAGES:
-            return f"Add at most {Listing.MAX_IMAGES} photos."
-        # Drafts may hold incomplete work, including no photo yet. A listing
-        # buyers can see must have a cover.
-        if total == 0 and status in (
-            Listing.Status.ACTIVE,
-            Listing.Status.SOLD_OUT,
-        ):
-            return "Add at least one photo."
-        return None
 
     def save(self, commit=True):
+        # Photos, removals, and the listing itself are written together.
+        # Silently returning an unsaved instance would drop them without an
+        # error, so fail loudly instead.
         if not commit:
-            # The photo writes below need a saved listing and would be
-            # silently skipped, losing the upload. Fail loudly instead.
             raise ValueError(
-                "ListingForm.save() must be called with commit=True; "
-                "photo creation and removal need the database transaction."
+                "ListingForm.save(commit=False) is not supported; "
+                "call save() so photos and removals are applied."
             )
 
         with transaction.atomic():

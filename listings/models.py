@@ -23,22 +23,21 @@ class Category(models.Model):
         verbose_name_plural = "categories"
 
     def save(self, *args, **kwargs):
-        if not self.slug:
-            base = slugify(self.name)
-            if not base:
-                raise ValidationError(
-                    "Category name must contain at least one letter or number."
-                )
-            slug = base[:95]
-            suffix = 2
-            while (
-                Category.objects.exclude(pk=self.pk)
-                .filter(slug=slug)
-                .exists()
-            ):
-                slug = f"{base[: 95 - len(str(suffix))]}-{suffix}"
-                suffix += 1
-            self.slug = slug
+        base = self.slug or slugify(self.name)
+        if not base:
+            raise ValidationError(
+                "Category name must contain at least one letter or number."
+            )
+        candidate = base
+        suffix = 2
+        while (
+            Category.objects.filter(slug=candidate)
+            .exclude(pk=self.pk)
+            .exists()
+        ):
+            candidate = f"{base}-{suffix}"
+            suffix += 1
+        self.slug = candidate
         super().save(*args, **kwargs)
 
     def __str__(self):
@@ -46,20 +45,36 @@ class Category(models.Model):
 
 
 class ListingQuerySet(models.QuerySet):
-    """Bulk helpers for state transitions that bypass ``Model.save()``."""
+    """Reusable listing filters and bulk-safe status transitions."""
+
+    PUBLIC_STATUSES = ("active", "sold_out")
+
+    def public(self):
+        """Listings visible to everyone: public status, active seller."""
+
+        return self.filter(
+            status__in=self.PUBLIC_STATUSES,
+            farmer__is_active=True,
+        )
 
     def mark_sold_out(self):
-        """Set the sold-out state in one statement, timestamp included.
-
-        ``QuerySet.update()`` skips ``save()``, so a bulk admin action or a
-        shell script would otherwise leave ``sold_out_at`` empty.
-        """
-
         now = timezone.now()
         return self.update(
-            status=Listing.Status.SOLD_OUT,
+            status="sold_out",
             stock_quantity=Decimal("0"),
             sold_out_at=now,
+            updated_at=now,
+        )
+
+    def mark_active(self):
+        now = timezone.now()
+        # Active listings must have stock; a sold-out row has zero, so give
+        # the farmer a starting unit rather than letting the constraint fail.
+        self.filter(stock_quantity=0).update(stock_quantity=Decimal("1"))
+        return self.update(
+            status="active",
+            sold_out_at=None,
+            status_note="",
             updated_at=now,
         )
 
@@ -67,12 +82,12 @@ class ListingQuerySet(models.QuerySet):
 class Listing(models.Model):
     """Produce offered by a farmer, shaped after a marketplace listing."""
 
+    objects = ListingQuerySet.as_manager()
+
     MAX_IMAGES = 5
     # Bound how much a single account can publish and how fast it can create.
     MAX_OPEN_LISTINGS = 25
     MAX_LISTINGS_PER_DAY = 10
-
-    objects = ListingQuerySet.as_manager()
 
     class Condition(models.TextChoices):
         FRESH = "fresh", "Fresh Harvest"
@@ -210,17 +225,31 @@ class Listing(models.Model):
                 ),
                 name="listing_sold_out_has_no_stock",
             ),
-            # The timestamp drives the future "notify likers" task. A bulk
-            # update that flips status without it would silently lose the
-            # moment the listing sold out.
+            # sold_out_at records when selling stopped. An archived listing may
+            # keep it (the planned like-notification job needs it); draft and
+            # active listings must not claim a sold-out time.
             models.CheckConstraint(
-                condition=~models.Q(
-                    status="sold_out",
-                    sold_out_at__isnull=True,
+                condition=(
+                    models.Q(status="sold_out", sold_out_at__isnull=False)
+                    | models.Q(status="archived")
+                    | models.Q(
+                        status__in=["draft", "active"],
+                        sold_out_at__isnull=True,
+                    )
                 ),
-                name="listing_sold_out_timestamp",
+                name="listing_sold_out_timestamp_consistent",
             ),
         ]
+
+    @property
+    def is_sold_out(self):
+        """Single source of truth for the availability badge and stock line."""
+
+        return self.status == self.Status.SOLD_OUT
+
+    @property
+    def is_public(self):
+        return self.status in (self.Status.ACTIVE, self.Status.SOLD_OUT)
 
     @property
     def cover_image(self):
@@ -228,10 +257,6 @@ class Listing(models.Model):
 
         images = list(self.images.all())
         return images[0] if images else None
-
-    @property
-    def is_sold_out(self):
-        return self.status == self.Status.SOLD_OUT
 
     def clean(self):
         super().clean()
@@ -254,45 +279,40 @@ class Listing(models.Model):
         if errors:
             raise ValidationError(errors)
 
-        # Selecting sold out is the authoritative "nothing left" state.
-        # Clearing the counter here keeps the two fields consistent even when
-        # an admin or shell script skips the form.
+        # full_clean validates constraints after clean(), so the derived fields
+        # must already agree with the status here as well as in save().
+        self._sync_availability()
+
+    def _sync_availability(self):
+        """Align stock, sold-out time, and the restock note with status."""
+
         if self.status == self.Status.SOLD_OUT:
-            if self.stock_quantity:
-                self.stock_quantity = Decimal("0")
-            # full_clean() validates constraints after clean(), so the
-            # timestamp must exist before the database-level check runs.
+            self.stock_quantity = Decimal("0")
             if self.sold_out_at is None:
                 self.sold_out_at = timezone.now()
+        elif self.status in (self.Status.ACTIVE, self.Status.DRAFT):
+            self.sold_out_at = None
+            self.status_note = ""
 
     def save(self, *args, **kwargs):
-        """Track when a listing becomes sold out for future like alerts."""
+        """Keep status, stock, sold-out time, note, and updated_at coherent.
+
+        ``update_fields`` callers still get the derived fields added, so an
+        ``auto_now`` timestamp or a cleared restock note is never skipped.
+        Archived listings keep ``sold_out_at`` so the planned notification job
+        can still see when they sold out.
+        """
 
         update_fields = kwargs.get("update_fields")
         if update_fields is not None:
             update_fields = set(update_fields)
-            # auto_now only writes the column when it is listed.
-            if update_fields:
-                update_fields.add("updated_at")
             kwargs["update_fields"] = update_fields
 
-        writes_status = update_fields is None or "status" in update_fields
-        writes_stock = (
-            update_fields is None or "stock_quantity" in update_fields
-        )
+        transitions = update_fields is None or "status" in update_fields
 
-        if writes_status or writes_stock:
-            # Stock and status describe the same fact. A caller that leaves an
-            # active listing with nothing to sell gets the sold-out state
-            # instead of an IntegrityError.
+        if transitions:
+            # Sold out is the authoritative "nothing left" state.
             if (
-                self.status == self.Status.ACTIVE
-                and self.stock_quantity == 0
-            ):
-                self.status = self.Status.SOLD_OUT
-                if update_fields is not None:
-                    update_fields.add("status")
-            elif (
                 self.status == self.Status.SOLD_OUT
                 and self.stock_quantity != 0
             ):
@@ -300,38 +320,30 @@ class Listing(models.Model):
                 if update_fields is not None:
                     update_fields.add("stock_quantity")
 
-        # Only the status column can trigger a timestamp transition. Skip the
-        # rest when the caller is not writing status, including the empty-set
-        # no-op.
-        if update_fields is not None and "status" not in update_fields:
-            return super().save(*args, **kwargs)
+            if (
+                self.status == self.Status.SOLD_OUT
+                and self.sold_out_at is None
+            ):
+                self.sold_out_at = timezone.now()
+                if update_fields is not None:
+                    update_fields.add("sold_out_at")
+            elif (
+                self.status in (self.Status.ACTIVE, self.Status.DRAFT)
+                and self.sold_out_at is not None
+            ):
+                self.sold_out_at = None
+                if update_fields is not None:
+                    update_fields.add("sold_out_at")
+                # A restock note describes the previous sold-out window.
+                if self.status_note:
+                    self.status_note = ""
+                    if update_fields is not None:
+                        update_fields.add("status_note")
 
-        entering_sold_out = (
-            self.status == self.Status.SOLD_OUT and self.sold_out_at is None
-        )
-        leaving_sold_out = (
-            self.status != self.Status.SOLD_OUT and self.sold_out_at is not None
-        )
-
-        if entering_sold_out:
-            self.sold_out_at = timezone.now()
-        elif leaving_sold_out and self.status != self.Status.ARCHIVED:
-            # Archiving keeps the timestamp: the planned "notify likers" task
-            # needs the moment the listing sold out, even after it is hidden.
-            self.sold_out_at = None
-
-        if update_fields is not None and (
-            entering_sold_out
-            or (leaving_sold_out and self.sold_out_at is None)
-        ):
-            kwargs["update_fields"] = update_fields | {"sold_out_at"}
-
-        # A restock note belongs to the sold-out state; leaving it behind on
-        # an active listing would tell buyers something untrue.
-        if self.status == self.Status.ACTIVE and self.status_note:
-            self.status_note = ""
-            if update_fields is not None:
-                kwargs["update_fields"] = update_fields | {"status_note"}
+        # auto_now only persists when the field is written. An empty
+        # update_fields stays an intentional no-op.
+        if update_fields:
+            update_fields.add("updated_at")
 
         super().save(*args, **kwargs)
 
@@ -358,6 +370,20 @@ class ListingImage(models.Model):
 
     class Meta:
         ordering = ["position", "id"]
+
+    def clean(self):
+        super().clean()
+        if not self.listing_id:
+            return
+        others = (
+            ListingImage.objects.filter(listing_id=self.listing_id)
+            .exclude(pk=self.pk)
+            .count()
+        )
+        if others >= self.listing.MAX_IMAGES:
+            raise ValidationError(
+                f"A listing can have at most {self.listing.MAX_IMAGES} photos."
+            )
 
     def __str__(self):
         return f"{self.listing.title} photo {self.position}"
