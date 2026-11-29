@@ -836,6 +836,33 @@ Social signup form (`accounts.forms.SocialSignupForm`): `role`, `username`,
 preloaded from the session. A Google account whose email matches an existing
 local account is linked automatically and skips this form.
 
+### Two-factor authentication
+
+`allauth.mfa` is installed with TOTP and one-time recovery codes; WebAuthn is
+left off. Enrollment is optional for buyers and farmers and mandatory for
+staff, which allauth cannot express as a setting: `config.mfa`
+`StaffMFARequiredMiddleware` redirects a signed-in staff member without an
+`Authenticator` row to `mfa_activate_totp`. The `allauth.mfa` routes, the
+`account_reauthenticate` fallback, logout, and static files are exempt so
+enrollment cannot loop. `STAFF_MFA_REQUIRED=False` is the documented
+break-glass switch; delete the staff member's authenticator instead of leaving
+it off.
+
+| URL name | Path | Purpose |
+| --- | --- | --- |
+| `mfa_index` | `/accounts/2fa/` | Enrollment status and management |
+| `mfa_activate_totp` | `/accounts/2fa/totp/activate/` | Scan the QR and confirm a code |
+| `mfa_deactivate_totp` | `/accounts/2fa/totp/deactivate/` | Remove the authenticator |
+| `mfa_view_recovery_codes` | `/accounts/2fa/recovery-codes/` | One-time codes |
+| `mfa_authenticate` | `/accounts/2fa/authenticate/` | Second step at login |
+
+The profile page (`/accounts/`) shows `mfa_enabled` and links to
+`mfa_index` or `mfa_activate_totp`. Login asks for the authenticator code after
+the password and accepts a recovery code in its place. Enrolling needs `qrcode`
+for the QR and `fido2` because `allauth.mfa` imports its WebAuthn modules at
+URL load; both are pinned in `requirements.txt`. The QR is an inline SVG data
+URI, so the CSP `img-src` allows `data:`.
+
 ## Pagination
 
 Browse, saved, and farmer dashboard provide `page_obj` with 24 items per page.
@@ -1008,6 +1035,7 @@ Storage in production.
 | Missing CSRF token on a POST | 403 |
 | Invalid listing/profile POST | 200 with form errors |
 | Unverified email tries to log in | 302 to `account_email_verification_sent` |
+| Staff without an authenticator opens any page | 302 to `mfa_activate_totp` |
 | Successful create/edit/delete/profile action | 302 with a success message |
 
 403, 404, and 500 use the custom `403.html`, `404.html`, and `500.html`
@@ -1162,6 +1190,10 @@ Only change Python when the task requires it. Follow the existing patterns.
   `user.is_authenticated` first.
 - `DEBUG=True` does not add an auto-login user; protected pages redirect
   normally.
+- A staff account created with `createsuperuser` has no authenticator, so it
+  lands on the TOTP activation page before it can reach the marketplace or
+  `/control-panel/`. Enroll once, or remove the `Authenticator` row through the
+  shell rather than turning `STAFF_MFA_REQUIRED` off and leaving it off.
 - The like endpoint throttles through Django's database cache, so a local
   database without `python manage.py createcachetable` answers every save
   with `OperationalError: no such table: django_cache` (HTTP 500) and the

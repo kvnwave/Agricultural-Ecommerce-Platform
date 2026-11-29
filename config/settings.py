@@ -116,6 +116,7 @@ INSTALLED_APPS = [
     'allauth.account',
     'allauth.socialaccount',
     'allauth.socialaccount.providers.google',
+    'allauth.mfa',
 
     'accounts',
     'chat',
@@ -231,6 +232,20 @@ SOCIALACCOUNT_LOGIN_ON_GET = True
 SOCIALACCOUNT_FORMS = {'signup': 'accounts.forms.SocialSignupForm'}
 SOCIALACCOUNT_ADAPTER = 'accounts.adapters.SocialAccountAdapter'
 
+# Two-factor authentication. allauth.mfa is bundled with django-allauth; only
+# ``qrcode`` is new, and it renders the enrollment QR the activation page needs.
+# TOTP plus one-time recovery codes are on by default; WebAuthn is left off
+# because it needs a browser ceremony and a second origin story.
+#
+# Enrollment is optional for buyers and farmers and mandatory for staff, which
+# allauth cannot express as a setting: config.mfa redirects an unenrolled staff
+# member to the activation page. Set STAFF_MFA_REQUIRED=False only as a
+# documented break-glass measure, and remove the staff member's Authenticator
+# row from the shell instead of leaving the door open.
+MFA_SUPPORTED_TYPES = ['recovery_codes', 'totp']
+MFA_TOTP_ISSUER = os.getenv('MFA_TOTP_ISSUER', 'Agricultural Ecommerce Platform')
+STAFF_MFA_REQUIRED = env_bool('STAFF_MFA_REQUIRED', default=True)
+
 GOOGLE_CLIENT_ID = os.getenv('GOOGLE_CLIENT_ID', '')
 GOOGLE_CLIENT_SECRET = os.getenv('GOOGLE_CLIENT_SECRET', '')
 
@@ -258,6 +273,8 @@ MIDDLEWARE = [
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     # Enforces allauth's email-verification and social-login flow state.
     'allauth.account.middleware.AccountMiddleware',
+    # Staff must hold a second factor; allauth.mfa has no "required" switch.
+    'config.mfa.StaffMFARequiredMiddleware',
 ]
 
 ROOT_URLCONF = 'config.urls'
@@ -396,7 +413,9 @@ if SUPABASE_S3_ENDPOINT:
 
 # Content Security Policy. Nonces authorize the listing form's inline script,
 # and violations are reported to /csp-report/.
-csp_image_sources = [CSP.SELF, "https://*.googleusercontent.com"]
+# "data:" is the two-factor enrollment QR, which allauth renders as an inline
+# SVG data URI. It applies to images only, so it cannot load script.
+csp_image_sources = [CSP.SELF, "data:", "https://*.googleusercontent.com"]
 if SUPABASE_S3_ENDPOINT:
     csp_endpoint = urlparse(SUPABASE_S3_ENDPOINT)
     csp_image_sources.append(f"{csp_endpoint.scheme}://{csp_endpoint.netloc}")
