@@ -44,6 +44,32 @@ FUZZY_CANDIDATE_LIMIT = 1000
 SEARCH_BANNER_COUNT = 3
 
 
+def client_identity(request):
+    """Throttle key that also exists for anonymous visitors.
+
+    Signed-in users are counted per account; anonymous visitors per socket
+    address. ``X-Forwarded-For`` is deliberately ignored: the project does not
+    configure a trusted proxy, so that header is caller-controlled and would
+    let one client rotate its way around the limit.
+    """
+
+    if request.user.is_authenticated:
+        return f"user:{request.user.pk}"
+    return f"ip:{request.META.get('REMOTE_ADDR') or 'unknown'}"
+
+
+def search_allowed(request, scope):
+    """Count one typo-tolerant lookup for this client and report if allowed."""
+
+    limit, window = settings.SEARCH_RATE
+    return allow_request(
+        scope,
+        client_identity(request),
+        limit=limit,
+        window=window,
+    )
+
+
 def with_likes_total(queryset):
     """Annotate ``likes_total`` without joining the likes table.
 
@@ -201,8 +227,11 @@ def listings_view(request):
             )
 
         # Typo fallback: only when the exact search is empty, so a working
-        # query never pays for the Python scan.
-        if not listings.exists():
+        # query never pays for the Python scan. Once a client exceeds its
+        # search budget the page still renders normally, just without the
+        # correction: an empty result is the same answer a typo the scorer
+        # does not recognise would get.
+        if not listings.exists() and search_allowed(request, "search-fuzzy"):
             matched_ids = fuzzy_listing_ids(tokens)
             if matched_ids:
                 listings = browse_listings().filter(pk__in=matched_ids)
@@ -273,6 +302,18 @@ def listing_suggestions(request):
     """
 
     query = (request.GET.get("q") or "").strip()[:SEARCH_QUERY_MAX_LENGTH]
+    if not search_allowed(request, "search-suggest"):
+        response = JsonResponse(
+            {
+                "query": query,
+                "suggestions": [],
+                "detail": "Too many searches. Try again in a minute.",
+            },
+            status=429,
+        )
+        response["Retry-After"] = str(settings.SEARCH_RATE[1])
+        return response
+
     tokens = fuzzy.tokenize(query)
     suggestions = []
     seen = set()
