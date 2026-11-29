@@ -6,7 +6,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models, transaction
-from django.db.models.signals import post_delete
+from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 from django.utils import timezone
 from django.utils.text import slugify
@@ -187,30 +187,24 @@ class Listing(models.Model):
     def clean(self):
         super().clean()
 
+        errors = {}
         if self.is_free and self.price is not None:
-            raise ValidationError(
-                {"price": "Free listings cannot have a price."}
-            )
+            errors["price"] = "Free listings cannot have a price."
         if not self.is_free and self.price is None:
-            raise ValidationError(
-                {"price": "Set a price or mark the listing as free."}
-            )
+            errors["price"] = "Set a price or mark the listing as free."
         if self.meetup and not (self.meetup_location or "").strip():
-            raise ValidationError(
-                {"meetup_location": "Add the meet-up location."}
-            )
+            errors["meetup_location"] = "Add the meet-up location."
         if (
             self.status == self.Status.ACTIVE
             and self.stock_quantity == 0
         ):
-            raise ValidationError(
-                {
-                    "stock_quantity": (
-                        "Active listings need available stock. Add stock or "
-                        "mark the listing sold out."
-                    )
-                }
+            errors["stock_quantity"] = (
+                "Active listings need available stock. Add stock or "
+                "mark the listing sold out."
             )
+        if errors:
+            raise ValidationError(errors)
+
         # Selecting sold out is the authoritative "nothing left" state.
         # Clearing the counter here keeps the two fields consistent even when
         # an admin or shell script skips the form.
@@ -325,3 +319,33 @@ class ListingLike(models.Model):
 
     def __str__(self):
         return f"{self.user} likes {self.listing}"
+
+
+class ListingCreationEvent(models.Model):
+    """Immutable creation log so deleting a listing does not reset the daily cap."""
+
+    farmer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="listing_creation_events",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=["farmer", "-created_at"],
+                name="listing_creation_farmer_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.farmer} created listing at {self.created_at}"
+
+
+@receiver(post_save, sender=Listing)
+def record_listing_creation(sender, instance, created, **kwargs):
+    """Record every new listing creation for rolling 24-hour rate limiting."""
+
+    if created:
+        ListingCreationEvent.objects.create(farmer=instance.farmer)
