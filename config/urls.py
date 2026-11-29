@@ -59,6 +59,7 @@ urlpatterns = [
     path('accounts/', include('allauth.urls')),
     path('chat/', chat_views.chat_view, name='chat'),
     path('csp-report/', csp_report_view, name='csp_report'),
+    path('categories/', include('listings.category_urls')),
     path('listings/', include('listings.urls')),
     path('notifications/', notifications_views.notifications_view, name='notifications'),
 ] + static(settings.STATIC_URL, document_root=settings.STATIC_ROOT) + static(
