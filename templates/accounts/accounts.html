@@ -56,6 +56,13 @@
             <p class="mt-1.5 text-sm text-red-600">{{ error }}</p>
           {% endfor %}
         </div>
+        <label for="{{ form.show_google_avatar.id_for_label }}" class="flex items-center gap-2.5 text-sm text-ink">
+          {{ form.show_google_avatar }}
+          <span>{{ form.show_google_avatar.label }}</span>
+        </label>
+        {% for error in form.show_google_avatar.errors %}
+          <p class="mt-1.5 text-sm text-red-600">{{ error }}</p>
+        {% endfor %}
         <button type="submit" class="rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
           Save photo
         </button>
