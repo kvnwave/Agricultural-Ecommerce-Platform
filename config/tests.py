@@ -13,6 +13,7 @@ from storages.backends.s3 import S3Storage
 from config import settings as base_settings
 from config.channels import channel_layer_settings
 from config.env import env_bool
+from config.ratelimit import _fallback_counts
 from config.throttling import allow as allow_request
 from config.database import (
     database_config,
@@ -185,6 +186,172 @@ class SecurityLoggingTests(SimpleTestCase):
         self.assertIn("ip=10.1.2.3", logs.output[0])
         self.assertNotIn("hunter2", logs.output[0])
         self.assertNotIn("buyer@example.com", logs.output[0])
+
+
+class _BrokenCache:
+    """A cache that fails every operation, as during a database outage."""
+
+    def add(self, *args, **kwargs):
+        raise RuntimeError("cache unavailable")
+
+    def incr(self, *args, **kwargs):
+        raise RuntimeError("cache unavailable")
+
+
+@override_settings(
+    MARKETPLACE_RATE_LIMITS_ENABLED=True,
+    REQUEST_RATE_LIMIT_ANONYMOUS=(2, 60),
+    REQUEST_RATE_LIMIT_USER=(4, 60),
+)
+class RequestRateLimitTests(TestCase):
+    """The app-wide cap covers every request, not only throttled actions."""
+
+    def setUp(self):
+        cache.clear()
+        _fallback_counts.clear()
+        self.addCleanup(cache.clear)
+        self.addCleanup(_fallback_counts.clear)
+
+    def test_requests_under_the_cap_are_unaffected(self):
+        for _ in range(2):
+            response = self.client.get(reverse("home"))
+
+            self.assertEqual(response.status_code, 200)
+
+    def test_burst_past_the_cap_is_rejected_with_a_clean_429(self):
+        for _ in range(2):
+            self.assertEqual(self.client.get(reverse("home")).status_code, 200)
+
+        response = self.client.get(reverse("home"))
+
+        self.assertEqual(response.status_code, 429)
+        self.assertIn("Too many requests", response.content.decode())
+        self.assertEqual(response.headers["Retry-After"], "60")
+
+    def test_health_check_is_exempt_from_the_cap(self):
+        for _ in range(5):
+            response = self.client.get(reverse("health_check"))
+
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.content.decode(), "ok")
+
+    def test_static_files_are_exempt_from_the_cap(self):
+        with override_settings(REQUEST_RATE_LIMIT_ANONYMOUS=(1, 60)):
+            self.assertEqual(self.client.get(reverse("home")).status_code, 200)
+
+            for _ in range(2):
+                response = self.client.get(
+                    f"{settings.STATIC_URL}js/htmx.min.js"
+                )
+
+                self.assertNotEqual(response.status_code, 429)
+
+    def test_authenticated_cap_is_per_account_not_per_address(self):
+        from accounts.models import User
+
+        first = User.objects.create_user(
+            "rate-first",
+            email="rate-first@example.com",
+            password="temporary-pass-1",
+        )
+        second = User.objects.create_user(
+            "rate-second",
+            email="rate-second@example.com",
+            password="temporary-pass-1",
+        )
+
+        self.client.force_login(first)
+        for _ in range(4):
+            self.assertEqual(self.client.get(reverse("home")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("home")).status_code, 429)
+
+        # Same socket address, different account: the busy account must not
+        # lock out everyone behind the same NAT.
+        self.client.force_login(second)
+        self.assertEqual(self.client.get(reverse("home")).status_code, 200)
+
+    def test_cache_failure_degrades_to_in_process_counting(self):
+        with mock.patch("config.ratelimit.cache", _BrokenCache()):
+            with self.assertLogs("security", level="ERROR") as logs:
+                responses = [
+                    self.client.get(reverse("home")).status_code
+                    for _ in range(3)
+                ]
+
+        self.assertEqual(responses, [200, 200, 429])
+        self.assertIn("request cap cache unavailable", logs.output[0])
+
+    def test_forwarded_header_is_ignored_without_a_trusted_proxy(self):
+        for address in ("203.0.113.9", "203.0.113.10", "203.0.113.11"):
+            response = self.client.get(
+                reverse("home"),
+                HTTP_X_FORWARDED_FOR=address,
+            )
+
+        self.assertEqual(response.status_code, 429)
+
+    @override_settings(TRUST_X_FORWARDED_PROTO=True)
+    def test_forwarded_header_is_used_behind_a_trusted_proxy(self):
+        # Only the last hop counts: the proxy appends it, so a forged earlier
+        # entry must not buy a fresh identity.
+        for forwarded in (
+            "203.0.113.9",
+            "198.51.100.7, 203.0.113.9",
+        ):
+            response = self.client.get(
+                reverse("home"),
+                HTTP_X_FORWARDED_FOR=forwarded,
+            )
+
+            self.assertEqual(response.status_code, 200)
+
+        response = self.client.get(
+            reverse("home"),
+            HTTP_X_FORWARDED_FOR="198.51.100.7, 203.0.113.9",
+        )
+        self.assertEqual(response.status_code, 429)
+
+        response = self.client.get(
+            reverse("home"),
+            HTTP_X_FORWARDED_FOR="203.0.113.10",
+        )
+        self.assertEqual(response.status_code, 200)
+
+    @override_settings(
+        REQUEST_RATE_LIMIT_ANONYMOUS=(30, 60),
+        REQUEST_RATE_LIMIT_USER=(60, 60),
+    )
+    def test_normal_sign_in_and_authenticated_page_load_succeed(self):
+        from allauth.account.models import EmailAddress
+
+        from accounts.models import User
+
+        user = User.objects.create_user(
+            "rate-login",
+            email="rate-login@example.com",
+            password="temporary-pass-1",
+        )
+        EmailAddress.objects.create(
+            user=user,
+            email=user.email,
+            verified=True,
+            primary=True,
+        )
+
+        self.assertEqual(
+            self.client.get(reverse("account_login")).status_code, 200
+        )
+        response = self.client.post(
+            reverse("account_login"),
+            {"login": user.email, "password": "temporary-pass-1"},
+        )
+
+        self.assertRedirects(
+            response,
+            settings.LOGIN_REDIRECT_URL,
+            fetch_redirect_response=False,
+        )
+        self.assertEqual(self.client.get(reverse("profile")).status_code, 200)
 
 
 class DatabaseConfigTests(SimpleTestCase):
@@ -485,6 +652,17 @@ class ProductionSettingsTests(SimpleTestCase):
         self.assertTrue(base_settings.CSRF_COOKIE_SECURE)
         self.assertGreater(base_settings.SECURE_HSTS_SECONDS, 0)
 
+    def test_request_cap_sits_above_the_action_limits(self):
+        # A busy account must meet the per-action limits, never the global cap.
+        self.assertGreater(
+            base_settings.REQUEST_RATE_LIMIT_USER[0],
+            base_settings.SEARCH_RATE[0],
+        )
+        self.assertGreater(
+            base_settings.REQUEST_RATE_LIMIT_ANONYMOUS[0],
+            base_settings.LIKE_RATE[0],
+        )
+
     def test_email_uses_smtp_outside_debug(self):
         self.assertEqual(
             base_settings.MAILERS["default"]["BACKEND"],
@@ -533,6 +711,17 @@ class StaticFilesTests(SimpleTestCase):
         self.assertEqual(
             middleware.index("whitenoise.middleware.WhiteNoiseMiddleware"),
             middleware.index("django.middleware.security.SecurityMiddleware") + 1,
+        )
+
+    def test_request_cap_runs_after_authentication(self):
+        middleware = settings.MIDDLEWARE
+
+        self.assertEqual(
+            middleware.index("config.ratelimit.RequestRateLimitMiddleware"),
+            middleware.index(
+                "django.contrib.auth.middleware.AuthenticationMiddleware"
+            )
+            + 1,
         )
 
     def test_static_files_use_compressed_manifest_storage(self):

@@ -185,6 +185,16 @@ PROFILE_UPLOAD_RATE = (60, 60 * 60)
 # FUZZY_CANDIDATE_LIMIT rows in Python, which is what makes a cap necessary.
 SEARCH_RATE = (300, 60)
 
+# App-wide request cap enforced by config.ratelimit on every request, including
+# pages and 404s no view throttles. It is a backstop for a missing edge limit,
+# not a replacement: keep the proxy's own rule. Count per window in seconds.
+# Anonymous visitors are keyed by address; signed-in visitors by account, and
+# the authenticated cap stays above every action limit above (the highest is
+# SEARCH_RATE), so only a script meets it. Static files, media, and the health
+# check are exempt.
+REQUEST_RATE_LIMIT_ANONYMOUS = (240, 60)
+REQUEST_RATE_LIMIT_USER = (600, 60)
+
 # Security events (failed sign-ins, throttle denials) go to a dedicated logger
 # instead of the root handler so a platform log drain can alert on them
 # without parsing application noise. ``disable_existing_loggers`` stays False
@@ -269,6 +279,8 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    # Coarse app-wide cap, after authentication so the identity is the account.
+    'config.ratelimit.RequestRateLimitMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     # Enforces allauth's email-verification and social-login flow state.

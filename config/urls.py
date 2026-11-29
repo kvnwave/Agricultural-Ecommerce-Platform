@@ -22,6 +22,7 @@ from django.views.generic import TemplateView
 
 from accounts import views as accounts_views
 from config.csp import csp_report_view
+from config.health import health_check
 from notifications import views as notifications_views
 
 urlpatterns = [
@@ -31,6 +32,8 @@ urlpatterns = [
         TemplateView.as_view(template_name='home.html'),
         name='home',
     ),
+    # Dependency-free liveness check; exempt from the app-wide request cap.
+    path('healthz/', health_check, name='health_check'),
     path(settings.DJANGO_ADMIN_PATH, admin.site.urls),
     path('accounts/', accounts_views.profile_view, name='profile'),
     path(
