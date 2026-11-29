@@ -1,0 +1,50 @@
+{% extends 'base.html' %}
+
+{% comment %}
+  Shared page for a parent category and its subcategories.
+
+  Context: `category` (with `parent` select-related), `product_count` (every
+  public product in the category, zero included), `page_obj`, and `listings`.
+{% endcomment %}
+
+{% block title %}{{ category.name }}{% endblock %}
+
+{% block content %}
+  <main class="mx-auto max-w-6xl px-4 py-6 sm:py-8">
+    <nav class="flex flex-wrap items-center gap-1.5 text-sm text-mute" aria-label="Breadcrumb">
+      <a href="{% url 'category_index' %}" class="underline underline-offset-2 hover:text-ink">
+        All categories
+      </a>
+      {% if category.parent %}
+        <span aria-hidden="true">/</span>
+        <a href="{% url 'category_detail' category.parent.public_id category.parent.slug %}" class="underline underline-offset-2 hover:text-ink">
+          {{ category.parent.name }}
+        </a>
+      {% endif %}
+    </nav>
+
+    <div class="mt-3 flex flex-wrap items-end justify-between gap-3">
+      <div class="min-w-0">
+        <h1 class="text-h4 font-semibold leading-tight text-ink sm:text-h3">{{ category.name }}</h1>
+        <p class="mt-1 text-sm text-mute">{{ product_count }} product{{ product_count|pluralize }}</p>
+      </div>
+      <a href="{% url 'listings' %}" class="text-sm text-leaf-deep underline hover:text-leaf">
+        Browse all produce
+      </a>
+    </div>
+
+    {% if listings %}
+      <ul class="mt-6 grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3">
+        {% for listing in listings %}
+          {% include 'listings/_listing_card.html' %}
+        {% endfor %}
+      </ul>
+
+      {% include 'partials/pagination.html' %}
+    {% else %}
+      <p class="mt-6 rounded-2xl border border-dashed border-mist bg-paper px-4 py-10 text-center text-sm text-mute">
+        No products in {{ category.name }} yet.
+      </p>
+    {% endif %}
+  </main>
+{% endblock %}
