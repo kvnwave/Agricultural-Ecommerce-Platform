@@ -26,6 +26,7 @@
         <a href="{% url 'listings' %}" class="hover:text-ink">Browse</a>
         {% if user.is_authenticated %}
           <a href="{% url 'liked_listings' %}" class="hover:text-ink">Saved</a>
+          <a href="{% url 'chat' %}" class="hover:text-ink">Messages</a>
           {% if user.profile.role == 'farmer' %}
             <a href="{% url 'my_listings' %}" class="hover:text-ink">My listings</a>
             <a href="{% url 'listing_create' %}" class="rounded-full bg-leaf px-4 py-1.5 font-medium text-white transition hover:bg-leaf-deep">
