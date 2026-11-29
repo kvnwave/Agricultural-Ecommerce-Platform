@@ -174,6 +174,11 @@ class UsernameChangeForm(forms.Form):
             attrs={
                 "autocomplete": "username",
                 "maxlength": str(usernames.USERNAME_MAX_LENGTH),
+                "class": (
+                    "mt-1.5 w-full rounded-xl border border-mist bg-paper "
+                    "px-3.5 py-2.5 text-sm text-ink focus:border-leaf "
+                    "focus:outline-none focus:ring-2 focus:ring-leaf/40"
+                ),
             }
         ),
     )
@@ -195,13 +200,34 @@ class UsernameChangeForm(forms.Form):
 class ProfileForm(forms.ModelForm):
     class Meta:
         model = Profile
-        fields = ("avatar", "show_google_avatar")
+        fields = ("display_name", "avatar", "show_google_avatar")
         labels = {
+            "display_name": "Display name",
             "show_google_avatar": "Use my Google profile photo when no photo is uploaded",
         }
         widgets = {
+            "display_name": forms.TextInput(
+                attrs={
+                    "class": (
+                        "mt-1.5 w-full rounded-xl border border-mist bg-paper "
+                        "px-3.5 py-2.5 text-sm text-ink placeholder:text-mute "
+                        "focus:border-leaf focus:outline-none focus:ring-2 "
+                        "focus:ring-leaf/40"
+                    ),
+                    "placeholder": "e.g. Maria's Farm",
+                    "maxlength": "80",
+                }
+            ),
             "avatar": forms.ClearableFileInput(
-                attrs={"accept": "image/*", "class": "mt-2 block w-full text-sm text-fg"}
+                attrs={
+                    "accept": "image/*",
+                    "class": (
+                        "mt-2 block w-full text-sm text-ink/70 "
+                        "file:mr-3 file:cursor-pointer file:rounded-lg "
+                        "file:border-0 file:bg-leaf/10 file:px-3 file:py-1.5 "
+                        "file:text-sm file:font-semibold file:text-leaf-deep"
+                    ),
+                }
             ),
             "show_google_avatar": forms.CheckboxInput(
                 attrs={"class": "h-4 w-4 rounded border-mist text-leaf focus:ring-leaf"}

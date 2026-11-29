@@ -1,0 +1,16 @@
+{% extends 'base.html' %}
+
+{% block title %}Access denied{% endblock %}
+
+{% block content %}
+  <main class="mx-auto max-w-2xl px-4 py-16 text-center">
+    <p class="text-sm font-semibold uppercase tracking-wide text-mute">403</p>
+    <h1 class="mt-2 text-h3 font-semibold text-ink">Access denied</h1>
+    <p class="mt-3 text-sm text-ink/70">
+      Your account does not have permission to open this page.
+    </p>
+    <a href="{% url 'listings' %}" class="mt-6 inline-flex rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep">
+      Back to browse
+    </a>
+  </main>
+{% endblock %}

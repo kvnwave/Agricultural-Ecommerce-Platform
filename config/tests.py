@@ -100,6 +100,15 @@ class SupabaseStorageOptionsTests(SimpleTestCase):
         with self.assertRaises(ValueError):
             self.make_options(endpoint="not-a-url")
 
+    def test_blank_credentials_are_rejected(self):
+        for overrides in (
+            {"access_key": ""},
+            {"secret_key": ""},
+        ):
+            with self.subTest(overrides=overrides):
+                with self.assertRaises(ValueError):
+                    self.make_options(**overrides)
+
 
 class DatabaseConfigTests(SimpleTestCase):
     def test_sqlite_url_is_not_given_tls_options(self):
@@ -332,7 +341,12 @@ class TestDatabaseIsolationTests(SimpleTestCase):
             settings.DATABASES["default"]["ENGINE"],
             "django.db.backends.sqlite3",
         )
-        self.assertEqual(base_settings.DATABASE_URL, "sqlite:///db.sqlite3")
+        # Local fallback is an absolute path so the SQLite file does not move
+        # with the directory the command was started from.
+        self.assertTrue(base_settings.DATABASE_URL.startswith("sqlite:///"))
+        self.assertTrue(
+            base_settings.DATABASE_URL.endswith("/db.sqlite3")
+        )
 
 
 class ContentSecurityPolicyTests(TestCase):

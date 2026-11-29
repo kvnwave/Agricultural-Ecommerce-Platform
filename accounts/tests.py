@@ -65,6 +65,21 @@ class UserModelTests(TestCase):
                     "second", email="same@example.com", password="temporary-pass-1"
                 )
 
+    def test_case_only_duplicate_email_is_rejected(self):
+        User.objects.create_user(
+            "first-email",
+            email="Case@example.com",
+            password="temporary-pass-1",
+        )
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                User.objects.create_user(
+                    "second-email",
+                    email="case@example.com",
+                    password="temporary-pass-1",
+                )
+
     def test_username_changed_at_starts_empty(self):
         user = User.objects.create_user(
             "never-changed",
@@ -961,6 +976,18 @@ class AvatarTests(TestCase):
         self.assertTrue(self.user.profile.avatar)
         self.assertTrue(Path(self.user.profile.avatar.path).exists())
 
+    @override_settings(THROTTLE_RATES={"profile-update": (1, 3600)})
+    def test_profile_updates_are_rate_limited(self):
+        self.client.force_login(self.user)
+
+        first = self.client.post(reverse("profile"), {})
+        second = self.client.post(reverse("profile"), {})
+
+        # The unthrottled save redirects back to the profile page.
+        self.assertRedirects(first, reverse("profile"))
+        self.assertEqual(second.status_code, 429)
+        self.assertEqual(second["Retry-After"], "3600")
+
     def test_replacing_avatar_refreshes_the_cached_url(self):
         profile = self.user.profile
         self.assertEqual(profile.avatar_url, "")
@@ -1108,7 +1135,7 @@ class AvatarTests(TestCase):
         with Image.open(profile.avatar.path) as saved:
             self.assertEqual(len(saved.getexif()), 0)
 
-    def test_avatar_partial_uses_username_in_public_mode(self):
+    def test_avatar_partial_uses_public_display_name(self):
         from django.template.loader import render_to_string
 
         self.user.first_name = "Maria"
@@ -1129,9 +1156,8 @@ class AvatarTests(TestCase):
             request=request,
         )
 
-        self.assertIn(self.user.username, html)
-        self.assertNotIn("Maria", html)
-        self.assertNotIn("Santos", html)
+        self.assertIn("Maria Santos", html)
+        self.assertNotIn(self.user.username, html)
         self.assertNotIn(self.user.email, html)
 
         own_html = render_to_string(
@@ -1139,8 +1165,105 @@ class AvatarTests(TestCase):
             {"avatar_user": self.user},
             request=RequestFactory().get("/"),
         )
-        self.assertIn(self.user.username, own_html)
+        self.assertIn("Maria Santos", own_html)
         self.assertNotIn(self.user.email, own_html)
+
+
+class BecomeFarmerTests(TestCase):
+    password = "temporary-pass-1"
+
+    def test_buyer_can_become_a_farmer(self):
+        buyer = User.objects.create_user(
+            "upgrade-buyer",
+            email="upgrade-buyer@example.com",
+            password=self.password,
+        )
+        self.client.force_login(buyer)
+
+        response = self.client.post(reverse("become_farmer"))
+
+        self.assertRedirects(response, reverse("profile"))
+        buyer.profile.refresh_from_db()
+        self.assertEqual(buyer.profile.role, Profile.Role.FARMER)
+
+    def test_farmer_upgrade_is_idempotent(self):
+        farmer = User.objects.create_user(
+            "upgrade-farmer",
+            email="upgrade-farmer@example.com",
+            password=self.password,
+        )
+        farmer.profile.role = Profile.Role.FARMER
+        farmer.profile.save(update_fields=["role"])
+        self.client.force_login(farmer)
+
+        response = self.client.post(reverse("become_farmer"))
+
+        self.assertRedirects(response, reverse("profile"))
+        self.assertEqual(
+            Profile.objects.filter(
+                user=farmer,
+                role=Profile.Role.FARMER,
+            ).count(),
+            1,
+        )
+
+    def test_upgrade_requires_login_and_post(self):
+        response = self.client.post(reverse("become_farmer"))
+        self.assertRedirects(
+            response,
+            f"{reverse('account_login')}?next={reverse('become_farmer')}",
+        )
+
+        buyer = User.objects.create_user(
+            "upgrade-get",
+            email="upgrade-get@example.com",
+            password=self.password,
+        )
+        self.client.force_login(buyer)
+        response = self.client.get(reverse("become_farmer"))
+        self.assertEqual(response.status_code, 405)
+
+
+class ProfileDisplayNameTests(TestCase):
+    def test_public_name_falls_back_to_full_name_then_farmer(self):
+        user = User.objects.create_user(
+            "display-user",
+            email="display@example.com",
+            password="temporary-pass-1",
+        )
+        profile = user.profile
+
+        self.assertEqual(profile.public_name, "Farmer")
+
+        user.first_name = "Maria"
+        user.last_name = "Santos"
+        user.save(update_fields=["first_name", "last_name"])
+        self.assertEqual(profile.public_name, "Maria Santos")
+
+        profile.display_name = "Maria's Farm"
+        self.assertEqual(profile.public_name, "Maria's Farm")
+        self.assertEqual(user.public_name, "Maria's Farm")
+
+
+class AdminUserAddTests(TestCase):
+    def test_add_page_omits_the_profile_inline(self):
+        admin_user = User.objects.create_superuser(
+            "inline-admin",
+            email="inline-admin@example.com",
+            password="temporary-pass-1",
+        )
+        model_admin = admin.site._registry[User]
+        request = RequestFactory().get("/admin/accounts/user/add/")
+        request.user = admin_user
+
+        add_inlines = model_admin.get_inline_instances(request, obj=None)
+        change_inlines = model_admin.get_inline_instances(
+            request,
+            obj=admin_user,
+        )
+
+        self.assertNotIn("ProfileInline", {type(i).__name__ for i in add_inlines})
+        self.assertIn("ProfileInline", {type(i).__name__ for i in change_inlines})
 
 
 class BaseNavigationTests(TestCase):

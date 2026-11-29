@@ -792,21 +792,24 @@
   }
 }
 
-/* Base responsive styles */
-@media (max-width: 640px) {
-  body {
-    padding: 10px;
+/* Base responsive styles. Layered so utility classes still win over these
+   element defaults; an unlayered rule beats every utility in Tailwind v4. */
+@layer base {
+  html {
+    color-scheme: light;
   }
 
-  h1 {
-    font-size: 1.8rem;
-  }
+  @media (max-width: 640px) {
+    body {
+      padding: 10px;
+    }
 
-  h2 {
-    font-size: 1.5rem;
-  }
+    h1 {
+      font-size: 1.8rem;
+    }
 
-  .container {
-    padding: 15px;
+    h2 {
+      font-size: 1.5rem;
+    }
   }
 }

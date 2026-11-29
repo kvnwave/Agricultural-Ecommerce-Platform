@@ -28,7 +28,27 @@ class User(AbstractUser):
                 Lower("username"),
                 name="accounts_user_username_ci_unique",
             ),
+            # Postgres compares email case-sensitively. Without this, admin
+            # creation or createsuperuser can add A@x.com beside a@x.com and
+            # split one person's account.
+            models.UniqueConstraint(
+                Lower("email"),
+                name="accounts_user_email_ci_unique",
+            ),
         ]
+
+    @property
+    def public_name(self):
+        """Name shown to other users, without the reverse ``profile.user`` query.
+
+        ``select_related("farmer__profile")`` loads the profile but not the
+        profile's back-reference to this user. Reading the name from the user
+        keeps card rendering free of an N+1 query.
+        """
+
+        profile = getattr(self, "profile", None)
+        display_name = (profile.display_name if profile else "").strip()
+        return display_name or self.get_full_name().strip() or "Farmer"
 
 
 class UsernameHistory(models.Model):
@@ -86,6 +106,13 @@ class Profile(models.Model):
         choices=Role.choices,
         default=Role.BUYER,
     )
+    # Public-facing name. Usernames are internal handles, so the marketplace
+    # never falls back to one: an empty display name renders as "Farmer".
+    display_name = models.CharField(
+        max_length=80,
+        blank=True,
+        help_text="Shown on your listings. Leave empty to show “Farmer”.",
+    )
     phone = models.CharField(max_length=32, blank=True)
     location = models.CharField(max_length=255, blank=True)
     email_notifications = models.BooleanField(default=True)
@@ -103,6 +130,16 @@ class Profile(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    @property
+    def public_name(self):
+        """Name shown to other marketplace users, never the internal handle."""
+
+        return (
+            (self.display_name or "").strip()
+            or self.user.get_full_name().strip()
+            or "Farmer"
+        )
+
     @cached_property
     def avatar_url(self):
         """An uploaded photo wins; otherwise use Google's only when opted in.
@@ -118,7 +155,15 @@ class Profile(models.Model):
             return ""
 
         account = self.user.socialaccount_set.filter(provider="google").first()
-        return (account.get_avatar_url() or "") if account else ""
+        if not account:
+            return ""
+        # A linked account can outlive its provider credentials (for example
+        # after rotating the Google app). get_avatar_url() raises in that case;
+        # an avatar is optional, so fall back to the initial instead.
+        try:
+            return account.get_avatar_url() or ""
+        except Exception:
+            return ""
 
     def __str__(self):
         return f"{self.user.get_username()} ({self.get_role_display()})"
