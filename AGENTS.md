@@ -10,8 +10,7 @@ the previous version of that document remains in git history.
   models, forms, permissions, and authentication flow are the contract. The
   markup is not.
 - **The current templates are the baseline, not a blank slate.** They render,
-  and the full test suite passes. Improve them; do not delete them to start
-  over.
+  and the full suite passes. Improve them; do not delete them to start over.
 - **Do not rename URL names, context variables, form field names, template
   paths, or the strings the tests assert.** Those are the interface between the
   frontend and backend.
@@ -37,7 +36,7 @@ buyers browse and save them.
 
 | Area | State |
 | --- | --- |
-| Email and Google login, buyer/farmer roles, profile display name and photo | Done |
+| Email and Google login, buyer/farmer roles, profile photo | Done |
 | Farmer listings: create, edit, delete, up to 5 photos | Done |
 | Browse, search, filter, like/save listings | Done |
 | Sold-out status with restock note | Done |
@@ -113,17 +112,15 @@ python manage.py collectstatic --noinput
 `check --deploy` expects production-like environment variables. CI sets them;
 run it locally only with a production-like `.env`.
 
-### Development auto-login
+### Development login
 
-With `DEBUG=True`, a middleware signs anonymous visitors in as a local
-`dev@example.com` farmer/staff account. It does nothing when `DEBUG=False`.
-This makes protected pages easy to review, but it hides real login redirects
-and 403/404 responses. Set `DEBUG=False` when testing permissions.
+There is no development auto-login. Anonymous visitors stay anonymous in
+`DEBUG`, so login redirects, 403s, and 404s behave as they do in production.
+Use `python manage.py createsuperuser` for staff access.
 
 ### Database and storage
 
-- Local development uses SQLite at `<project>/db.sqlite3`; an empty
-  `DATABASE_URL` selects that absolute fallback.
+- Local development uses `sqlite:///db.sqlite3`.
 - Production uses Supabase's transaction pooler (port 6543) for the web
   process. Schema commands use `config.settings_direct` and `DIRECT_URL`
   (direct or session connection, port 5432):
@@ -144,7 +141,7 @@ and 403/404 responses. Set `DEBUG=False` when testing permissions.
 | Path | Responsibility |
 | --- | --- |
 | `config/` | Settings, root URLs, database URL handling, storage options |
-| `accounts/` | Custom user, profile, signup, username policy, allauth adapters, dev auto-login |
+| `accounts/` | Custom user, profile, signup, username policy, role upgrade, allauth adapters |
 | `listings/` | Categories, listings, images, likes, views, forms, admin, demo-data command |
 | `chat/` | Login-gated placeholder view |
 | `notifications/` | Login-gated placeholder view |
@@ -191,9 +188,7 @@ must live under `templates/` and extend `base.html`.
 - Google login is optional. Buttons appear only when both
   `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set.
 - Every user has one profile, created by a `post_save` signal on `User`.
-- Roles are `buyer` and `farmer`, chosen at signup. Email verification is
-  mandatory and the write endpoints are throttled (see below), but there is
-  no staff approval step for farmers; adding one is a product decision.
+- Roles are `buyer` and `farmer`, chosen at signup.
 - Farmers can create and manage listings. Buyers can browse and save.
 - `user.profile.avatar_url` prefers an uploaded avatar, then the Google
   picture, then an empty string. It is cached per profile instance.
@@ -214,17 +209,15 @@ must live under `templates/` and extend `base.html`.
 
 - URLs use `listing.public_id` (UUID), never the numeric `id`.
 - Statuses: `draft`, `active`, `sold_out`, `archived`.
-- Public browse and detail show only `active` and `sold_out` listings whose
-  farmer account is still active.
+- Public browse and detail show only `active` and `sold_out`.
 - Owners can preview their own `draft` and `archived` listings; everyone else
   gets 404.
-- `active` requires stock greater than zero. Saving an active listing with zero
-  stock switches it to `sold_out` instead of raising a constraint error.
-- `sold_out` clears stock to zero and sets `sold_out_at`; a database constraint
-  requires that timestamp. Leaving `sold_out` clears `sold_out_at`, except
-  archiving, which keeps it for the planned liker notification.
-- Returning a listing to `active` clears `status_note`, because a restock note
-  only describes the sold-out state.
+- `active` requires stock greater than zero.
+- `sold_out` clears stock to zero and sets `sold_out_at`; returning to
+  `active` or `draft` clears it and the restock note. Archiving a sold-out
+  listing keeps `sold_out_at` for the planned notification job. A database
+  check constraint enforces the invariant; use `Listing.objects.mark_sold_out()`
+  / `mark_active()` for bulk changes.
 - Free and paid are mutually exclusive: `is_free=True` requires `price=None`;
   `is_free=False` requires a price of at least `0.01`. A database constraint
   enforces this.
@@ -240,25 +233,20 @@ must live under `templates/` and extend `base.html`.
 
 ### Likes and saved listings
 
-- A user can like a listing once. The form sends `action=like` or
-  `action=unlike`, so a retry cannot invert the result; requests without an
-  action keep the old toggle behavior.
-- `active` and `sold_out` listings can be liked. Owners cannot save their own
-  listings, but anyone can remove a save after the listing becomes private.
+- A user can like a listing once. The like endpoint toggles it.
+- `active` and `sold_out` listings can be liked.
 - `likes_total` is annotated by the browse, detail, saved, and farmer dashboard
   views. It does not exist on listings fetched any other way.
-- Saved listings include `sold_out` listings, newest save first, ordered by the
-  annotated `liked_at` timestamp.
+- Saved listings include `sold_out` listings, newest save first.
 
 ### Search, filters, and pagination
 
-- `q` is trimmed to 100 characters and split into at most 8 terms. Every term
-  must match at least one field (case-insensitive substring): title,
-  description, category name, farmer first name, farmer last name, or the
-  farmer's profile display name. Terms are ANDed; fields are ORed. Internal
-  usernames are never searched or displayed.
-- `category` is an exact `Category.slug` match. An unknown slug is ignored, so
-  a stale link shows all listings instead of an empty page.
+- `q` is trimmed to 100 characters and split into words. Every word must match
+  at least one of title, description, category name, or the farmer's
+  `display_name` (case-insensitive substring). The internal username, email,
+  first name, and last name are not searchable. There is no fuzzy matching.
+- `category` is an exact `Category.slug` match. An unknown slug is ignored and
+  the dropdown falls back to "All categories".
 - `condition` must be one of `fresh`, `ripe`, `blemished`, `overripe`,
   `processing`; unknown values are ignored.
 - `pricing` is `free` or `paid`; other values are ignored.
@@ -291,8 +279,7 @@ Do not add a second header, navigation, or logout form. The navigation shows:
 - Browse for everyone.
 - Saved, Profile, and Log out for signed-in users.
 - My listings and "Sell produce" only for signed-in farmers.
-- "Start selling" (a link to the profile upgrade section) for signed-in
-  buyers.
+- "Become a farmer", Saved, Profile, and Log out for signed-in buyers.
 - Log in and Sign up for anonymous visitors.
 
 ### Route summary
@@ -309,8 +296,8 @@ Do not add a second header, navigation, or logout form. The navigation shows:
 | `/listings/<uuid>/edit/` | `listing_update` | GET, POST | Owner | `listings/listing_form.html` |
 | `/listings/<uuid>/delete/` | `listing_delete` | GET, POST | Owner | `listings/listing_confirm_delete.html` |
 | `/accounts/` | `profile` | GET, POST | Signed in | `accounts/accounts.html` |
-| `/accounts/username/` | `username_change` | GET, POST | Signed in | `accounts/username_change.html` |
 | `/accounts/become-farmer/` | `become_farmer` | POST | Signed in | Redirects to `profile` |
+| `/accounts/username/` | `username_change` | GET, POST | Signed in | `accounts/username_change.html` |
 | `/accounts/social/<provider>/start/<role>/` | `social_signup_start` | GET | Public | Redirects to provider |
 | `/chat/` | `chat` | GET | Signed in | `chat/chat.html` |
 | `/notifications/` | `notifications` | GET | Signed in | `notifications/notifications.html` |
@@ -325,8 +312,9 @@ management, and social login under `/accounts/`.
   `/accounts/login/?next=<original path>`.
 - "Farmer" adds a role check; a signed-in buyer gets 403.
 - "Owner" filters by `farmer=request.user`; any other signed-in user,
-  including a buyer, gets 404. Edit and delete check ownership only, not the
-  farmer role.
+  including a buyer, gets 404. Edit and delete use `login_required` plus an
+  owner-scoped lookup, not `farmer_required`, so a buyer who owns a listing
+  (for example after a role change) can still manage it.
 
 ### Browse — `/listings/`
 
@@ -381,13 +369,12 @@ Anatomy, top to bottom:
 - The `status_note` line for sold-out listings, below the info row.
 - The like button: `_like_button.html` with `compact=True` when
   `user.is_authenticated`; the compact variant is a 36px round heart on a
-  white circle (`bg-paper shadow-sm`) whose label is `sr-only`. Anonymous
-  visitors get an equivalent round heart link to `account_login` whose
-  `next` is the listing detail page (never the like URL — an anonymous
-  visitor who logs in there would land on a `GET` of the like endpoint and
-  get 405).
+  white circle (`bg-paper shadow-sm`) whose label is `sr-only`. The form sends
+  the desired state in a hidden `liked` field (`1`/`0`), so retries are
+  idempotent. Anonymous visitors get an equivalent round heart link to
+  `account_login` whose `next` is the listing detail page.
 - A footer row with the seller avatar (`partials/avatar.html` with
-  `avatar_class='h-6 w-6'`) and an "N likes" count.
+  `avatar_class='h-6 w-6'`) and an "N saves" count.
 
 Cards in a grid row share one height: the `<li>` and `<article>` are
 `h-full` and the content wrapper is `flex flex-1 flex-col`, so the box
@@ -453,13 +440,15 @@ Anonymous login link:
 ### Like toggle — `/listings/<uuid>/like/`
 
 - `POST` only. An authenticated `GET` returns 405.
-- Anonymous requests redirect to login with `next` set to the like URL.
-- Only `active` and `sold_out` listings can be liked; otherwise 404. Owners
-  cannot like their own listing (403).
-- The form sends `action=like` or `action=unlike`, making a retry idempotent.
-  Requests without an action fall back to toggling.
-- `unlike` also works after the listing becomes draft or archived, so a save
-  cannot get stuck.
+- Anonymous requests redirect to login with `next` set to a page that accepts
+  `GET`: the submitted `next`, the referer, or the listing detail page. The
+  like URL is never used as `next`.
+- The hidden `liked` field sets the desired state (`1` save, `0` remove);
+  omitting it keeps the legacy toggle for non-JavaScript callers.
+- Saving requires an `active` or `sold_out` listing with an active farmer.
+  Removing a save works for any status, so a saved listing can be cleared
+  after it is archived.
+- Owners cannot save their own listings.
 - With `HX-Request: true`, renders `listings/_like_button.html` with `listing`
   (fresh `likes_total`), `is_liked`, and `compact` (`True` when the form
   included `compact=1`).
@@ -471,6 +460,7 @@ Form:
 ```django
 <form method="post" action="{% url 'listing_like_toggle' listing.public_id %}">
   {% csrf_token %}
+  <input type="hidden" name="liked" value="{% if is_liked %}0{% else %}1{% endif %}">
   <input type="hidden" name="next" value="{{ request.path }}">
   <button type="submit" aria-pressed="{{ is_liked|yesno:'true,false' }}">
     {% if is_liked %}♥ Saved{% else %}♡ Save{% endif %}
@@ -570,8 +560,8 @@ browser chrome.
 | `direct_to_market` | checkbox | Optional |
 | `delivery` | checkbox | Optional |
 | `status` | `draft`, `active`, `sold_out`, `archived` | Required, defaults to `active` |
-| `status_note` | text | Max 255 characters; restock note |
-| `images` | multiple file input (`accept="image/*"`) | Required for `active` and `sold_out`; a `draft` may have no photo yet |
+| `status_note` | text | Max 255 characters; restock note. Cleared when the listing leaves sold-out |
+| `images` | multiple file input (`accept="image/*"`) | At least one photo for `active`/`sold_out`; drafts may have none |
 | `remove_images` | multiple checkbox | Only present when editing |
 
 Validation messages:
@@ -586,7 +576,7 @@ Validation messages:
 Photo rules:
 
 - At most 5 photos per listing, counting remaining existing photos plus new
-  ones. A `draft` may have none; `active` and `sold_out` need at least one.
+  ones.
 - Each photo at most 5 MiB.
 - JPEG, PNG, and WebP only; re-encoded to strip metadata.
 - Above 25 megapixels is rejected before re-encoding.
@@ -628,20 +618,17 @@ return 405. On success: "Your listing has been deleted." and redirect to
 Context: `form` (`ProfileForm`), `cooldown_ends` (datetime or `None`; always
 `None` for staff).
 
-`ProfileForm` contains `display_name`, `avatar`, and `show_google_avatar`. Use
-`enctype="multipart/form-data"` and `{% csrf_token %}`. Success: "Your profile
-was updated." and redirect to `profile`. A non-image renders Django's "Upload a
-valid image..." error with status 200. An avatar larger than 5 MiB renders
-"Choose an image smaller than 5 MB." Replacing an avatar deletes the old file
-after the new one commits.
+`ProfileForm` contains only `avatar`. Use `enctype="multipart/form-data"` and
+`{% csrf_token %}`. Success: "Your profile photo was updated." and redirect to
+`profile`. A non-image renders Django's "Upload a valid image..." error with
+status 200. An avatar larger than 5 MiB renders "Choose an image smaller than
+5 MB." Replacing an avatar deletes the old file after the new one commits.
 
 Useful values:
 
 ```django
 {{ user.get_full_name|default:user.email }}
 {{ user.email }}
-{{ user.profile.display_name }}
-{{ user.profile.public_name }}
 {{ user.profile.get_role_display }}
 {{ user.profile.phone }}
 {{ user.profile.location }}
@@ -652,8 +639,7 @@ Useful values:
 ```
 
 Role, phone, location, and notification flags are not editable through any
-frontend form yet. A buyer can upgrade to farmer with the `become_farmer`
-endpoint; the profile page renders that form for buyers only.
+frontend form yet.
 
 Avatar include:
 
@@ -668,13 +654,6 @@ Context: `form` (`UsernameChangeForm`), `cooldown_ends`.
 If `cooldown_ends` is set, hide the form and show the date; the view ignores a
 POST during cooldown. On success redirect to `profile` with a success message.
 Validation failures render the form with errors.
-
-### Become a farmer — `/accounts/become-farmer/`
-
-`POST` only; signed in. A buyer becomes a farmer in place, keeping the same
-account, profile, and saved listings. Farmers posting here are unaffected. The
-view redirects to `profile` and adds "Your account can now sell produce." This
-is the supported upgrade path; do not create a second account for selling.
 
 ### Social signup start — `/accounts/social/<provider>/start/<role>/`
 
@@ -729,7 +708,7 @@ Signup form (`accounts.forms.SignupForm`):
 
 | Field | Values | Notes |
 | --- | --- | --- |
-| `role` | `buyer`, `farmer` | Select labelled "Account type" with the `auth-input auth-select` classes. It has an empty initial option, so the visitor must choose; social signup prefills it from the session role. |
+| `role` | `buyer`, `farmer` | Radio buttons, "Account type", defaults to buyer, required |
 | `username` | text | Optional; "Username (optional)"; 3–30 characters; generated when blank |
 | `email` | email | Required and unique; login identifier |
 | `password1`, `password2` | password | Standard Django validation |
@@ -791,8 +770,8 @@ Django 6.1's `{% querystring %}` preserves current filters while replacing
 | `direct_to_market` | boolean | |
 | `delivery` | boolean | |
 | `status` | `draft`, `active`, `sold_out`, `archived` | Use `get_status_display` |
-| `status_note` | char(255) | Restock note; cleared when the listing returns to `active` |
-| `sold_out_at` | datetime, nullable | Required when `sold_out`; cleared when leaving except when archiving; not in `ListingForm` |
+| `status_note` | char(255) | Restock note |
+| `sold_out_at` | datetime, nullable | Set when entering sold-out; cleared on return to active/draft; kept when archived; not in `ListingForm` |
 | `created_at`, `updated_at` | datetime | |
 
 Helpers:
@@ -800,21 +779,16 @@ Helpers:
 - `listing.cover_image` returns the first `ListingImage` by `position`, using
   the prefetch cache.
 - `listing.images.all` returns all photos ordered by `position`, then `id`.
-- `listing.is_sold_out` is a readable alias for the status check.
 - `listing.likes_total` exists only on annotated querysets.
-- `Listing.objects.mark_sold_out()` performs the bulk transition with the
-  timestamp, for code that bypasses `save()`.
 
 Limits: 5 photos (`Listing.MAX_IMAGES`), 25 open listings, 10 creations per
 rolling 24 hours.
 
 ### Category
 
-`name` (unique) and `slug` (unique, generated from the name when blank). A
-name that slugifies to nothing is rejected, and a collision gets a numeric
-suffix (`dragon-fruit-2`). Use `category.slug` for the `category` query
-parameter. Seeded categories: Rice, Corn, Tomato, Eggplant, Banana, Mango,
-Coconut, Leafy Greens.
+`name` (unique) and `slug` (unique, generated from the name when blank). Use
+`category.slug` for the `category` query parameter. Seeded categories: Rice,
+Corn, Tomato, Eggplant, Banana, Mango, Coconut, Leafy Greens.
 
 ### ListingImage
 
@@ -828,17 +802,11 @@ Storage in production.
 
 ### User and Profile
 
-`User` has a unique `email` (case-insensitive at the database level), an
-internal `username`, `username_changed_at`, and a one-to-one `profile`.
-`Profile` has `role`, `display_name`, `phone`, `location`,
+`User` has a unique `email` (case-insensitive at the database), an internal
+`username`, `username_changed_at`, and a one-to-one `profile`. `Profile` has
+`role`, `display_name`, `phone`, `location`,
 `email_notifications`, `sms_notifications`, `avatar`, `avatar_url`,
 `created_at`, and `updated_at`.
-
-`profile.public_name` is the only name shown to other users: `display_name`,
-then `get_full_name()`, then `"Farmer"`. `user.public_name` is the same value
-without the reverse `profile.user` query, so listing cards use
-`listing.farmer.public_name`. Templates must never fall back to `username` or
-`email` for another user.
 
 ## Styling and accessibility
 
@@ -858,13 +826,11 @@ without the reverse `profile.user` query, so listing cards use
   selects opt into the custom chevron with the `form-select` class
   (`input.css`). The listing form ("List an item" sheet) uses the same
   tokens; its toggles, pills, and photo previews are styled by component
-  rules in `input.css` under the `#listing-form` scope. The CSP report-only
-  policy allows `connect-src` to Nominatim and Overpass for the form's
-  geocoding and nearby-markets lookups; keep those entries if the CSP is
-  enforced.
-- Below 640px, `input.css` shrinks `h1`/`h2` and pads `body`. Those element
-  defaults live in an `@layer base` block so utility classes still win.
-  `.data-table` cells shrink below 768px.
+  rules in `input.css` under the `#listing-form` scope. The enforced CSP
+  allows `connect-src` to Nominatim and Overpass for the form's geocoding and
+  nearby-markets lookups; keep those entries if the policy changes.
+- Below 640px, `input.css` shrinks `h1`/`h2`, pads `body`, and pads
+  `.container`. `.data-table` cells shrink below 768px.
 - Any class not already in `output.css` renders unstyled until you rebuild.
 - Use semantic landmarks, labels, and alt text. The like button uses
   `aria-pressed`. Messages render in a `role="status"` region.
@@ -876,15 +842,6 @@ without the reverse `profile.user` query, so listing cards use
 
 ## Forms and security checklist
 
-- A field that already failed validation keeps only its own error.
-  `ListingForm._post_clean` drops the model-level echo, so a malformed price
-  shows `Enter a number.` alone, not that plus "Set a price or mark the
-  listing as free."
-- Write endpoints are throttled with `config.throttling.throttle_response`,
-  keyed by account (remote address while anonymous) in the shared database
-  cache. `THROTTLE_RATES` holds `like` (60/min), `listing-write` (30/hour), and
-  `profile-update` (20/hour); a throttled request gets 429 with
-  `Retry-After`. allauth's `ACCOUNT_RATE_LIMITS` cover the auth flows instead.
 - Every POST form needs `{% csrf_token %}`.
 - Photo forms need `enctype="multipart/form-data"`.
 - Render `form.non_field_errors` and per-field errors, or use `{{ form.as_p }}`.
@@ -910,8 +867,8 @@ without the reverse `profile.user` query, so listing cards use
 | Unverified email tries to log in | 302 to `account_email_verification_sent` |
 | Successful create/edit/delete/profile action | 302 with a success message |
 
-403, 404, and 500 render `templates/403.html`, `templates/404.html`, and
-`templates/500.html`, which extend `base.html`.
+403, 404, and 500 use the custom `403.html`, `404.html`, and `500.html`
+templates, which extend `bare.html`.
 
 ## Test contract
 
@@ -925,28 +882,23 @@ The suite covers `accounts`, `listings`, and `config`. These assertions encode
 product behavior; do not weaken them to make a UI change pass:
 
 - Browse and detail contain the listing title, description, `₱100.00` price
-  format, meet-up location, and seller public name. Internal usernames and
-  emails are not rendered on public pages.
+  format, meet-up location, and the seller's `profile.public_name`.
 - Sold-out listings show `Sold out` and `status_note` on detail, saved, and
   dashboard pages.
 - An owner viewing their own draft sees `Your listing is currently draft.`
 - The like button shows `♥ Saved` after saving and `♡ Save` otherwise.
-- The saved page shows `2 likes` when two users liked a listing.
-- The create form shows `Add at least one photo.` on a missing photo for an
-  active listing; a draft may be saved without one.
+- The saved page shows `2 saves` when two users saved a listing.
+- The create form shows `Add at least one photo.` on a missing photo.
 - Detail pages render `image.image.url` for the cover.
 - Signup contains `Account type`, `Buyer`, `Farmer`, and
   `Username (optional)`.
 - Allauth pages contain `Sign In`, `Signup`, and `Password Reset`.
 - The htmx like response uses `listings/_like_button.html` with `is_liked`.
 - Browse exposes `page_obj` with 24 items on page one.
-- Search matches farmer first name, last name, and display name, but not the
-  internal username.
 - Social signup start returns 404 when the provider has no credentials.
 - The signup page links Google through `social_signup_start` for each role.
-- Navigation shows "Sell produce" and "My listings" only for farmers, and
-  "Start selling" for buyers.
-- A buyer can upgrade to farmer through `become_farmer`.
+- Navigation shows "Sell produce" and "My listings" only for farmers; buyers
+  see "Become a farmer" instead.
 
 ## Backend conventions
 
@@ -962,8 +914,7 @@ Only change Python when the task requires it. Follow the existing patterns.
   Use `with_is_liked` to annotate the signed-in user's save state on browse;
   the saved page hardcodes `is_liked=True` instead.
 - **Transactions:** use `transaction.atomic` and `select_for_update` for
-  limits, edits, and multi-row writes. Expensive validation (Pillow work) may
-  run before the lock, but recheck the limit or photo count under it.
+  limits, edits, and multi-row writes. Do not check a limit outside the lock.
 - **Validation:** put rules in forms and models; database constraints are the
   backstop. Do not bypass `full_clean` or the constraints from scripts.
 - **Files:** delete replaced or removed files with `transaction.on_commit` and
@@ -1066,45 +1017,33 @@ Only change Python when the task requires it. Follow the existing patterns.
   after replacing or clearing an avatar; `ProfileForm` already does this.
 - `user.profile` is only safe for authenticated users. Check
   `user.is_authenticated` first.
-- `DEBUG=True` auto-login hides real login redirects and 403/404 responses.
-  Test permissions with `DEBUG=False`.
-- After anonymous login from the like endpoint's redirect, the browser sends a
-  `GET` to the like URL and gets 405. Link anonymous visitors to login with
-  `next` set to the listing detail page.
-- Search matches display names, not internal usernames, so a handle does not
-  leak through search results. Farmer first and last names remain searchable.
-- Public queries filter `farmer__is_active=True`; a deactivated farmer's
-  listings disappear from browse, detail, and saved pages.
+- `DEBUG=True` does not add an auto-login user; protected pages redirect
+  normally.
+- The internal username is never rendered on public pages. Templates use
+  `listing.farmer.profile.public_name`, which falls back to a neutral role
+  label when no display name is set.
+- Search runs an `icontains` per word across four columns. It is portable but
+  cannot use a normal index; plan a trigram or full-text index before the
+  listings table grows large.
 - `my_listings` select-relates `category`; browse, detail, and saved also
   select-relate `farmer__profile`.
 - Replacing or clearing a profile photo deletes the previous file after the
   change commits. Deleting a profile or user removes the stored avatar too.
 - `base.html` owns the navigation and logout form. "Sell produce" is only for
-  signed-in farmers; buyers get a "Start selling" upgrade link.
-- `sold_out` rows must have `sold_out_at`; use `save()` or
-  `Listing.objects.mark_sold_out()`, never a bare `update(status="sold_out")`.
+  signed-in farmers.
 - `static/css_output/output.css` is generated. Never hand-edit it; CI fails if
   it is stale.
-- WhiteNoise serves `STATIC_ROOT` directly. With `DEBUG=True` that would serve
-  a stale `staticfiles/` copy and hide a rebuilt CSS file, so
-  `WHITENOISE_USE_FINDERS` and `WHITENOISE_AUTOREFRESH` follow `DEBUG`;
-  production still serves the collected, hashed files.
 - `templates/bare.html` is only for temporary pages. Marketplace pages extend
   `base.html`.
 - Supabase's direct connection (port 5432) is IPv6-only. On IPv4-only
   networks, use the session pooler string for `DIRECT_URL`.
 - Public Supabase buckets use permanent object URLs; private buckets use
   signed URLs. A wrong `SUPABASE_S3_REGION` causes `SignatureDoesNotMatch`.
-- CSP starts in report-only mode. Adding external images or scripts requires
-  updating the policy before enforcing it.
+- `SECURE_CSP` is enforced (not report-only); inline scripts need the
+  `csp_nonce` template variable. Adding external images or scripts requires
+  updating the policy first.
 - The admin path is configurable and should be restricted at the proxy.
 - `Inter` is declared in the Tailwind theme but not loaded by `base.html`.
-- `SOCIALACCOUNT_EMAIL_AUTHENTICATION_AUTO_CONNECT` links a Google login only
-  when the provider marks the email verified, but allauth 65.22's
-  `filter_users_by_email(prefer_verified=True)` falls back to an unverified
-  local `User.email`. Pre-registering a victim's address before their first
-  Google sign-in can therefore capture that login. Decide the trust model
-  before enabling Google sign-in for untrusted audiences.
 
 ## Git and CI
 

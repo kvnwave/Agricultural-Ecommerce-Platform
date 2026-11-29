@@ -1,6 +1,8 @@
 from datetime import timedelta
 from functools import wraps
+from urllib.parse import urlencode
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
@@ -11,29 +13,28 @@ from django.db.models import (
     Count,
     Exists,
     IntegerField,
-    Max,
     OuterRef,
     Q,
     Subquery,
     Value,
 )
 from django.db.models.functions import Coalesce
-from django.http import Http404, HttpResponseForbidden
-from django.shortcuts import get_object_or_404, redirect, render
+from django.http import Http404, HttpResponse
+from django.shortcuts import get_object_or_404, redirect, render, resolve_url
+from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods, require_POST
 
 from accounts.models import Profile, User
-from config.throttling import throttle_response
+from config.throttling import allow as allow_request
 
-from .forms import ListingForm
+from .forms import ListingForm, photo_total_error
 from .models import Category, Listing, ListingLike
 
 PUBLIC_LISTING_STATUSES = (Listing.Status.ACTIVE, Listing.Status.SOLD_OUT)
 LISTINGS_PER_PAGE = 24
 SEARCH_QUERY_MAX_LENGTH = 100
-SEARCH_MAX_TERMS = 8
 
 
 def with_likes_total(queryset):
@@ -67,36 +68,6 @@ def with_is_liked(queryset, user):
         )
     liked = ListingLike.objects.filter(listing=OuterRef("pk"), user=user)
     return queryset.annotate(is_liked=Exists(liked))
-
-
-def public_listings(queryset=None):
-    """Listings any visitor may see: public status and an active farmer."""
-
-    queryset = Listing.objects.all() if queryset is None else queryset
-    return queryset.filter(
-        status__in=PUBLIC_LISTING_STATUSES,
-        farmer__is_active=True,
-    )
-
-
-def search_filter(queryset, query):
-    """Match every term against any searchable field.
-
-    Each term is ANDed so "fresh tomatoes" narrows the result, while each
-    term is ORed across fields so a farmer's first and last name can live in
-    separate columns. Usernames are internal and deliberately not searched.
-    """
-
-    for term in query.split()[:SEARCH_MAX_TERMS]:
-        queryset = queryset.filter(
-            Q(title__icontains=term)
-            | Q(description__icontains=term)
-            | Q(category__name__icontains=term)
-            | Q(farmer__first_name__icontains=term)
-            | Q(farmer__last_name__icontains=term)
-            | Q(farmer__profile__display_name__icontains=term)
-        )
-    return queryset
 
 
 def listing_limit_message(user):
@@ -140,8 +111,9 @@ def farmer_required(view_func):
 def listings_view(request):
     """Public marketplace with portable ORM search and basic filters."""
 
+    categories = list(Category.objects.all())
     listings = (
-        public_listings()
+        Listing.objects.public()
         .select_related("category", "farmer__profile")
         .prefetch_related("images")
         .order_by("-created_at", "-id")
@@ -150,26 +122,35 @@ def listings_view(request):
 
     query = (request.GET.get("q") or "").strip()[:SEARCH_QUERY_MAX_LENGTH]
     if query:
-        # Portable across SQLite and Postgres, but icontains cannot use a
-        # normal index. Move to full-text or trigram search when the table
-        # grows enough for the sequential scan to matter.
-        listings = search_filter(listings, query)
+        # AND across words, OR across columns: "fresh tomatoes" finds a listing
+        # whose title has one word and description the other. Portable across
+        # SQLite and Postgres; move to full-text or trigram indexes when the
+        # table outgrows a sequential scan.
+        for term in query.split():
+            listings = listings.filter(
+                Q(title__icontains=term)
+                | Q(description__icontains=term)
+                | Q(category__name__icontains=term)
+                | Q(farmer__profile__display_name__icontains=term)
+            )
 
     category_slug = (request.GET.get("category") or "").strip()
+    # An unknown slug is ignored, like an unknown condition, and the dropdown
+    # falls back to "All categories".
+    if category_slug not in {category.slug for category in categories}:
+        category_slug = ""
     if category_slug:
-        # An unknown slug means a stale link or a typo. Ignoring it matches
-        # the condition filter and keeps the dropdown's "All categories"
-        # label truthful instead of showing an empty page.
-        if Category.objects.filter(slug=category_slug).exists():
-            listings = listings.filter(category__slug=category_slug)
-        else:
-            category_slug = ""
+        listings = listings.filter(category__slug=category_slug)
 
     condition = (request.GET.get("condition") or "").strip()
-    if condition in Listing.Condition.values:
+    if condition not in Listing.Condition.values:
+        condition = ""
+    if condition:
         listings = listings.filter(condition=condition)
 
     pricing = (request.GET.get("pricing") or "").strip()
+    if pricing not in {"free", "paid"}:
+        pricing = ""
     if pricing == "free":
         listings = listings.filter(is_free=True)
     elif pricing == "paid":
@@ -185,7 +166,7 @@ def listings_view(request):
         {
             "page_obj": page_obj,
             "listings": page_obj.object_list,
-            "categories": Category.objects.all(),
+            "categories": categories,
             "conditions": Listing.Condition.choices,
             "pricing_options": (("free", "Free"), ("paid", "Paid")),
             "query": query,
@@ -210,8 +191,7 @@ def listing_detail(request, public_id):
         request.user.is_authenticated and listing.farmer_id == request.user.id
     )
     if not is_owner and not (
-        listing.status in PUBLIC_LISTING_STATUSES
-        and listing.farmer.is_active
+        listing.is_public and listing.farmer.is_active
     ):
         raise Http404("Listing is not available.")
 
@@ -229,60 +209,92 @@ def listing_detail(request, public_id):
         {
             "listing": listing,
             "is_owner": is_owner,
-            "can_like": listing.status in PUBLIC_LISTING_STATUSES,
+            "can_like": listing.is_public
+            and listing.farmer.is_active
+            and not is_owner,
             "is_liked": is_liked,
         },
     )
 
 
-@login_required
+def _safe_destination(request, fallback):
+    candidate = (
+        request.POST.get("next")
+        or request.GET.get("next")
+        or request.META.get("HTTP_REFERER")
+        or fallback
+    )
+    if url_has_allowed_host_and_scheme(
+        candidate,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return candidate
+    return fallback
+
+
+def _login_redirect_for(user_request, listing):
+    """Send an anonymous like to login, returning to a page that accepts GET."""
+
+    detail_url = reverse("listing_detail", args=[listing.public_id])
+    target = _safe_destination(user_request, detail_url)
+    login_url = resolve_url(settings.LOGIN_URL)
+    return redirect(f"{login_url}?{urlencode({'next': target})}")
+
+
 @require_POST
 def listing_like_toggle(request, public_id):
     """Save or remove a listing for the signed-in user.
 
-    The form sends an explicit ``action`` so a retry or double click cannot
-    invert the result. Requests without one keep the old toggle behavior for
-    links and older clients.
+    The form sends the desired state, so a retried or double-submitted request
+    is idempotent instead of flipping the result. Unliking works even after the
+    listing left the public statuses; liking requires a public, active seller.
     """
 
-    throttled = throttle_response(
-        request,
-        "like",
-        "Too many save changes. Try again in a minute.",
+    listing = get_object_or_404(
+        Listing.objects.select_related("farmer"),
+        public_id=public_id,
     )
-    if throttled:
-        return throttled
 
-    listing = get_object_or_404(Listing, public_id=public_id)
-    like = ListingLike.objects.filter(
+    if not request.user.is_authenticated:
+        return _login_redirect_for(request, listing)
+
+    limit, window = settings.LIKE_RATE
+    if not allow_request(
+        "listing-like",
+        request.user.pk,
+        limit=limit,
+        window=window,
+    ):
+        return HttpResponse(
+            "Too many save requests. Try again in a minute.",
+            status=429,
+        )
+
+    exists = ListingLike.objects.filter(
         user=request.user,
         listing=listing,
-    ).first()
+    ).exists()
 
-    action = request.POST.get("action")
-    if action not in {"like", "unlike"}:
-        action = "unlike" if like else "like"
-
-    if action == "like":
-        if listing.farmer_id == request.user.id:
-            return HttpResponseForbidden("You cannot save your own listing.")
-        if not (
-            listing.status in PUBLIC_LISTING_STATUSES
-            and listing.farmer.is_active
-        ):
-            raise Http404("Listing is not available.")
-        if like is None:
-            ListingLike.objects.get_or_create(
-                user=request.user,
-                listing=listing,
-            )
-        is_liked = True
+    desired = request.POST.get("liked")
+    if desired in {"0", "1"}:
+        is_liked = desired == "1"
     else:
-        # A saved listing stays removable after it is archived or drafted;
-        # otherwise the like is stuck counting forever.
-        if like is not None:
-            like.delete()
-        is_liked = False
+        is_liked = not exists
+
+    if is_liked:
+        if listing.farmer_id == request.user.id:
+            is_liked = exists
+            messages.error(request, "You cannot save your own listing.")
+        elif not (listing.is_public and listing.farmer.is_active):
+            raise Http404("Listing is not available.")
+        elif not exists:
+            ListingLike.objects.create(user=request.user, listing=listing)
+    elif exists:
+        ListingLike.objects.filter(
+            user=request.user,
+            listing=listing,
+        ).delete()
 
     listing.likes_total = listing.likes.count()
 
@@ -297,22 +309,12 @@ def listing_like_toggle(request, public_id):
             },
         )
 
-    # Return to the page that submitted the form (the detail page, saved
-    # listings, or a card grid). Fall back to the detail page when the form
-    # did not include a safe destination.
-    candidate = (
-        request.POST.get("next")
-        or request.GET.get("next")
-        or request.META.get("HTTP_REFERER")
+    return redirect(
+        _safe_destination(
+            request,
+            reverse("listing_detail", args=[listing.public_id]),
+        )
     )
-    if candidate and url_has_allowed_host_and_scheme(
-        candidate,
-        allowed_hosts={request.get_host()},
-        require_https=request.is_secure(),
-    ):
-        return redirect(candidate)
-
-    return redirect("listing_detail", public_id=listing.public_id)
 
 
 @login_required
@@ -320,14 +322,17 @@ def liked_listings(request):
     """Listings the signed-in user saved, including sold-out ones."""
 
     listings = (
-        public_listings()
+        Listing.objects.public()
         .filter(likes__user=request.user)
         .select_related("category", "farmer__profile")
         .prefetch_related("images")
         .annotate(
-            liked_at=Max(
-                "likes__created_at",
-                filter=Q(likes__user=request.user),
+            # Explicit join, not an implicit one reused by ordering.
+            liked_at=Subquery(
+                ListingLike.objects.filter(
+                    user=request.user,
+                    listing=OuterRef("pk"),
+                ).values("created_at")[:1]
             )
         )
         .order_by("-liked_at", "-id")
@@ -350,20 +355,23 @@ def liked_listings(request):
     )
 
 
-
 @farmer_required
 def listing_create(request):
     if request.method == "POST":
-        throttled = throttle_response(
-            request,
-            "listing-write",
-            "Too many listing changes. Try again later.",
-        )
-        if throttled:
-            return throttled
+        limit, window = settings.LISTING_CREATE_RATE
+        if not allow_request(
+            "listing-create",
+            request.user.pk,
+            limit=limit,
+            window=window,
+        ):
+            return HttpResponse(
+                "Too many new listings. Try again later.",
+                status=429,
+            )
 
-        # Scrub uploads before taking the per-farmer lock. Pillow work is
-        # slow and would otherwise serialize unrelated requests.
+        # Validate outside the lock; Pillow must not hold a row lock while it
+        # decodes uploads. Limits are re-checked once the row is locked.
         form = ListingForm(request.POST, request.FILES)
         if form.is_valid():
             with transaction.atomic():
@@ -395,53 +403,45 @@ def listing_create(request):
 
 @login_required
 def listing_update(request, public_id):
-    listing = get_object_or_404(
-        Listing,
-        public_id=public_id,
-        farmer=request.user,
-    )
-
     if request.method == "POST":
-        throttled = throttle_response(
-            request,
-            "listing-write",
-            "Too many listing changes. Try again later.",
+        listing = get_object_or_404(
+            Listing,
+            public_id=public_id,
+            farmer=request.user,
         )
-        if throttled:
-            return throttled
-
-        # Validate outside the row lock: scrubbing every upload with Pillow is
-        # slow, and holding the lock through it would stall other writers.
+        # Validate uploads and text outside the lock, then recount the photos
+        # against the locked row so concurrent edits cannot both remove one.
         form = ListingForm(request.POST, request.FILES, instance=listing)
+        saved = False
         if form.is_valid():
             with transaction.atomic():
-                locked = get_object_or_404(
-                    Listing.objects.select_for_update(),
-                    pk=listing.pk,
+                locked = Listing.objects.select_for_update().get(pk=listing.pk)
+                error = photo_total_error(
+                    locked.images.count(),
+                    form.cleaned_data,
+                    form.cleaned_data.get("status") or locked.status,
                 )
-                # Recount under the lock so two concurrent edits cannot each
-                # remove a different photo and both pass the minimum check.
-                error = form.photo_total_error(locked.images.count())
                 if error:
                     form.add_error("images", error)
-                    listing = locked
                 else:
-                    for name in form._meta.fields:
-                        if name in form.cleaned_data:
-                            setattr(locked, name, form.cleaned_data[name])
-                    form.instance = locked
                     form.save()
+                    saved = True
 
-            if not form.errors:
-                messages.success(request, "Your listing has been updated.")
-                return redirect("my_listings")
-        else:
-            # ModelForm.construct_instance writes the submitted values onto
-            # ``listing`` even when validation fails. Restore the stored row so
-            # the page heading and sidebar show the saved title, not the
-            # rejected one. The bound form keeps the user's input.
-            listing.refresh_from_db()
+        if saved:
+            messages.success(request, "Your listing has been updated.")
+            return redirect("my_listings")
+
+        # ModelForm.construct_instance writes the submitted values onto
+        # ``listing`` even when validation fails. Restore the stored row so
+        # the page heading and sidebar show the saved title, not the rejected
+        # one. The bound form keeps the user's input for the fields.
+        listing.refresh_from_db()
     else:
+        listing = get_object_or_404(
+            Listing,
+            public_id=public_id,
+            farmer=request.user,
+        )
         form = ListingForm(instance=listing)
 
     return render(

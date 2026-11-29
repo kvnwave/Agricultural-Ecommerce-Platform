@@ -2,12 +2,12 @@ from allauth.socialaccount.providers import registry
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from django.shortcuts import redirect, render
 from django.urls import NoReverseMatch, reverse
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
-from config.throttling import throttle_response
+from config.throttling import allow as allow_request
 
 from . import usernames
 from .forms import ProfileForm, SOCIAL_SIGNUP_ROLE_SESSION_KEY, UsernameChangeForm
@@ -19,20 +19,21 @@ def profile_view(request):
     profile = request.user.profile
 
     if request.method == "POST":
-        # Avatar uploads write to storage, so bound how often one account can
-        # replace it.
-        throttled = throttle_response(
-            request,
-            "profile-update",
-            "Too many profile updates. Try again later.",
-        )
-        if throttled:
-            return throttled
-
+        limit, window = settings.PROFILE_UPLOAD_RATE
+        if not allow_request(
+            "profile-upload",
+            request.user.pk,
+            limit=limit,
+            window=window,
+        ):
+            return HttpResponse(
+                "Too many profile updates. Try again later.",
+                status=429,
+            )
         form = ProfileForm(request.POST, request.FILES, instance=profile)
         if form.is_valid():
             form.save()
-            messages.success(request, "Your profile was updated.")
+            messages.success(request, "Your profile photo was updated.")
             return redirect("profile")
     else:
         form = ProfileForm(instance=profile)
@@ -46,6 +47,22 @@ def profile_view(request):
         "accounts/accounts.html",
         {"form": form, "cooldown_ends": cooldown_ends},
     )
+
+
+@login_required
+@require_POST
+def become_farmer(request):
+    """Let a buyer opt into selling without creating a second account."""
+
+    profile = request.user.profile
+    if profile.role != Profile.Role.FARMER:
+        profile.role = Profile.Role.FARMER
+        profile.save(update_fields=["role"])
+        messages.success(
+            request,
+            "Your account can now create listings. Add produce to get started.",
+        )
+    return redirect("profile")
 
 
 @login_required
@@ -86,19 +103,6 @@ def username_change(request):
         "accounts/username_change.html",
         {"form": form, "cooldown_ends": cooldown_ends},
     )
-
-
-@login_required
-@require_POST
-def become_farmer(request):
-    """Let a buyer opt into selling without creating a second account."""
-
-    profile = request.user.profile
-    if profile.role != Profile.Role.FARMER:
-        profile.role = Profile.Role.FARMER
-        profile.save(update_fields=["role"])
-        messages.success(request, "Your account can now sell produce.")
-    return redirect("profile")
 
 
 @require_GET

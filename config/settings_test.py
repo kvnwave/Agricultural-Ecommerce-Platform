@@ -46,6 +46,9 @@ CACHES = {
     }
 }
 ACCOUNT_RATE_LIMITS = False
+# Cache keys persist across TestCases, so action throttles would leak counts
+# between tests. The throttle helper is covered by its own unit test instead.
+MARKETPLACE_RATE_LIMITS_ENABLED = False
 
 STORAGES = {
     "default": {

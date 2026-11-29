@@ -35,6 +35,11 @@ urlpatterns = [
     path(settings.DJANGO_ADMIN_PATH, admin.site.urls),
     path('accounts/', accounts_views.profile_view, name='profile'),
     path(
+        'accounts/become-farmer/',
+        accounts_views.become_farmer,
+        name='become_farmer',
+    ),
+    path(
         'accounts/username/',
         accounts_views.username_change,
         name='username_change',

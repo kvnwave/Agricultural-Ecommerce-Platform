@@ -34,6 +34,9 @@
           {% else %}
             <a href="{% url 'profile' %}#start-selling" class="hover:text-ink">Start selling</a>
           {% endif %}
+          {% if user.profile.role != 'farmer' %}
+            <a href="{% url 'profile' %}" class="hover:text-ink" title="Switch your account to selling">Become a farmer</a>
+          {% endif %}
           <a href="{% url 'profile' %}" class="hover:text-ink">Profile</a>
           <form method="post" action="{% url 'account_logout' %}" class="inline">
             {% csrf_token %}
