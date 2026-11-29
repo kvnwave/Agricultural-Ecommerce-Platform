@@ -135,23 +135,29 @@ def fuzzy_listing_ids(tokens):
     result, not a replacement for indexed search.
     """
 
+    # Only the four searchable columns are fetched: instantiating a thousand
+    # Listing rows (and their farmer/profile relations) just to score text
+    # wasted memory and model setup on every empty-result query. The related
+    # columns arrive in the same single query.
     candidates = (
         Listing.objects.public()
-        .select_related("category", "farmer__profile")
-        .order_by("-created_at", "-id")[:FUZZY_CANDIDATE_LIMIT]
+        .order_by("-created_at", "-id")
+        .values_list(
+            "pk",
+            "title",
+            "description",
+            "category__name",
+            "farmer__profile__display_name",
+        )[:FUZZY_CANDIDATE_LIMIT]
     )
     scored = []
-    for listing in candidates:
-        profile = getattr(listing.farmer, "profile", None)
-        seller = getattr(profile, "display_name", "")
+    for pk, title, description, category_name, seller in candidates:
         score = fuzzy.score(
             tokens,
-            " ".join(
-                (listing.title, listing.description, listing.category.name, seller)
-            ),
+            " ".join((title, description, category_name or "", seller or "")),
         )
         if score:
-            scored.append((score, listing.pk))
+            scored.append((score, pk))
     scored.sort(reverse=True)
     return [pk for _, pk in scored[:LISTINGS_PER_PAGE]]
 

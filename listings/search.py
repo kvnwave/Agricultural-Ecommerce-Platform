@@ -21,7 +21,7 @@ FUZZY_RATIO = 0.8
 EXACT_WORD = 100
 WORD_PREFIX = 90
 SUBSTRING = 70
-TYP0_CEILING = 60
+TYPO_CEILING = 60
 
 
 def normalize(text):
@@ -55,7 +55,7 @@ def _word_score(token, word):
     ratio = SequenceMatcher(None, token, word).ratio()
     if ratio < FUZZY_RATIO:
         return 0
-    return int(ratio * TYP0_CEILING)
+    return int(ratio * TYPO_CEILING)
 
 
 def score(tokens, text):
