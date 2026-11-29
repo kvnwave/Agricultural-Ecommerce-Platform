@@ -67,45 +67,46 @@
     {# ── Card body ── #}
     <div class="mt-3 flex flex-1 flex-col gap-2">
 
-      {# Row 1: title + price pill #}
-      <div class="flex items-start justify-between gap-2">
-        <h2 class="line-clamp-2 text-sm font-semibold leading-snug text-ink">
+      {# Row 1: title + price pill — one title line keeps the row level #}
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="min-w-0 flex-1 truncate text-sm font-semibold leading-snug text-ink">
           <a href="{% url 'listing_detail' listing.public_id %}" class="hover:text-leaf-deep focus-visible:outline-leaf">
             {{ listing.title }}
           </a>
         </h2>
-        <span class="shrink-0 rounded-full bg-leaf/15 px-2.5 py-0.5 text-sm font-bold text-leaf-deep ring-1 ring-leaf/20">
+        <span class="shrink-0 rounded-full bg-leaf/15 px-2 py-0.5 text-xs font-bold text-leaf-deep ring-1 ring-leaf/20">
           {% if listing.is_free %}Free{% else %}₱{{ listing.price|floatformat:2 }}{% endif %}
         </span>
       </div>
 
-      {# Row 2: location #}
+      {# Row 2: location — clamped to one line, tooltip carries the rest #}
       {% if listing.meetup_location %}
         <p class="flex min-w-0 items-start gap-1 text-xs text-mute">
           <svg aria-hidden="true" class="mt-px h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/>
             <circle cx="12" cy="10" r="3"/>
           </svg>
-          <span class="line-clamp-1">{{ listing.meetup_location }}</span>
+          <span class="line-clamp-1" title="{{ listing.meetup_location }}">{{ listing.meetup_location }}</span>
         </p>
       {% endif %}
 
-      {# Row 3: chips — category + condition #}
-      <div class="flex flex-wrap gap-1.5">
+      {# Row 3: chips — one line, revealed by scrolling sideways #}
+      <div class="flex flex-nowrap gap-1.5 overflow-x-auto">
         {% if listing.category %}
-          <span class="rounded-full border border-mist bg-mist px-2.5 py-0.5 text-[11px] font-medium text-mute">
+          <span class="shrink-0 whitespace-nowrap rounded-full border border-mist bg-mist px-2.5 py-0.5 text-[11px] font-medium text-mute">
             {{ listing.category.name }}
           </span>
         {% endif %}
         {% if listing.condition %}
-          <span class="rounded-full border border-mist bg-mist px-2.5 py-0.5 text-[11px] font-medium text-mute">
+          <span class="shrink-0 whitespace-nowrap rounded-full border border-mist bg-mist px-2.5 py-0.5 text-[11px] font-medium text-mute">
             {{ listing.get_condition_display }}
           </span>
         {% endif %}
-        {% if listing.is_sold_out and listing.status_note %}
-          <p class="w-full truncate text-xs italic text-mute/70">{{ listing.status_note }}</p>
-        {% endif %}
       </div>
+
+      {% if listing.is_sold_out and listing.status_note %}
+        <p class="truncate text-xs italic text-mute/70">{{ listing.status_note }}</p>
+      {% endif %}
 
       {# Footer: seller + likes — pushed to bottom #}
       <div class="mt-auto flex items-center justify-between gap-2 border-t border-mist pt-2.5">

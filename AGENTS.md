@@ -410,11 +410,13 @@ Anatomy, top to bottom:
   card design until a per-card menu exists. The save heart lives on the
   image (the standard save placement on marketplace cards) so it is always
   at the same spot regardless of whether the listing has a location.
-- A fixed two-line title block (`line-clamp-2 min-h-10`, medium weight) on
-  the left with the bold price line (`Free` when `is_free`) top-aligned and
-  right-aligned beside it (`items-start`), then the meet-up location below
-  with a pin icon, wrapping up to two lines via `line-clamp-2`.
-- The `status_note` line for sold-out listings, below the info row.
+- A single-line title (`truncate`, medium weight, `min-w-0 flex-1`) on the
+  left with the bold `text-xs` price pill (`Free` when `is_free`) right-aligned
+  beside it (`items-center`), then the meet-up location below with a pin icon,
+  clamped to one line (`line-clamp-1`) with the full text in a `title` tooltip.
+- The category and condition pills in a `flex-nowrap overflow-x-auto` row, so
+  they stay on one line and scroll sideways instead of wrapping.
+- The `status_note` line for sold-out listings, below the pills row.
 - The like button: `_like_button.html` with `compact=True` when
   `user.is_authenticated`; the compact variant is a 36px round heart on a
   white circle (`bg-paper shadow-sm`) whose label is `sr-only`. The form sends
