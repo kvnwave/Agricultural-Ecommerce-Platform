@@ -5,7 +5,9 @@ from django.contrib.auth.decorators import login_required
 from django.http import Http404
 from django.shortcuts import redirect, render
 from django.urls import NoReverseMatch, reverse
-from django.views.decorators.http import require_GET, require_http_methods
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
+
+from config.throttling import throttle_response
 
 from . import usernames
 from .forms import ProfileForm, SOCIAL_SIGNUP_ROLE_SESSION_KEY, UsernameChangeForm
@@ -17,10 +19,20 @@ def profile_view(request):
     profile = request.user.profile
 
     if request.method == "POST":
+        # Avatar uploads write to storage, so bound how often one account can
+        # replace it.
+        throttled = throttle_response(
+            request,
+            "profile-update",
+            "Too many profile updates. Try again later.",
+        )
+        if throttled:
+            return throttled
+
         form = ProfileForm(request.POST, request.FILES, instance=profile)
         if form.is_valid():
             form.save()
-            messages.success(request, "Your profile photo was updated.")
+            messages.success(request, "Your profile was updated.")
             return redirect("profile")
     else:
         form = ProfileForm(instance=profile)
@@ -74,6 +86,19 @@ def username_change(request):
         "accounts/username_change.html",
         {"form": form, "cooldown_ends": cooldown_ends},
     )
+
+
+@login_required
+@require_POST
+def become_farmer(request):
+    """Let a buyer opt into selling without creating a second account."""
+
+    profile = request.user.profile
+    if profile.role != Profile.Role.FARMER:
+        profile.role = Profile.Role.FARMER
+        profile.save(update_fields=["role"])
+        messages.success(request, "Your account can now sell produce.")
+    return redirect("profile")
 
 
 @require_GET

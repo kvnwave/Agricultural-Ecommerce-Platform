@@ -24,11 +24,44 @@ class Category(models.Model):
 
     def save(self, *args, **kwargs):
         if not self.slug:
-            self.slug = slugify(self.name)
+            base = slugify(self.name)
+            if not base:
+                raise ValidationError(
+                    "Category name must contain at least one letter or number."
+                )
+            slug = base[:95]
+            suffix = 2
+            while (
+                Category.objects.exclude(pk=self.pk)
+                .filter(slug=slug)
+                .exists()
+            ):
+                slug = f"{base[: 95 - len(str(suffix))]}-{suffix}"
+                suffix += 1
+            self.slug = slug
         super().save(*args, **kwargs)
 
     def __str__(self):
         return self.name
+
+
+class ListingQuerySet(models.QuerySet):
+    """Bulk helpers for state transitions that bypass ``Model.save()``."""
+
+    def mark_sold_out(self):
+        """Set the sold-out state in one statement, timestamp included.
+
+        ``QuerySet.update()`` skips ``save()``, so a bulk admin action or a
+        shell script would otherwise leave ``sold_out_at`` empty.
+        """
+
+        now = timezone.now()
+        return self.update(
+            status=Listing.Status.SOLD_OUT,
+            stock_quantity=Decimal("0"),
+            sold_out_at=now,
+            updated_at=now,
+        )
 
 
 class Listing(models.Model):
@@ -38,6 +71,8 @@ class Listing(models.Model):
     # Bound how much a single account can publish and how fast it can create.
     MAX_OPEN_LISTINGS = 25
     MAX_LISTINGS_PER_DAY = 10
+
+    objects = ListingQuerySet.as_manager()
 
     class Condition(models.TextChoices):
         FRESH = "fresh", "Fresh Harvest"
@@ -175,6 +210,16 @@ class Listing(models.Model):
                 ),
                 name="listing_sold_out_has_no_stock",
             ),
+            # The timestamp drives the future "notify likers" task. A bulk
+            # update that flips status without it would silently lose the
+            # moment the listing sold out.
+            models.CheckConstraint(
+                condition=~models.Q(
+                    status="sold_out",
+                    sold_out_at__isnull=True,
+                ),
+                name="listing_sold_out_timestamp",
+            ),
         ]
 
     @property
@@ -183,6 +228,10 @@ class Listing(models.Model):
 
         images = list(self.images.all())
         return images[0] if images else None
+
+    @property
+    def is_sold_out(self):
+        return self.status == self.Status.SOLD_OUT
 
     def clean(self):
         super().clean()
@@ -208,8 +257,13 @@ class Listing(models.Model):
         # Selecting sold out is the authoritative "nothing left" state.
         # Clearing the counter here keeps the two fields consistent even when
         # an admin or shell script skips the form.
-        if self.status == self.Status.SOLD_OUT and self.stock_quantity:
-            self.stock_quantity = Decimal("0")
+        if self.status == self.Status.SOLD_OUT:
+            if self.stock_quantity:
+                self.stock_quantity = Decimal("0")
+            # full_clean() validates constraints after clean(), so the
+            # timestamp must exist before the database-level check runs.
+            if self.sold_out_at is None:
+                self.sold_out_at = timezone.now()
 
     def save(self, *args, **kwargs):
         """Track when a listing becomes sold out for future like alerts."""
@@ -217,13 +271,28 @@ class Listing(models.Model):
         update_fields = kwargs.get("update_fields")
         if update_fields is not None:
             update_fields = set(update_fields)
+            # auto_now only writes the column when it is listed.
+            if update_fields:
+                update_fields.add("updated_at")
             kwargs["update_fields"] = update_fields
 
-        # A full save or a status write may switch to sold out. Clear the
-        # remaining stock in the same statement so the database constraints
-        # hold for callers that skip full_clean().
-        if update_fields is None or "status" in update_fields:
+        writes_status = update_fields is None or "status" in update_fields
+        writes_stock = (
+            update_fields is None or "stock_quantity" in update_fields
+        )
+
+        if writes_status or writes_stock:
+            # Stock and status describe the same fact. A caller that leaves an
+            # active listing with nothing to sell gets the sold-out state
+            # instead of an IntegrityError.
             if (
+                self.status == self.Status.ACTIVE
+                and self.stock_quantity == 0
+            ):
+                self.status = self.Status.SOLD_OUT
+                if update_fields is not None:
+                    update_fields.add("status")
+            elif (
                 self.status == self.Status.SOLD_OUT
                 and self.stock_quantity != 0
             ):
@@ -246,11 +315,23 @@ class Listing(models.Model):
 
         if entering_sold_out:
             self.sold_out_at = timezone.now()
-        elif leaving_sold_out:
+        elif leaving_sold_out and self.status != self.Status.ARCHIVED:
+            # Archiving keeps the timestamp: the planned "notify likers" task
+            # needs the moment the listing sold out, even after it is hidden.
             self.sold_out_at = None
 
-        if update_fields is not None and (entering_sold_out or leaving_sold_out):
+        if update_fields is not None and (
+            entering_sold_out
+            or (leaving_sold_out and self.sold_out_at is None)
+        ):
             kwargs["update_fields"] = update_fields | {"sold_out_at"}
+
+        # A restock note belongs to the sold-out state; leaving it behind on
+        # an active listing would tell buyers something untrue.
+        if self.status == self.Status.ACTIVE and self.status_note:
+            self.status_note = ""
+            if update_fields is not None:
+                kwargs["update_fields"] = update_fields | {"status_note"}
 
         super().save(*args, **kwargs)
 

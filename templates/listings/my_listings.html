@@ -75,13 +75,18 @@
                   </span>
                 </div>
 
-                {# Meta: category · likes · stock #}
+                {# Meta: category · likes · availability #}
                 <p class="text-xs text-mute">
-                  {{ listing.category.name }} · {{ listing.likes_total }} likes · Stock {{ listing.stock_quantity }} {{ listing.get_unit_display }}
+                  {{ listing.category.name }} · {{ listing.likes_total }} likes ·
+                  {% if listing.is_sold_out %}
+                    Sold out
+                  {% else %}
+                    Stock {{ listing.stock_quantity }} {{ listing.get_unit_display }}
+                  {% endif %}
                 </p>
 
-                {# Status note #}
-                {% if listing.status_note %}
+                {# Restock note belongs to the sold-out state. #}
+                {% if listing.is_sold_out and listing.status_note %}
                   <p class="rounded-xl border border-mist bg-mist/40 px-3 py-2 text-xs text-ink/80">
                     {{ listing.status_note }}
                   </p>
