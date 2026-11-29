@@ -232,7 +232,7 @@ must live under `templates/` and extend `base.html`.
 - Prices are in Philippine pesos (PHP) per `unit`.
 - At most 25 open listings per farmer (archived listings do not count).
 - At most 10 listings created per rolling 24 hours.
-- At most 5 photos per listing. Each photo is at most 5 MB and 25 megapixels.
+- At most 5 photos per listing. Each photo is at most 5 MB and 12 megapixels.
 - JPEG, PNG, and WebP only. Uploads are re-encoded to strip EXIF, GPS, and
   other metadata.
 - The lowest `position` is the cover. New photos append after the highest
@@ -668,7 +668,7 @@ Photo rules:
   ones.
 - Each photo at most 5 MiB.
 - JPEG, PNG, and WebP only; re-encoded to strip metadata.
-- Above 25 megapixels is rejected before re-encoding.
+- Above 12 megapixels is rejected before re-encoding.
 - At most 10 uploaded files per request.
 - The lowest `position` is the cover; new photos append after the highest
   existing position. Removing a photo does not renumber the rest.
