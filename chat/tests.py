@@ -12,6 +12,7 @@ from django.urls import reverse
 from accounts.models import Profile, User
 from listings.models import Category, Listing
 from listings.tests import create_farmer
+from notifications.models import Notification
 
 from .models import Conversation, Message
 from .routing import websocket_urlpatterns
@@ -406,6 +407,21 @@ class ChatConsumerTests(TransactionTestCase):
 
         await buyer_ws.disconnect()
         await farmer_ws.disconnect()
+
+    async def test_message_creates_the_recipients_notification(self):
+        buyer_ws, connected = await self.connect_as(self.buyer)
+        self.assertTrue(connected)
+
+        await buyer_ws.send_json_to({"body": "hello"})
+        payload = await buyer_ws.receive_json_from()
+        self.assertEqual(payload["type"], "message")
+
+        count = await database_sync_to_async(
+            Notification.objects.filter(recipient=self.farmer).count
+        )()
+        self.assertEqual(count, 1)
+
+        await buyer_ws.disconnect()
 
     async def test_invalid_bodies_create_no_messages(self):
         buyer_ws, connected = await self.connect_as(self.buyer)

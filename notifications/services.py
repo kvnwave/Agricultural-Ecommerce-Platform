@@ -1,0 +1,193 @@
+"""Notification creation and the email outbox.
+
+The chat consumer calls :func:`notify_new_message` from
+``transaction.on_commit``. That function only writes rows: sending email inside
+the WebSocket path would delay the sender's own message by a slow SMTP
+handshake. The ``send_notification_emails`` management command drains the
+outbox instead, records failures, and retries with a backoff.
+"""
+
+from datetime import timedelta
+
+from django.conf import settings
+from django.contrib.sites.models import Site
+from django.core.mail import send_mail
+from django.db import transaction
+from django.template.loader import render_to_string
+from django.urls import reverse
+from django.utils import timezone
+
+from .models import Notification, NotificationDelivery
+
+
+# A conversation sends at most one email per window. In-app notifications stay
+# one per message; only the email is coalesced.
+EMAIL_COALESCE_WINDOW = timedelta(minutes=10)
+PREVIEW_LENGTH = 140
+MAX_DELIVERY_ATTEMPTS = 3
+EMAIL_TEMPLATE = "notifications/email/new_message.txt"
+
+
+def preview(body):
+    """Collapse a message into one short line for the card and email."""
+
+    text = " ".join((body or "").split())
+    if len(text) <= PREVIEW_LENGTH:
+        return text
+    return f"{text[: PREVIEW_LENGTH - 1].rstrip()}…"
+
+
+def absolute_url(path):
+    """Build an absolute URL without a request, for queued email.
+
+    allauth already requires the production Site row, so reusing it keeps one
+    source of truth for the public host. The fallback only matters in a fresh
+    database where no Site row has been created yet.
+    """
+
+    try:
+        domain = Site.objects.get_current().domain
+    except Site.DoesNotExist:
+        domain = "localhost:8000"
+    scheme = "http" if settings.DEBUG else "https"
+    return f"{scheme}://{domain}{path}"
+
+
+def email_is_recent(dedupe_key):
+    cutoff = timezone.now() - EMAIL_COALESCE_WINDOW
+    return NotificationDelivery.objects.filter(
+        channel=NotificationDelivery.Channel.EMAIL,
+        dedupe_key=dedupe_key,
+        status__in=[
+            NotificationDelivery.Status.PENDING,
+            NotificationDelivery.Status.SENT,
+        ],
+        created_at__gte=cutoff,
+    ).exists()
+
+
+def notify_new_message(message_id):
+    """Create the recipient's in-app notification and queue any email."""
+
+    # Imported inside the function so importing chat never forces this app's
+    # models to load before Django has finished setting up the app registry.
+    from chat.models import Message
+
+    try:
+        message = Message.objects.select_related(
+            "conversation__buyer__profile",
+            "conversation__farmer__profile",
+            "conversation__listing",
+        ).get(pk=message_id)
+    except Message.DoesNotExist:
+        return None
+
+    conversation = message.conversation
+    sender = message.sender
+    recipient = conversation.other_party(sender)
+    if (
+        recipient is None
+        or recipient.pk == sender.pk
+        or not recipient.is_active
+    ):
+        return None
+
+    sender_name = sender.profile.public_name
+    title = f"New message from {sender_name}"
+    if conversation.listing_title:
+        title = f"{title} about {conversation.listing_title}"
+    title = title[: Notification._meta.get_field("title").max_length]
+
+    with transaction.atomic():
+        notification = Notification.objects.create(
+            recipient=recipient,
+            actor=sender,
+            kind=Notification.Kind.MESSAGE,
+            conversation=conversation,
+            listing=conversation.listing,
+            title=title,
+            body=preview(message.body),
+            url=reverse("chat_thread", args=[conversation.public_id]),
+        )
+        queue_email(notification, f"chat:{conversation.pk}")
+    return notification
+
+
+def queue_email(notification, dedupe_key):
+    """Queue one email unless the recipient opted out or one is already queued."""
+
+    recipient = notification.recipient
+    profile = getattr(recipient, "profile", None)
+    if not recipient.email or (profile is not None and not profile.email_notifications):
+        return None
+    if email_is_recent(dedupe_key):
+        return None
+    return NotificationDelivery.objects.create(
+        notification=notification,
+        channel=NotificationDelivery.Channel.EMAIL,
+        dedupe_key=dedupe_key,
+    )
+
+
+def send_email(delivery):
+    """Send one queued email. The caller records success or failure."""
+
+    notification = delivery.notification
+    recipient = notification.recipient
+    body = render_to_string(
+        EMAIL_TEMPLATE,
+        {
+            "notification": notification,
+            "recipient": recipient,
+            "url": absolute_url(notification.url),
+            "profile_url": absolute_url(reverse("profile")),
+        },
+    )
+    send_mail(
+        subject=notification.title,
+        message=body,
+        from_email=None,
+        recipient_list=[recipient.email],
+        fail_silently=False,
+    )
+
+
+def mark_sent(delivery):
+    delivery.status = NotificationDelivery.Status.SENT
+    delivery.sent_at = timezone.now()
+    delivery.next_attempt_at = None
+    delivery.last_error = ""
+    delivery.save(
+        update_fields=[
+            "status",
+            "sent_at",
+            "next_attempt_at",
+            "last_error",
+            "updated_at",
+        ]
+    )
+
+
+def mark_failed(delivery, error):
+    """Record a failed attempt and schedule the next one, or give up."""
+
+    delivery.attempts += 1
+    delivery.last_error = str(error)[:2000]
+    if delivery.attempts >= MAX_DELIVERY_ATTEMPTS:
+        delivery.status = NotificationDelivery.Status.FAILED
+        delivery.next_attempt_at = None
+    else:
+        delivery.status = NotificationDelivery.Status.PENDING
+        # Two minutes, then four. The cap matters little at this volume but
+        # keeps a permanently broken address from retrying forever.
+        delay = timedelta(minutes=min(2**delivery.attempts, 30))
+        delivery.next_attempt_at = timezone.now() + delay
+    delivery.save(
+        update_fields=[
+            "status",
+            "attempts",
+            "next_attempt_at",
+            "last_error",
+            "updated_at",
+        ]
+    )
