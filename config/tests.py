@@ -2,10 +2,11 @@ import os
 from unittest import mock
 
 from django.conf import settings
+from django.contrib.auth.signals import user_login_failed
 from django.contrib.staticfiles import finders
 from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured
-from django.test import SimpleTestCase, TestCase, override_settings
+from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from storages.backends.s3 import S3Storage
 
@@ -149,6 +150,41 @@ class ThrottleTests(SimpleTestCase):
         self.assertTrue(
             allow_request("test", "two", limit=1, window=60)
         )
+
+
+@override_settings(MARKETPLACE_RATE_LIMITS_ENABLED=True)
+class SecurityLoggingTests(SimpleTestCase):
+    """Security events must reach the dedicated logger, without secrets."""
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+    def test_throttle_denial_is_logged(self):
+        allow_request("test-log", "one", limit=1, window=60)
+
+        with self.assertLogs("security", level="WARNING") as logs:
+            allow_request("test-log", "one", limit=1, window=60)
+
+        self.assertIn("scope=test-log", logs.output[0])
+        self.assertIn("identity=one", logs.output[0])
+
+    def test_failed_login_is_logged_without_credentials(self):
+        request = RequestFactory().post("/accounts/login/", REMOTE_ADDR="10.1.2.3")
+
+        with self.assertLogs("security", level="WARNING") as logs:
+            user_login_failed.send(
+                sender=None,
+                credentials={
+                    "username": "buyer@example.com",
+                    "password": "hunter2",
+                },
+                request=request,
+            )
+
+        self.assertIn("ip=10.1.2.3", logs.output[0])
+        self.assertNotIn("hunter2", logs.output[0])
+        self.assertNotIn("buyer@example.com", logs.output[0])
 
 
 class DatabaseConfigTests(SimpleTestCase):
