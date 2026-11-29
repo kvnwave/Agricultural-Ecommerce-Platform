@@ -26,6 +26,7 @@ from PIL import Image
 
 from accounts.models import Profile, User
 
+from .category_data import iter_categories
 from .forms import ListingForm
 from .models import (
     Category,
@@ -98,6 +99,72 @@ class CategoryTests(TestCase):
     def test_seeded_categories_are_available(self):
         self.assertTrue(Category.objects.filter(slug="rice").exists())
         self.assertTrue(Category.objects.filter(slug="tomato").exists())
+
+    def test_new_categories_get_a_url_safe_public_id(self):
+        category = Category.objects.create(name="Admin Added Produce")
+
+        self.assertRegex(category.public_id, r"^[A-Za-z0-9_-]{8,16}$")
+        self.assertNotEqual(category.public_id, str(category.pk))
+
+    def test_a_category_cannot_be_its_own_parent(self):
+        category = Category.objects.create(name="Self Parent Produce")
+        category.parent = category
+
+        with self.assertRaises(ValidationError):
+            category.full_clean()
+
+    def test_a_subcategory_cannot_have_children(self):
+        parent = Category.objects.create(name="Root Produce")
+        child = Category.objects.create(name="Root Leaf", parent=parent)
+        grandchild = Category(name="Root Leaf Extra", parent=child)
+
+        with self.assertRaises(ValidationError):
+            grandchild.full_clean()
+
+
+class CategoryTaxonomyTests(TestCase):
+    def test_identifiers_are_unique_and_url_safe(self):
+        specs = [child or parent for parent, child in iter_categories()]
+        ids = [spec["id"] for spec in specs]
+        slugs = [spec["slug"] for spec in specs]
+
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertEqual(len(slugs), len(set(slugs)))
+        for value in ids:
+            self.assertRegex(value, r"^[A-Za-z0-9_-]{8,16}$")
+        for value in slugs:
+            self.assertRegex(value, r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
+
+    def test_seed_matches_the_taxonomy_module(self):
+        categories = list(Category.objects.all())
+        by_public_id = {category.public_id: category for category in categories}
+        pk_by_public_id = {
+            category.public_id: category.pk for category in categories
+        }
+
+        for parent_spec, child_spec in iter_categories():
+            spec = child_spec or parent_spec
+            with self.subTest(category=spec["slug"]):
+                category = by_public_id[spec["id"]]
+                self.assertEqual(category.name, spec["name"])
+                self.assertEqual(category.slug, spec["slug"])
+                expected_parent = (
+                    pk_by_public_id[parent_spec["id"]]
+                    if child_spec is not None
+                    else None
+                )
+                self.assertEqual(category.parent_id, expected_parent)
+
+    def test_taxonomy_is_exactly_two_levels(self):
+        for parent, child in iter_categories():
+            self.assertIsNotNone(parent["id"])
+            if child is not None:
+                self.assertIn(child, parent["children"])
+
+        for category in Category.objects.exclude(parent=None).select_related(
+            "parent"
+        ):
+            self.assertIsNone(category.parent.parent_id)
 
 
 class ListingModelTests(TestCase):
