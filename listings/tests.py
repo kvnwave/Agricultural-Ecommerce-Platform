@@ -517,6 +517,21 @@ class CategoryDetailTests(TestCase):
         self.assertContains(response, self.tomato_listing.title)
         self.assertContains(response, "1 product<")
 
+    def test_category_url_is_built_from_the_public_id(self):
+        self.assertEqual(
+            self.detail_url(self.tomato),
+            f"/categories/{self.tomato.public_id}/{self.tomato.slug}/",
+        )
+
+        # The numeric primary key is not a category URL.
+        response = self.client.get(
+            f"/categories/{self.tomato.pk}/{self.tomato.slug}/",
+            follow=True,
+        )
+
+        self.assertRedirects(response, reverse("category_index"))
+        self.assertContains(response, "That category could not be found.")
+
     def test_subcategory_page_lists_only_its_own_products(self):
         response = self.client.get(self.detail_url(self.okra))
 
