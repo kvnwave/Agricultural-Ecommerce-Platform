@@ -1727,6 +1727,74 @@ class ListingBrowseTests(TestCase):
             SEARCH_QUERY_MAX_LENGTH,
         )
 
+    def test_search_suggests_categories_by_prefix(self):
+        response = self.client.get(
+            reverse("listing_suggestions"), {"q": "mang"}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        labels = [item["label"] for item in response.json()["suggestions"]]
+        self.assertIn("Mango", labels)
+        self.assertIn("Mangosteen", labels)
+        self.assertLess(labels.index("Mango"), labels.index("Mangosteen"))
+
+    def test_search_suggestions_tolerate_a_typo(self):
+        response = self.client.get(
+            reverse("listing_suggestions"), {"q": "mangoosten"}
+        )
+
+        labels = [item["label"] for item in response.json()["suggestions"]]
+        self.assertIn("Mangosteen", labels)
+
+    def test_search_suggestions_are_capped_and_empty_without_a_query(self):
+        capped = self.client.get(
+            reverse("listing_suggestions"), {"q": "a" * 500}
+        )
+        empty = self.client.get(reverse("listing_suggestions"))
+
+        self.assertEqual(capped.status_code, 200)
+        self.assertLessEqual(len(capped.json()["suggestions"]), 8)
+        self.assertEqual(empty.json()["suggestions"], [])
+
+    def test_search_falls_back_to_close_spellings(self):
+        response = self.client.get(reverse("listings"), {"q": "tomatos"})
+
+        self.assertContains(response, self.active.title)
+        self.assertTrue(response.context["fuzzy_applied"])
+
+    def test_exact_search_skips_the_typo_fallback(self):
+        response = self.client.get(reverse("listings"), {"q": "tomatoes"})
+
+        self.assertContains(response, self.active.title)
+        self.assertFalse(response.context["fuzzy_applied"])
+
+    def test_browse_links_matching_categories_as_banners(self):
+        vegetables = Category.objects.get(slug="vegetables")
+
+        response = self.client.get(reverse("listings"), {"q": "vegetables"})
+
+        self.assertContains(response, "data-search-banner=\"Vegetables\"")
+        self.assertContains(
+            response,
+            reverse(
+                "category_detail",
+                args=[vegetables.public_id, vegetables.slug],
+            ),
+        )
+
+    def test_fragment_request_returns_only_the_results(self):
+        response = self.client.get(
+            reverse("listings"),
+            {"q": "tomatoes"},
+            headers={"X-Listings-Fragment": "1"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "listings/_results.html")
+        self.assertTemplateNotUsed(response, "listings/listings.html")
+        self.assertContains(response, self.active.title)
+        self.assertNotContains(response, "<!doctype html>")
+
     def test_browse_filters_by_category(self):
         response = self.client.get(
             reverse("listings"),
