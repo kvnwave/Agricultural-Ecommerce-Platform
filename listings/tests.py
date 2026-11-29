@@ -25,7 +25,13 @@ from PIL import Image
 from accounts.models import Profile, User
 
 from .forms import ListingForm
-from .models import Category, Listing, ListingImage, ListingLike
+from .models import (
+    Category,
+    Listing,
+    ListingCreationEvent,
+    ListingImage,
+    ListingLike,
+)
 from .views import LISTINGS_PER_PAGE, SEARCH_QUERY_MAX_LENGTH
 
 
@@ -887,6 +893,10 @@ class ListingViewTests(TestCase):
             )
             for index in range(count)
         )
+        ListingCreationEvent.objects.bulk_create(
+            ListingCreationEvent(farmer=self.farmer)
+            for _ in range(count)
+        )
 
     def valid_data(self, **overrides):
         data = {
@@ -938,6 +948,9 @@ class ListingViewTests(TestCase):
         Listing.objects.filter(farmer=self.farmer).update(
             created_at=timezone.now() - timedelta(days=2)
         )
+        ListingCreationEvent.objects.filter(farmer=self.farmer).update(
+            created_at=timezone.now() - timedelta(days=2)
+        )
         self.client.force_login(self.farmer)
 
         response = self.client.get(reverse("listing_create"), follow=True)
@@ -951,6 +964,9 @@ class ListingViewTests(TestCase):
     def test_create_is_blocked_when_open_listing_limit_is_reached(self):
         self.create_listings(Listing.MAX_OPEN_LISTINGS - 1)
         Listing.objects.filter(farmer=self.farmer).update(
+            created_at=timezone.now() - timedelta(days=2)
+        )
+        ListingCreationEvent.objects.filter(farmer=self.farmer).update(
             created_at=timezone.now() - timedelta(days=2)
         )
         self.client.force_login(self.farmer)
@@ -993,6 +1009,62 @@ class ListingViewTests(TestCase):
         )
         self.assertContains(response, "in 24 hours")
         self.assertFalse(Listing.objects.filter(title="Fresh tomatoes").exists())
+
+    def test_deleting_listing_does_not_reset_daily_limit(self):
+        self.create_listings(Listing.MAX_LISTINGS_PER_DAY - 1)
+        self.listing.delete()
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(
+            reverse("listing_create"),
+            {
+                **self.valid_data(),
+                "images": uploaded_image("cover.png"),
+            },
+            follow=True,
+        )
+
+        self.assertEqual(
+            response.redirect_chain,
+            [(reverse("my_listings"), 302)],
+        )
+        self.assertContains(response, "in 24 hours")
+        self.assertFalse(Listing.objects.filter(title="Fresh tomatoes").exists())
+
+    def test_search_does_not_match_farmer_real_name(self):
+        self.farmer.first_name = "Juan"
+        self.farmer.last_name = "DelaCruz"
+        self.farmer.save(update_fields=["first_name", "last_name"])
+
+        by_first = self.client.get(reverse("listings"), {"q": "Juan"})
+        by_last = self.client.get(reverse("listings"), {"q": "DelaCruz"})
+        by_username = self.client.get(
+            reverse("listings"), {"q": self.farmer.username}
+        )
+
+        self.assertNotContains(by_first, self.listing.title)
+        self.assertNotContains(by_last, self.listing.title)
+        self.assertContains(by_username, self.listing.title)
+
+    def test_listing_clean_collects_multiple_errors(self):
+        listing = Listing(
+            farmer=self.farmer,
+            category=self.category,
+            title="Bad listing",
+            description="Invalid fields",
+            price=None,
+            is_free=False,
+            meetup=True,
+            meetup_location="",
+            status=Listing.Status.ACTIVE,
+            stock_quantity=Decimal("0"),
+        )
+        with self.assertRaises(ValidationError) as exc:
+            listing.clean()
+
+        self.assertIn("price", exc.exception.error_dict)
+        self.assertIn("meetup_location", exc.exception.error_dict)
+        self.assertIn("stock_quantity", exc.exception.error_dict)
 
     def test_create_rejects_listing_without_photo(self):
         self.client.force_login(self.farmer)

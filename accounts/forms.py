@@ -2,7 +2,10 @@ from allauth.account.forms import SignupForm as AllauthSignupForm
 from allauth.core import context as allauth_context
 from allauth.socialaccount.forms import SignupForm as AllauthSocialSignupForm
 from django import forms
+from django.core.files.uploadedfile import UploadedFile
 from django.db import transaction
+
+from config.images import scrub_image
 
 from . import usernames
 from .models import Profile
@@ -110,10 +113,16 @@ class UsernameChangeForm(forms.Form):
 class ProfileForm(forms.ModelForm):
     class Meta:
         model = Profile
-        fields = ("avatar",)
+        fields = ("avatar", "show_google_avatar")
+        labels = {
+            "show_google_avatar": "Use my Google profile photo when no photo is uploaded",
+        }
         widgets = {
             "avatar": forms.ClearableFileInput(
                 attrs={"accept": "image/*", "class": "mt-2 block w-full text-sm text-fg"}
+            ),
+            "show_google_avatar": forms.CheckboxInput(
+                attrs={"class": "h-4 w-4 rounded border-mist text-leaf focus:ring-leaf"}
             ),
         }
 
@@ -125,9 +134,9 @@ class ProfileForm(forms.ModelForm):
 
     def clean_avatar(self):
         avatar = self.cleaned_data.get("avatar")
-        if avatar and avatar.size > 5 * 1024 * 1024:
-            raise forms.ValidationError("Choose an image smaller than 5 MB.")
-        return avatar
+        if not avatar or not isinstance(avatar, UploadedFile):
+            return avatar
+        return scrub_image(avatar)
 
     def save(self, commit=True):
         profile = super().save(commit=commit)

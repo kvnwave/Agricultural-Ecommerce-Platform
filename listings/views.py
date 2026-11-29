@@ -69,8 +69,8 @@ def with_is_liked(queryset, user):
 def listing_limit_message(user):
     """Return why ``user`` cannot create another listing, or ``None``.
 
-    Archived listings are excluded from the open cap but still count toward
-    the rolling daily creation limit.
+    Archived and deleted listings are excluded from the open cap but still
+    count toward the rolling daily creation limit.
     """
 
     open_count = user.listings.exclude(status=Listing.Status.ARCHIVED).count()
@@ -80,7 +80,7 @@ def listing_limit_message(user):
             "Archive or delete one before creating another."
         )
 
-    created_today = user.listings.filter(
+    created_today = user.listing_creation_events.filter(
         created_at__gte=timezone.now() - timedelta(days=1)
     ).count()
     if created_today >= Listing.MAX_LISTINGS_PER_DAY:
@@ -124,8 +124,6 @@ def listings_view(request):
             Q(title__icontains=query)
             | Q(description__icontains=query)
             | Q(category__name__icontains=query)
-            | Q(farmer__first_name__icontains=query)
-            | Q(farmer__last_name__icontains=query)
             | Q(farmer__username__icontains=query)
         )
 

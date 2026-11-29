@@ -110,7 +110,7 @@
       {# Footer: seller + likes — pushed to bottom #}
       <div class="mt-auto flex items-center justify-between gap-2 border-t border-mist pt-2.5">
         <span class="flex min-w-0 items-center gap-2">
-          {% include 'partials/avatar.html' with avatar_user=listing.farmer avatar_class='h-6 w-6' %}
+          {% include 'partials/avatar.html' with avatar_user=listing.farmer avatar_class='h-6 w-6' public=True %}
           <span class="truncate text-xs text-mute">{{ listing.farmer.get_full_name|default:listing.farmer.username }}</span>
         </span>
         <span class="shrink-0 text-xs text-mute">{{ listing.likes_total }} likes</span>

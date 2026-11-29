@@ -899,7 +899,7 @@ class AvatarTests(TestCase):
             "google": {"APP": {"client_id": "test", "secret": "test"}}
         }
     )
-    def test_avatar_url_falls_back_to_google(self):
+    def test_google_avatar_requires_opt_in(self):
         SocialAccount.objects.create(
             user=self.user,
             provider="google",
@@ -907,8 +907,15 @@ class AvatarTests(TestCase):
             extra_data={"picture": "https://example.com/photo.jpg"},
         )
 
+        self.assertEqual(self.user.profile.avatar_url, "")
+
+        profile = self.user.profile
+        profile.show_google_avatar = True
+        profile.save(update_fields=["show_google_avatar"])
+        profile.__dict__.pop("avatar_url", None)
+
         self.assertEqual(
-            self.user.profile.avatar_url, "https://example.com/photo.jpg"
+            profile.avatar_url, "https://example.com/photo.jpg"
         )
 
     @override_settings(
@@ -1026,6 +1033,8 @@ class AvatarTests(TestCase):
             extra_data={"picture": "https://example.com/photo.jpg"},
         )
         profile = self.user.profile
+        profile.show_google_avatar = True
+        profile.save(update_fields=["show_google_avatar"])
 
         with self.assertNumQueries(2):
             first = profile.avatar_url
@@ -1073,6 +1082,65 @@ class AvatarTests(TestCase):
         self.assertContains(response, "Upload a valid image")
         self.user.profile.refresh_from_db()
         self.assertFalse(self.user.profile.avatar)
+
+    def test_avatar_upload_strips_exif_metadata(self):
+        image = Image.new("RGB", (20, 20), "blue")
+        exif = image.getexif()
+        exif[0x010E] = "Secret GPS location"
+        buffer = io.BytesIO()
+        image.save(buffer, format="JPEG", exif=exif.tobytes())
+
+        profile = self.user.profile
+        form = ProfileForm(
+            data={},
+            files={
+                "avatar": SimpleUploadedFile(
+                    "avatar.jpg", buffer.getvalue(), content_type="image/jpeg"
+                )
+            },
+            instance=profile,
+        )
+
+        self.assertTrue(form.is_valid())
+        with self.captureOnCommitCallbacks(execute=True):
+            profile = form.save()
+
+        with Image.open(profile.avatar.path) as saved:
+            self.assertEqual(len(saved.getexif()), 0)
+
+    def test_avatar_partial_uses_username_in_public_mode(self):
+        from django.template.loader import render_to_string
+
+        self.user.first_name = "Maria"
+        self.user.last_name = "Santos"
+        self.user.save(update_fields=["first_name", "last_name"])
+
+        other = User.objects.create_user(
+            username="viewer-handle",
+            email="viewer@example.com",
+            password="temporary-pass-1",
+        )
+        request = RequestFactory().get("/")
+        request.user = other
+
+        html = render_to_string(
+            "partials/avatar.html",
+            {"avatar_user": self.user},
+            request=request,
+        )
+
+        self.assertIn(self.user.username, html)
+        self.assertNotIn("Maria", html)
+        self.assertNotIn("Santos", html)
+        self.assertNotIn(self.user.email, html)
+
+        own_html = render_to_string(
+            "partials/avatar.html",
+            {"avatar_user": self.user},
+            request=RequestFactory().get("/"),
+        )
+        self.assertIn(self.user.username, own_html)
+        self.assertNotIn(self.user.email, own_html)
 
 
 class BaseNavigationTests(TestCase):

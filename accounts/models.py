@@ -96,12 +96,16 @@ class Profile(models.Model):
         blank=True,
         help_text="Shown instead of your Google photo.",
     )
+    show_google_avatar = models.BooleanField(
+        default=False,
+        help_text="Show your Google profile photo when you have not uploaded one.",
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     @cached_property
     def avatar_url(self):
-        """An uploaded photo wins; otherwise linked Google accounts have one.
+        """An uploaded photo wins; otherwise use Google's only when opted in.
 
         Templates read this more than once per render. Caching the lookup
         prevents a second social-account query on the same page.
@@ -109,6 +113,9 @@ class Profile(models.Model):
 
         if self.avatar:
             return self.avatar.url
+
+        if not self.show_google_avatar:
+            return ""
 
         account = self.user.socialaccount_set.filter(provider="google").first()
         return (account.get_avatar_url() or "") if account else ""
