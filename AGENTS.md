@@ -1171,7 +1171,20 @@ Only change Python when the task requires it. Follow the existing patterns.
   label when no display name is set.
 - Search runs an `icontains` per word across four columns. It is portable but
   cannot use a normal index; plan a trigram or full-text index before the
-  listings table grows large.
+  listings table grows large. When the exact search returns nothing,
+  `listings/search.py` scores the newest `FUZZY_CANDIDATE_LIMIT` public rows in
+  Python to tolerate a typo ("tomatos" finds "Tomatoes"). Do not raise that
+  limit instead of adding an index.
+- The browse page refreshes results in place: `listings_view` renders
+  `listings/_results.html` alone when the request carries
+  `X-Listings-Fragment: 1`, and `static/js/browse-search.js` swaps that into
+  `#listing-results` after a short debounce. Without JavaScript the form still
+  submits normally. `listings/urls.py` also exposes `listing_suggestions`
+  (`suggest/?q=`), which returns up to `SUGGESTION_LIMIT` JSON autofill entries:
+  matching categories first (typing "mang" offers Mango and Mangosteen), then
+  public listing titles. Matching uses `listings/search.py` (prefix, then
+  substring, then `SequenceMatcher` at `FUZZY_RATIO`), so keep it in sync with
+  the ORM search semantics (all words must match).
 - `my_listings` select-relates `category`; browse, detail, and saved also
   select-relate `farmer__profile`.
 - Replacing or clearing a profile photo deletes the previous file after the
