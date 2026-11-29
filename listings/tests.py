@@ -137,6 +137,11 @@ class CategoryTaxonomyTests(TestCase):
 
     def test_seed_matches_the_taxonomy_module(self):
         categories = list(Category.objects.all())
+        specs = [child or parent for parent, child in iter_categories()]
+
+        # No leftover placeholder rows from the pre-taxonomy seed.
+        self.assertEqual(len(categories), len(specs))
+
         by_public_id = {category.public_id: category for category in categories}
         pk_by_public_id = {
             category.public_id: category.pk for category in categories
@@ -201,7 +206,26 @@ class CategoryIndexTests(TestCase):
             response,
             'data-search="Bitter Melon (Ampalaya)"',
         )
-        self.assertContains(response, "?category=bitter-melon")
+
+    def test_index_links_to_category_pages(self):
+        response = self.client.get(reverse("category_index"))
+        vegetables = Category.objects.get(slug="vegetables")
+        bitter_melon = Category.objects.get(slug="bitter-melon")
+
+        self.assertContains(
+            response,
+            reverse(
+                "category_detail",
+                args=[vegetables.public_id, vegetables.slug],
+            ),
+        )
+        self.assertContains(
+            response,
+            reverse(
+                "category_detail",
+                args=[bitter_melon.public_id, bitter_melon.slug],
+            ),
+        )
 
 
 class ListingModelTests(TestCase):
@@ -442,6 +466,120 @@ class ListingModelTests(TestCase):
         },
     }
 )
+
+
+class CategoryDetailTests(TestCase):
+    def setUp(self):
+        self.media_root = tempfile.mkdtemp()
+        media_override = override_settings(MEDIA_ROOT=self.media_root)
+        media_override.enable()
+        self.addCleanup(media_override.disable)
+        self.addCleanup(shutil.rmtree, self.media_root, ignore_errors=True)
+
+        self.farmer = create_farmer("category-farmer")
+        self.vegetables = Category.objects.get(slug="vegetables")
+        self.tomato = Category.objects.get(slug="tomato")
+        self.okra = Category.objects.get(slug="okra")
+        self.cucumber = Category.objects.get(slug="cucumber")
+
+        self.tomato_listing = self.make_listing("Ripe tomatoes", self.tomato)
+        self.okra_listing = self.make_listing("Tender okra", self.okra)
+        self.draft = self.make_listing(
+            "Draft tomatoes",
+            self.tomato,
+            status=Listing.Status.DRAFT,
+        )
+
+    def make_listing(self, title, category, **overrides):
+        data = {
+            "farmer": self.farmer,
+            "category": category,
+            "title": title,
+            "description": "Fresh from the farm.",
+            "price": Decimal("100.00"),
+            "stock_quantity": Decimal("10"),
+        }
+        data.update(overrides)
+        return Listing.objects.create(**data)
+
+    def detail_url(self, category, slug=None):
+        return reverse(
+            "category_detail",
+            args=[category.public_id, slug or category.slug],
+        )
+
+    def test_category_page_uses_the_shared_template(self):
+        response = self.client.get(self.detail_url(self.tomato))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "listings/category_detail.html")
+        self.assertContains(response, "Tomato")
+        self.assertContains(response, self.tomato_listing.title)
+        self.assertContains(response, "1 product<")
+
+    def test_subcategory_page_lists_only_its_own_products(self):
+        response = self.client.get(self.detail_url(self.okra))
+
+        self.assertContains(response, self.okra_listing.title)
+        self.assertNotContains(response, self.tomato_listing.title)
+        self.assertNotContains(response, self.draft.title)
+
+    def test_parent_page_counts_and_lists_all_subcategories(self):
+        response = self.client.get(self.detail_url(self.vegetables))
+
+        self.assertContains(response, self.tomato_listing.title)
+        self.assertContains(response, self.okra_listing.title)
+        self.assertContains(response, "2 products")
+        self.assertNotContains(response, self.draft.title)
+
+    def test_empty_category_still_reports_zero_products(self):
+        response = self.client.get(self.detail_url(self.cucumber))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "0 products")
+        self.assertContains(response, "No products in Cucumber yet.")
+
+    def test_wrong_slug_redirects_to_the_canonical_url(self):
+        response = self.client.get(
+            reverse(
+                "category_detail",
+                args=[self.tomato.public_id, "not-the-slug"],
+            )
+        )
+
+        self.assertRedirects(
+            response,
+            self.detail_url(self.tomato),
+            fetch_redirect_response=False,
+        )
+
+    def test_missing_slug_redirects_to_the_canonical_url(self):
+        response = self.client.get(
+            reverse("category_detail_bare", args=[self.tomato.public_id])
+        )
+
+        self.assertRedirects(
+            response,
+            self.detail_url(self.tomato),
+            fetch_redirect_response=False,
+        )
+
+    def test_unknown_id_redirects_to_the_index_with_a_message(self):
+        response = self.client.get(
+            reverse("category_detail", args=["not-a-real-id", "tomato"]),
+            follow=True,
+        )
+
+        self.assertRedirects(response, reverse("category_index"))
+        self.assertTemplateUsed(response, "listings/categories.html")
+        self.assertContains(response, "That category could not be found.")
+
+    def test_anonymous_visitors_can_open_category_pages(self):
+        response = self.client.get(self.detail_url(self.vegetables))
+
+        self.assertEqual(response.status_code, 200)
+
+
 class ListingImageTests(TestCase):
     def setUp(self):
         self.farmer = create_farmer()

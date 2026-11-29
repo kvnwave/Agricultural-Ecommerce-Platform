@@ -193,6 +193,64 @@ def category_index(request):
     )
 
 
+def category_detail(request, public_id, slug=None):
+    """Listings for one category, resolved by ``public_id``.
+
+    The slug is decorative: a wrong or missing slug redirects to the canonical
+    URL instead of 404ing, so an edited category name never breaks a link. A
+    parent category rolls up its subcategories; a subcategory shows only its
+    own listings. Only public listings are counted, matching browse.
+    """
+
+    category = (
+        Category.objects.select_related("parent")
+        .prefetch_related("children")
+        .filter(public_id=public_id)
+        .first()
+    )
+    if category is None:
+        messages.error(request, "That category could not be found.")
+        return redirect("category_index")
+
+    if slug != category.slug:
+        return redirect(
+            "category_detail",
+            public_id=category.public_id,
+            slug=category.slug,
+        )
+
+    if category.parent_id is None:
+        category_ids = [category.pk] + [
+            child.pk for child in category.children.all()
+        ]
+    else:
+        category_ids = [category.pk]
+
+    listings = (
+        Listing.objects.public()
+        .filter(category_id__in=category_ids)
+        .select_related("category", "farmer__profile")
+        .prefetch_related("images")
+        .order_by("-created_at", "-id")
+    )
+    listings = with_is_liked(with_likes_total(listings), request.user)
+    page_obj = Paginator(listings, LISTINGS_PER_PAGE).get_page(
+        request.GET.get("page")
+    )
+
+    return render(
+        request,
+        "listings/category_detail.html",
+        {
+            "category": category,
+            # Every product, not just this page, and zero stays visible.
+            "product_count": page_obj.paginator.count,
+            "page_obj": page_obj,
+            "listings": page_obj.object_list,
+        },
+    )
+
+
 def listing_detail(request, public_id):
     listing = get_object_or_404(
         with_likes_total(

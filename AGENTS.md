@@ -163,6 +163,7 @@ must live under `templates/` and extend `base.html`.
 | `base.html` | Every page | Header, navigation, messages, blocks |
 | `listings/listings.html` | `listings_view` | Browse and filters |
 | `listings/categories.html` | `category_index` | Parent categories, expandable subcategories, client-side search |
+| `listings/category_detail.html` | `category_detail` | Shared category page: breadcrumb, title, product count, listing grid |
 | `listings/_listing_card.html` | Included by browse and saved pages | Expects `listing`; see "Browse and saved listing card" |
 | `listings/listing_detail.html` | `listing_detail` | Detail, photos, like button |
 | `listings/_like_button.html` | htmx response from `listing_like_toggle` | Expects `listing`, `is_liked`; `compact=True` renders the round card heart |
@@ -290,6 +291,8 @@ Do not add a second header, navigation, or logout form. The navigation shows:
 | --- | --- | --- | --- | --- |
 | `/` | `home` | GET | Public | `home.html` (temporary menu) |
 | `/categories/` | `category_index` | use GET | Public | `listings/categories.html` |
+| `/categories/<public_id>/<slug>/` | `category_detail` | GET | Public | `listings/category_detail.html` |
+| `/categories/<public_id>/` | `category_detail_bare` | GET | Public | Redirects to the canonical URL |
 | `/listings/` | `listings` | any (use GET) | Public | `listings/listings.html` |
 | `/listings/<uuid>/` | `listing_detail` | any (use GET) | Public; owner can preview non-public | `listings/listing_detail.html` |
 | `/listings/<uuid>/like/` | `listing_like_toggle` | POST | Signed in | `listings/_like_button.html` for htmx, otherwise redirect |
@@ -364,8 +367,31 @@ Search runs in the browser against parent and subcategory display names
 parent and hides non-matching siblings. Without JavaScript the whole list still
 renders, collapsed.
 
-Subcategory links currently use the browse `category` filter; the category
-detail routes replace them when the filter logic lands.
+Subcategory links go to the category detail page, and so does a parent without
+children. A parent with children opens on its summary row: the expanded panel
+starts with an "All <parent>" link to the parent's own page, followed by its
+subcategory links.
+
+### Category detail — `/categories/<public_id>/<slug>/`
+
+Resolved by `Category.public_id`; the slug is decorative. A wrong slug, or no
+slug at all (`/categories/<public_id>/`), redirects to the canonical URL, so a
+renamed category never breaks an existing link. An unknown ID redirects to
+`category_index` with the message "That category could not be found."
+
+One template, `listings/category_detail.html`, serves both levels. Context:
+
+| Variable | Type | Notes |
+| --- | --- | --- |
+| `category` | `Category` | `parent` select-related, `children` prefetched |
+| `product_count` | int | Every public product in scope, zero included |
+| `page_obj` | Django `Page` | 24 items per page |
+| `listings` | list | Current page; each has `likes_total`, `is_liked`, `category`, `farmer`, and prefetched `images` |
+
+Scope: a parent category includes its own and all subcategory listings in both
+the count and the list; a subcategory shows only its own. Only `active` and
+`sold_out` listings from active farmers are counted or shown, matching browse.
+An empty category renders `0 products` instead of hiding the page.
 
 ### Browse and saved listing card
 
@@ -835,8 +861,10 @@ English so category URLs and the browse `category` filter do not change.
 The old seed created Rice, Corn, Tomato, Eggplant, Banana, Mango, Coconut, and
 Leafy Greens. The new seed adopts the matching rows by name, so listings stay
 attached while those categories gain their public ID and parent. The old
-"Leafy Greens" row has no taxonomy match and stays in place for the product
-remap.
+"Leafy Greens" row has no taxonomy match; `0012_remove_placeholder_categories`
+deletes that leftover row once nothing points at it. A placeholder that still
+had listings or subcategories is left in place, because remapping those
+products is a product decision.
 
 ### ListingImage
 
