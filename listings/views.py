@@ -19,7 +19,7 @@ from django.db.models import (
     Value,
 )
 from django.db.models.functions import Coalesce
-from django.http import Http404, HttpResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render, resolve_url
 from django.urls import reverse
 from django.utils import timezone
@@ -29,12 +29,19 @@ from django.views.decorators.http import require_http_methods, require_POST
 from accounts.models import Profile, User
 from config.throttling import allow as allow_request
 
+from . import search as fuzzy
 from .forms import ListingForm, photo_total_error
 from .models import Category, Listing, ListingLike
 
 PUBLIC_LISTING_STATUSES = (Listing.Status.ACTIVE, Listing.Status.SOLD_OUT)
 LISTINGS_PER_PAGE = 24
 SEARCH_QUERY_MAX_LENGTH = 100
+SUGGESTION_LIMIT = 8
+# The typo fallback scores listings in Python, so it only scans a bounded
+# window of the newest public rows and only when the exact search found
+# nothing. Growing past this needs a trigram index, not a bigger window.
+FUZZY_CANDIDATE_LIMIT = 1000
+SEARCH_BANNER_COUNT = 3
 
 
 def with_likes_total(queryset):
@@ -108,19 +115,72 @@ def farmer_required(view_func):
     return wrapped
 
 
-def listings_view(request):
-    """Public marketplace with portable ORM search and basic filters."""
+def browse_listings():
+    """Public listings with the joins and ordering every browse query needs."""
 
-    categories = list(Category.objects.all())
-    listings = (
+    return (
         Listing.objects.public()
         .select_related("category", "farmer__profile")
         .prefetch_related("images")
         .order_by("-created_at", "-id")
     )
+
+
+def fuzzy_listing_ids(tokens):
+    """IDs of public listings whose words are close to every token.
+
+    Only used when the exact search finds nothing, so a typo such as
+    "tomatos" still surfaces "Tomatoes". Bounded to the newest
+    ``FUZZY_CANDIDATE_LIMIT`` public rows: this is a correction for an empty
+    result, not a replacement for indexed search.
+    """
+
+    candidates = (
+        Listing.objects.public()
+        .select_related("category", "farmer__profile")
+        .order_by("-created_at", "-id")[:FUZZY_CANDIDATE_LIMIT]
+    )
+    scored = []
+    for listing in candidates:
+        profile = getattr(listing.farmer, "profile", None)
+        seller = getattr(profile, "display_name", "")
+        score = fuzzy.score(
+            tokens,
+            " ".join(
+                (listing.title, listing.description, listing.category.name, seller)
+            ),
+        )
+        if score:
+            scored.append((score, listing.pk))
+    scored.sort(reverse=True)
+    return [pk for _, pk in scored[:LISTINGS_PER_PAGE]]
+
+
+def search_banners(tokens, categories):
+    """Categories worth linking above the results, best match first."""
+
+    if not tokens:
+        return []
+    scored = []
+    for category in categories:
+        score = fuzzy.score(tokens, category.name)
+        if score:
+            scored.append((score, len(category.name), category))
+
+    scored.sort(key=lambda item: (-item[0], item[1], item[2].name))
+    return [category for _, _, category in scored[:SEARCH_BANNER_COUNT]]
+
+
+def listings_view(request):
+    """Public marketplace with portable ORM search and basic filters."""
+
+    categories = list(Category.objects.all())
+    listings = browse_listings()
     listings = with_is_liked(with_likes_total(listings), request.user)
 
     query = (request.GET.get("q") or "").strip()[:SEARCH_QUERY_MAX_LENGTH]
+    tokens = fuzzy.tokenize(query)
+    fuzzy_applied = False
     if query:
         # AND across words, OR across columns: "fresh tomatoes" finds a listing
         # whose title has one word and description the other. Portable across
@@ -133,6 +193,15 @@ def listings_view(request):
                 | Q(category__name__icontains=term)
                 | Q(farmer__profile__display_name__icontains=term)
             )
+
+        # Typo fallback: only when the exact search is empty, so a working
+        # query never pays for the Python scan.
+        if not listings.exists():
+            matched_ids = fuzzy_listing_ids(tokens)
+            if matched_ids:
+                listings = browse_listings().filter(pk__in=matched_ids)
+                listings = with_is_liked(with_likes_total(listings), request.user)
+                fuzzy_applied = True
 
     category_slug = (request.GET.get("category") or "").strip()
     # An unknown slug is ignored, like an unknown condition, and the dropdown
@@ -160,9 +229,17 @@ def listings_view(request):
         request.GET.get("page")
     )
 
+    # The browse page fetches this same view with a fragment header while the
+    # visitor types, so only the results block is swapped.
+    template = (
+        "listings/_results.html"
+        if request.headers.get("X-Listings-Fragment") == "1"
+        else "listings/listings.html"
+    )
+
     return render(
         request,
-        "listings/listings.html",
+        template,
         {
             "page_obj": page_obj,
             "listings": page_obj.object_list,
@@ -173,7 +250,90 @@ def listings_view(request):
             "selected_category": category_slug,
             "selected_condition": condition,
             "selected_pricing": pricing,
+            "category_banners": search_banners(tokens, categories),
+            "fuzzy_applied": fuzzy_applied,
         },
+    )
+
+
+def listing_suggestions(request):
+    """JSON autocomplete for the browse search box.
+
+    Categories come first because they are the taxonomy's own words: typing
+    "mang" offers Mango and Mangosteen, and clicking one fills the box and
+    searches. Public listing titles fill the rest of the list. Matching is
+    prefix-first, then substring, then typo-tolerant, so "mangoosten" still
+    finds "Mangosteen".
+    """
+
+    query = (request.GET.get("q") or "").strip()[:SEARCH_QUERY_MAX_LENGTH]
+    tokens = fuzzy.tokenize(query)
+    suggestions = []
+    seen = set()
+
+    if tokens:
+        ranked = []
+        prefix = []
+        for category in Category.objects.all():
+            score = fuzzy.score(tokens, category.name)
+            if not score:
+                continue
+            entry = (score, len(category.name), category.name, category)
+            ranked.append(entry)
+            if fuzzy.is_prefix_match(tokens, category.name):
+                prefix.append(entry)
+        # Literal prefix matches first; a misspelling only falls back to the
+        # wider substring/typo list when nothing starts with what was typed.
+        matches = prefix or ranked
+        matches.sort(key=lambda item: (-item[0], item[1], item[2]))
+
+        for _, _, name, category in matches[:SUGGESTION_LIMIT]:
+            seen.add(fuzzy.normalize(name))
+            suggestions.append(
+                {
+                    "label": name,
+                    "query": name,
+                    "kind": "category",
+                    "url": reverse(
+                        "category_detail", args=[category.public_id, category.slug]
+                    ),
+                }
+            )
+
+        titles = (
+            Listing.objects.public()
+            .order_by()
+            .values_list("title", flat=True)
+            .distinct()[:FUZZY_CANDIDATE_LIMIT]
+        )
+        title_matches = []
+        prefix_titles = []
+        for title in titles:
+            key = fuzzy.normalize(title)
+            if key in seen:
+                continue
+            score = fuzzy.score(tokens, title)
+            if not score:
+                continue
+            entry = (score, len(title), title)
+            title_matches.append(entry)
+            if fuzzy.is_prefix_match(tokens, title):
+                prefix_titles.append(entry)
+        title_matches = prefix_titles or title_matches
+        title_matches.sort(key=lambda item: (-item[0], item[1], item[2]))
+
+        for _, _, title in title_matches[: SUGGESTION_LIMIT - len(suggestions)]:
+            suggestions.append(
+                {
+                    "label": title,
+                    "query": title,
+                    "kind": "listing",
+                    "url": "",
+                }
+            )
+
+    return JsonResponse(
+        {"query": query, "suggestions": suggestions[:SUGGESTION_LIMIT]}
     )
 
 
