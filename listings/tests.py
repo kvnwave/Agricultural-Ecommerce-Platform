@@ -35,6 +35,7 @@ from .models import (
     ListingImage,
     ListingLike,
 )
+from .templatetags.listing_filters import age_since
 from .views import LISTINGS_PER_PAGE, SEARCH_QUERY_MAX_LENGTH
 
 
@@ -1563,6 +1564,58 @@ class ListingViewTests(TestCase):
         },
     }
 )
+
+
+class ListingAgeFilterTests(TestCase):
+    """`age_since` reports one unit, so a card badge stays short and readable."""
+
+    def test_age_since_reports_a_single_unit(self):
+        now = timezone.now()
+        cases = [
+            (None, ""),
+            (timedelta(seconds=30), "just now"),
+            (timedelta(seconds=59), "just now"),
+            (timedelta(minutes=1), "1 minute ago"),
+            (timedelta(minutes=59), "59 minutes ago"),
+            (timedelta(hours=1), "1 hour ago"),
+            (timedelta(hours=18, minutes=59), "18 hours ago"),
+            (timedelta(hours=23, minutes=59), "23 hours ago"),
+            (timedelta(days=1, hours=5), "1 day ago"),
+            (timedelta(days=6, hours=23), "6 days ago"),
+            (timedelta(days=10), "1 week ago"),
+            (timedelta(days=29), "4 weeks ago"),
+            (timedelta(days=60), "2 months ago"),
+            (timedelta(days=400), "1 year ago"),
+            (timedelta(days=800), "2 years ago"),
+        ]
+
+        for delta, expected in cases:
+            with self.subTest(delta=delta):
+                value = None if delta is None else now - delta
+                self.assertEqual(age_since(value), expected)
+
+    def test_card_shows_single_unit_age(self):
+        listing = Listing.objects.create(
+            farmer=create_farmer("agefarmer"),
+            category=Category.objects.create(name="Age Test Produce"),
+            title="Aged squash",
+            description="From last season.",
+            price=Decimal("10.00"),
+            unit=Listing.Unit.KILOGRAM,
+            stock_quantity=Decimal("2"),
+            status=Listing.Status.ACTIVE,
+            meetup_location="Public market",
+        )
+        Listing.objects.filter(pk=listing.pk).update(
+            created_at=timezone.now() - timedelta(days=1, hours=3)
+        )
+
+        response = self.client.get(reverse("listings"))
+
+        self.assertContains(response, "1 day ago")
+        self.assertNotContains(response, "1 day, 3 hours ago")
+
+
 class ListingBrowseTests(TestCase):
     def setUp(self):
         self.farmer = create_farmer("browse-farmer")
