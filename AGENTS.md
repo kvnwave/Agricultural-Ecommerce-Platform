@@ -1112,6 +1112,10 @@ Only change Python when the task requires it. Follow the existing patterns.
   `user.is_authenticated` first.
 - `DEBUG=True` does not add an auto-login user; protected pages redirect
   normally.
+- The like endpoint throttles through Django's database cache, so a local
+  database without `python manage.py createcachetable` answers every save
+  with `OperationalError: no such table: django_cache` (HTTP 500) and the
+  heart appears to do nothing. Run the setup step before testing save.
 - The internal username is never rendered on public pages. Templates use
   `listing.farmer.profile.public_name`, which falls back to a neutral role
   label when no display name is set.
