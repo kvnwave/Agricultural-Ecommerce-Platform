@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 from urllib.parse import urlencode
 
+from allauth.mfa.totp.internal.auth import TOTP
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.files.storage import storages
@@ -43,6 +44,12 @@ def image_bytes():
     buffer = io.BytesIO()
     Image.new("RGB", (20, 20), "green").save(buffer, format="PNG")
     return buffer.getvalue()
+
+
+def enable_totp(user):
+    """Staff accounts need a second factor before the admin stays reachable."""
+
+    return TOTP.activate(user, "JBSWY3DPEHPK3PXP").instance
 
 
 def uploaded_image(filename="photo.png"):
@@ -1727,6 +1734,117 @@ class ListingBrowseTests(TestCase):
             SEARCH_QUERY_MAX_LENGTH,
         )
 
+    def test_search_suggests_categories_by_prefix(self):
+        response = self.client.get(
+            reverse("listing_suggestions"), {"q": "mang"}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        labels = [item["label"] for item in response.json()["suggestions"]]
+        self.assertIn("Mango", labels)
+        self.assertIn("Mangosteen", labels)
+        self.assertLess(labels.index("Mango"), labels.index("Mangosteen"))
+
+    def test_search_suggestions_tolerate_a_typo(self):
+        response = self.client.get(
+            reverse("listing_suggestions"), {"q": "mangoosten"}
+        )
+
+        labels = [item["label"] for item in response.json()["suggestions"]]
+        self.assertIn("Mangosteen", labels)
+
+    def test_search_suggestions_are_capped_and_empty_without_a_query(self):
+        capped = self.client.get(
+            reverse("listing_suggestions"), {"q": "a" * 500}
+        )
+        empty = self.client.get(reverse("listing_suggestions"))
+
+        self.assertEqual(capped.status_code, 200)
+        self.assertLessEqual(len(capped.json()["suggestions"]), 8)
+        self.assertEqual(empty.json()["suggestions"], [])
+
+    def test_search_falls_back_to_close_spellings(self):
+        response = self.client.get(reverse("listings"), {"q": "tomatos"})
+
+        self.assertContains(response, self.active.title)
+        self.assertTrue(response.context["fuzzy_applied"])
+
+    def test_exact_search_skips_the_typo_fallback(self):
+        response = self.client.get(reverse("listings"), {"q": "tomatoes"})
+
+        self.assertContains(response, self.active.title)
+        self.assertFalse(response.context["fuzzy_applied"])
+
+    @override_settings(
+        MARKETPLACE_RATE_LIMITS_ENABLED=True,
+        SEARCH_RATE=(1, 60),
+    )
+    def test_suggest_is_throttled_per_client(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        url = reverse("listing_suggestions")
+
+        first = self.client.get(url, {"q": "mangoosten"}, REMOTE_ADDR="10.0.0.1")
+        second = self.client.get(url, {"q": "mangoosten"}, REMOTE_ADDR="10.0.0.1")
+        other = self.client.get(url, {"q": "mangoosten"}, REMOTE_ADDR="10.0.0.2")
+
+        self.assertEqual(first.status_code, 200)
+        self.assertIn(
+            "Mangosteen", [item["label"] for item in first.json()["suggestions"]]
+        )
+        self.assertEqual(second.status_code, 429)
+        self.assertEqual(other.status_code, 200)
+        self.assertIn(
+            "Mangosteen", [item["label"] for item in other.json()["suggestions"]]
+        )
+
+    @override_settings(
+        MARKETPLACE_RATE_LIMITS_ENABLED=True,
+        SEARCH_RATE=(1, 60),
+    )
+    def test_typo_fallback_is_throttled_without_breaking_browse(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        url = reverse("listings")
+
+        first = self.client.get(url, {"q": "tomatos"}, REMOTE_ADDR="10.0.0.1")
+        second = self.client.get(url, {"q": "tomatos"}, REMOTE_ADDR="10.0.0.1")
+        other = self.client.get(url, {"q": "tomatos"}, REMOTE_ADDR="10.0.0.2")
+
+        self.assertTrue(first.context["fuzzy_applied"])
+        self.assertEqual(second.status_code, 200)
+        self.assertFalse(second.context["fuzzy_applied"])
+        self.assertTrue(other.context["fuzzy_applied"])
+
+    def test_browse_links_matching_categories_as_banners(self):
+        vegetables = Category.objects.get(slug="vegetables")
+
+        response = self.client.get(reverse("listings"), {"q": "vegetables"})
+
+        self.assertContains(response, "data-search-banner=\"Vegetables\"")
+        self.assertContains(
+            response,
+            reverse(
+                "category_detail",
+                args=[vegetables.public_id, vegetables.slug],
+            ),
+        )
+
+    def test_fragment_request_returns_only_the_results(self):
+        response = self.client.get(
+            reverse("listings"),
+            {"q": "tomatoes"},
+            headers={"X-Listings-Fragment": "1"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "listings/_results.html")
+        self.assertTemplateNotUsed(response, "listings/listings.html")
+        self.assertContains(response, self.active.title)
+        self.assertNotContains(response, "<!doctype html>")
+
     def test_browse_filters_by_category(self):
         response = self.client.get(
             reverse("listings"),
@@ -2264,6 +2382,7 @@ class ListingAdminTests(TestCase):
             email="admin@example.com",
             password="temporary-pass-1",
         )
+        enable_totp(self.admin)
         self.farmer = create_farmer()
         self.buyer = User.objects.create_user(
             "admin-buyer",

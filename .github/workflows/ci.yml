@@ -62,5 +62,5 @@ jobs:
 
       - name: Audit dependencies
         run: |
-          pip install pip-audit
+          pip install pip-audit==2.10.1
           pip-audit -r requirements.txt

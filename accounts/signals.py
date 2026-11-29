@@ -1,8 +1,13 @@
+import logging
+
+from django.contrib.auth.signals import user_login_failed
 from django.db import transaction
 from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 
 from .models import Profile, User
+
+security_logger = logging.getLogger("security")
 
 
 @receiver(post_save, sender=User)
@@ -13,6 +18,21 @@ def create_user_profile(sender, instance, created, **kwargs):
 
     if created:
         Profile.objects.get_or_create(user=instance)
+
+
+@receiver(user_login_failed)
+def log_failed_login(sender, credentials, request=None, **kwargs):
+    """Record a failed sign-in for the security log.
+
+    Only the socket address is written: ``credentials`` holds the submitted
+    password and the address the attacker guessed, and neither belongs in a
+    log. allauth's own rate limits cover the per-account side.
+    """
+
+    address = "unknown"
+    if request is not None:
+        address = request.META.get("REMOTE_ADDR") or "unknown"
+    security_logger.warning("login failed ip=%s", address)
 
 
 @receiver(post_delete, sender=Profile)

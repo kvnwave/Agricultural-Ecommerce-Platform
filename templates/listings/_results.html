@@ -1,0 +1,37 @@
+{% comment %}
+  Results for the browse page, also rendered on its own for instant search.
+
+  A request carrying `X-Listings-Fragment: 1` gets only this fragment, which
+  the browse page swaps in as the visitor types. Pagination links keep working
+  because `{% querystring %}` rebuilds them from the current filters.
+{% endcomment %}
+{% if category_banners %}
+  <div class="mt-6 flex flex-wrap items-center gap-2 text-sm" data-search-banners>
+    <span class="text-mute">Browse:</span>
+    {% for category in category_banners %}
+      <a
+        href="{% url 'category_detail' category.public_id category.slug %}"
+        class="rounded-full border border-leaf/40 bg-leaf/10 px-3 py-1 font-medium text-leaf-deep transition hover:bg-leaf/20"
+        data-search-banner="{{ category.name }}"
+      >{{ category.name }}</a>
+    {% endfor %}
+  </div>
+{% endif %}
+
+{% if listings %}
+  <ul class="mt-8 grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3">
+    {% for listing in listings %}
+      {% include 'listings/_listing_card.html' %}
+    {% endfor %}
+  </ul>
+
+  {% include 'partials/pagination.html' %}
+{% else %}
+  <p class="mt-8 rounded-2xl border border-dashed border-mist bg-paper px-4 py-8 text-center text-sm text-mute">
+    {% if fuzzy_applied %}
+      No exact matches. Try a different spelling.
+    {% else %}
+      No listings match these filters yet.
+    {% endif %}
+  </p>
+{% endif %}

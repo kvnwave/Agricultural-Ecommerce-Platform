@@ -85,8 +85,10 @@ development server. Production runs the same ASGI server, and the `Procfile`
 web process is:
 
 ```bash
-daphne -b 0.0.0.0 -p ${PORT:-8000} config.asgi:application
+daphne -b ${DAPHNE_BIND:-127.0.0.1} -p ${PORT:-8000} config.asgi:application
 ```
+
+The default bind is loopback, so the app is reachable only through the proxy on the same host. A platform whose router reaches the container from outside (for example a PaaS that injects `PORT`) must set `DAPHNE_BIND=0.0.0.0`, and then the platform's firewall must not expose the port publicly.
 
 Daphne is a declared dependency in `requirements.txt`. One process serves both
 HTTP and the WebSocket upgrade, which a WSGI worker (Gunicorn) cannot do.
@@ -131,7 +133,7 @@ Optional:
 | `CSRF_TRUSTED_ORIGINS` | Public HTTPS origins, needed in production. |
 | `DJANGO_ADMIN_PATH` | Admin URL path. Defaults to `control-panel/`. |
 | `TRUST_X_FORWARDED_PROTO` | Trust the proxy's `X-Forwarded-Proto`. Enable only when the proxy overwrites it. |
-| `SUPABASE_S3_*`, `SUPABASE_BUCKET` | Supabase Storage. Without these, uploads go to `media/`. |
+| `DAPHNE_BIND` | Interface the `Procfile` web process listens on. Defaults to `127.0.0.1`; set `0.0.0.0` only when the platform routes traffic into the container. | Supabase Storage. Without these, uploads go to `media/`. |
 | `REDIS_URL` | Chat channel layer, e.g. `redis://127.0.0.1:6379/0`. Leave empty for the in-memory layer; required when running more than one process. With `DEBUG=True`, an unreachable Redis falls back to memory and logs a warning; production always uses the configured Redis so a broken layer is visible instead of silently splitting workers. |
 
 ### Email
@@ -186,6 +188,11 @@ Social signup goes through `/accounts/social/<provider>/start/<role>/` so the us
 Browse filters: `q`, `category`, `condition`, `pricing` (`free` or `paid`), `page`.
 `q` is split into words (all must match) across title, description, category,
 and the farmer's display name. Unknown filter values are ignored.
+
+Results refresh in place as you type and the box offers autocomplete from
+`suggest/?q=` (categories first, then listing titles), so "mang" suggests Mango
+and Mangosteen. If the exact search finds nothing, a typo-tolerant fallback
+scores the newest public listings, so "tomatos" still finds "Tomatoes".
 
 Search currently uses `icontains`, which cannot use a normal index. Before the
 listing table grows, add a Postgres trigram (`pg_trgm`) or full-text index and
@@ -251,13 +258,13 @@ Removal is permanent, including the stored photos.
 
 1. Set `DEBUG=False`, a unique `SECRET_KEY`, `ALLOWED_HOSTS`, and `CSRF_TRUSTED_ORIGINS`. If the app sits behind a proxy that terminates TLS, set `TRUST_X_FORWARDED_PROTO=True` and make the proxy **replace** `X-Forwarded-Proto` with its own scheme; a forwarded client value would let plain HTTP bypass the HTTPS redirect. Leave it off when the app is exposed directly.
 2. Configure `EMAIL_HOST`, `DEFAULT_FROM_EMAIL`, and credentials. allauth sends verification links, so signup fails without working SMTP.
-3. Point `DATABASE_URL` at the Supabase transaction pooler (port 6543) and `DIRECT_URL` at the direct or session connection (port 5432). The web process only ever uses `DATABASE_URL`.
+3. Point `DATABASE_URL` at the Supabase transaction pooler (port 6543) and `DIRECT_URL` at the **Session pooler** string (port 5432). The free tier has no IPv4 add-on and the direct connection is IPv6-only, so the session pooler is the only option that works from an IPv4 host. The web process only ever uses `DATABASE_URL`.
 4. Run migrations on the direct connection: `python manage.py migrate --settings=config.settings_direct`.
 5. Create the shared cache table on the direct connection: `python manage.py createcachetable --settings=config.settings_direct`. allauth's login throttles use it.
 6. Configure `SUPABASE_S3_*` so uploads persist. The app filesystem is disposable.
 7. Change the default `example.com` row in **Admin → Sites** to your domain.
 8. Run `python manage.py collectstatic --noinput`. WhiteNoise serves the collected static files from `staticfiles/`.
-   The `Procfile` starts `daphne -b 0.0.0.0 -p ${PORT:-8000} config.asgi:application`, so HTTP and chat WebSockets are served by the same ASGI process. Daphne is single-process: to scale out, run several instances behind the proxy and set `REDIS_URL` so messages cross processes — without it, each process has its own in-memory layer and users on different workers cannot see each other's messages. The proxy must forward the `Upgrade` and `Connection` headers and keep the socket open for long-lived connections.
+   The `Procfile` starts `daphne -b ${DAPHNE_BIND:-127.0.0.1} -p ${PORT:-8000} config.asgi:application`, so HTTP and chat WebSockets are served by the same ASGI process. Daphne is single-process: to scale out, run several instances behind the proxy and set `REDIS_URL` so messages cross processes — without it, each process has its own in-memory layer and users on different workers cannot see each other's messages. The proxy must forward the `Upgrade` and `Connection` headers and keep the socket open for long-lived connections.
 9. Run `python manage.py check --deploy`. `W005` and `W021` are expected until every subdomain is HTTPS-only; enabling HSTS subdomains or preload early can make HTTP-only subdomains unreachable and is slow to undo.
 10. Set the proxy request body limit to at least 30 MB (nginx: `client_max_body_size 30m;`). Django spools oversized bodies to disk before form validation, so the proxy should reject them first.
 11. CSP is enforced by `SECURE_CSP`; violations are posted to `/csp-report/`. Inline scripts use the per-request `csp_nonce`. Review the reports before adding external sources, and check allauth's email-management pages if you change `script-src`.
@@ -265,7 +272,7 @@ Removal is permanent, including the stored photos.
 
 ## Supabase Notes
 
-- Supabase's direct connection (port 5432) is IPv6-only. On an IPv4-only network, use the **Session pooler** string for `DIRECT_URL`; it runs migrations fine.
+- Supabase's direct connection (port 5432) is IPv6-only, and the free tier has no IPv4 add-on. Use the **Session pooler** string for `DIRECT_URL`; it runs migrations fine.
 - Passwords with reserved characters (`[`, `]`, `#`, `/`, `:`, `?`, `@`, spaces) are percent-encoded by `config/database.py` before parsing, so a password copied verbatim from the dashboard still works. A literal `%` is escaped as well, while an existing `%XX` escape is left intact.
 - Django connects directly to Postgres. Disable the Supabase Data API, or revoke the `anon` and `authenticated` grants on `public`, so `accounts_user` is not exposed.
 - Never put the Supabase `service_role` key in Django.
@@ -276,7 +283,7 @@ Removal is permanent, including the stored photos.
 
 | Symptom | Fix |
 | --- | --- |
-| `No DATABASE_URL environment variable set` | Add `DATABASE_URL` to `.env`. |
+| `DATABASE_URL must be set` | Add `DATABASE_URL` to `.env`, for example `sqlite:///db.sqlite3` locally. |
 | Google button missing | Set both Google credentials and restart. |
 | `redirect_uri_mismatch` | Register the exact callback URL in Google Cloud Console. |
 | CSRF failure on deployed forms | Add the `https://` origin to `CSRF_TRUSTED_ORIGINS`. |

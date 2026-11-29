@@ -233,7 +233,7 @@ must live under `templates/` and extend `base.html`.
 - Prices are in Philippine pesos (PHP) per `unit`.
 - At most 25 open listings per farmer (archived listings do not count).
 - At most 10 listings created per rolling 24 hours.
-- At most 5 photos per listing. Each photo is at most 5 MB and 25 megapixels.
+- At most 5 photos per listing. Each photo is at most 5 MB and 12 megapixels.
 - JPEG, PNG, and WebP only. Uploads are re-encoded to strip EXIF, GPS, and
   other metadata.
 - The lowest `position` is the cover. New photos append after the highest
@@ -670,7 +670,7 @@ Photo rules:
   ones.
 - Each photo at most 5 MiB.
 - JPEG, PNG, and WebP only; re-encoded to strip metadata.
-- Above 25 megapixels is rejected before re-encoding.
+- Above 12 megapixels is rejected before re-encoding.
 - At most 10 uploaded files per request.
 - The lowest `position` is the cover; new photos append after the highest
   existing position. Removing a photo does not renumber the rest.
@@ -855,6 +855,57 @@ Social signup form (`accounts.forms.SocialSignupForm`): `role`, `username`,
 `SOCIALACCOUNT_AUTO_SIGNUP` is off. The role chosen at `social_signup_start` is
 preloaded from the session. A Google account whose email matches an existing
 local account is linked automatically and skips this form.
+
+### Two-factor authentication
+
+`allauth.mfa` is installed with TOTP and one-time recovery codes; WebAuthn is
+left off. Enrollment is optional for buyers and farmers and mandatory for
+staff, which allauth cannot express as a setting: `config.mfa`
+`StaffMFARequiredMiddleware` redirects a signed-in staff member without an
+`Authenticator` row to `mfa_activate_totp`. The `allauth.mfa` routes, the
+`account_reauthenticate` fallback, logout, and static files are exempt so
+enrollment cannot loop. `STAFF_MFA_REQUIRED=False` is the documented
+break-glass switch; delete the staff member's authenticator instead of leaving
+it off.
+
+| URL name | Path | Purpose |
+| --- | --- | --- |
+| `mfa_index` | `/accounts/2fa/` | Enrollment status and management |
+| `mfa_activate_totp` | `/accounts/2fa/totp/activate/` | Scan the QR and confirm a code |
+| `mfa_deactivate_totp` | `/accounts/2fa/totp/deactivate/` | Remove the authenticator |
+| `mfa_view_recovery_codes` | `/accounts/2fa/recovery-codes/` | One-time codes |
+| `mfa_authenticate` | `/accounts/2fa/authenticate/` | Second step at login |
+
+The profile page (`/accounts/`) shows `mfa_enabled` and links to
+`mfa_index` or `mfa_activate_totp`. Login asks for the authenticator code after
+the password and accepts a recovery code in its place. Enrolling needs `qrcode`
+for the QR and `fido2` because `allauth.mfa` imports its WebAuthn modules at
+URL load; both are pinned in `requirements.txt`. The QR is an inline SVG data
+URI, so the CSP `img-src` allows `data:`.
+
+### Request rate limiting
+
+`config.ratelimit.RequestRateLimitMiddleware` caps every request the app
+serves, including pages and 404s no view throttles. Signed-in visitors are
+keyed by account (`REQUEST_RATE_LIMIT_USER`, 600/min) and anonymous visitors
+by address (`REQUEST_RATE_LIMIT_ANONYMOUS`, 240/min); the authenticated cap
+stays above every action limit, so a busy account meets `SEARCH_RATE` or
+`LIKE_RATE` first, and one account cannot lock out everyone behind the same
+NAT. `X-Forwarded-For` is read only when `TRUST_X_FORWARDED_PROTO` is on, and
+then only its last hop, because that is the entry a trusted proxy appends.
+`STATIC_URL`, `MEDIA_URL`, and `/healthz/` are exempt. Over the cap answers a
+plain-text 429 with `Retry-After` and logs `request cap denied` to the
+`security` logger. `MARKETPLACE_RATE_LIMITS_ENABLED=False` disables it with the
+action throttles.
+
+If the cache is unavailable the middleware counts per process, logs
+`request cap cache unavailable` at ERROR, and keeps serving: no request turns
+into a 500 and none is unlimited, but each worker enforces the cap on its own,
+so the aggregate ceiling is (cap x workers) until the cache returns. It is
+defense in depth, not a substitute for the edge proxy's own limit.
+
+`/healthz/` (`config.health.health_check`) answers `ok` without touching the
+database or storage, for the host's liveness probe.
 
 ## Pagination
 
@@ -1050,6 +1101,8 @@ update, sends it, and records the outcome; three failed attempts mark it
 | Missing CSRF token on a POST | 403 |
 | Invalid listing/profile POST | 200 with form errors |
 | Unverified email tries to log in | 302 to `account_email_verification_sent` |
+| Staff without an authenticator opens any page | 302 to `mfa_activate_totp` |
+| Request past the app-wide cap | 429 with `Retry-After` |
 | Successful create/edit/delete/profile action | 302 with a success message |
 
 403, 404, and 500 use the custom `403.html`, `404.html`, and `500.html`
@@ -1204,16 +1257,44 @@ Only change Python when the task requires it. Follow the existing patterns.
   `user.is_authenticated` first.
 - `DEBUG=True` does not add an auto-login user; protected pages redirect
   normally.
+- A staff account created with `createsuperuser` has no authenticator, so it
+  lands on the TOTP activation page before it can reach the marketplace or
+  `/control-panel/`. Enroll once, or remove the `Authenticator` row through the
+  shell rather than turning `STAFF_MFA_REQUIRED` off and leaving it off.
 - The like endpoint throttles through Django's database cache, so a local
   database without `python manage.py createcachetable` answers every save
   with `OperationalError: no such table: django_cache` (HTTP 500) and the
-  heart appears to do nothing. Run the setup step before testing save.
+  heart appears to do nothing. Run the setup step before testing save. The
+  app-wide request cap uses the same cache but degrades to per-process
+  counting instead, so pages still load and every request logs
+  `request cap cache unavailable` at ERROR until the table exists.
+- Tailwind v4 scans every tracked file, including Python docstrings and this
+  document, so a utility class written in prose becomes a real rule in
+  `output.css`. Describe the class instead of spelling it out, and do not
+  commit the stray rule.
+- The request cap trusts `X-Forwarded-For` only when `TRUST_X_FORWARDED_PROTO`
+  is on. Turning that flag on without a proxy that appends the last hop lets a
+  client choose its identity per request; confirm the proxy overwrites or
+  appends the header first.
 - The internal username is never rendered on public pages. Templates use
   `listing.farmer.profile.public_name`, which falls back to a neutral role
   label when no display name is set.
 - Search runs an `icontains` per word across four columns. It is portable but
   cannot use a normal index; plan a trigram or full-text index before the
-  listings table grows large.
+  listings table grows large. When the exact search returns nothing,
+  `listings/search.py` scores the newest `FUZZY_CANDIDATE_LIMIT` public rows in
+  Python to tolerate a typo ("tomatos" finds "Tomatoes"). Do not raise that
+  limit instead of adding an index.
+- The browse page refreshes results in place: `listings_view` renders
+  `listings/_results.html` alone when the request carries
+  `X-Listings-Fragment: 1`, and `static/js/browse-search.js` swaps that into
+  `#listing-results` after a short debounce. Without JavaScript the form still
+  submits normally. `listings/urls.py` also exposes `listing_suggestions`
+  (`suggest/?q=`), which returns up to `SUGGESTION_LIMIT` JSON autofill entries:
+  matching categories first (typing "mang" offers Mango and Mangosteen), then
+  public listing titles. Matching uses `listings/search.py` (prefix, then
+  substring, then `SequenceMatcher` at `FUZZY_RATIO`), so keep it in sync with
+  the ORM search semantics (all words must match).
 - `my_listings` select-relates `category`; browse, detail, and saved also
   select-relate `farmer__profile`.
 - Replacing or clearing a profile photo deletes the previous file after the
@@ -1233,8 +1314,11 @@ Only change Python when the task requires it. Follow the existing patterns.
   it is stale.
 - `templates/bare.html` is only for temporary pages. Marketplace pages extend
   `base.html`.
-- Supabase's direct connection (port 5432) is IPv6-only. On IPv4-only
-  networks, use the session pooler string for `DIRECT_URL`.
+- Supabase's direct connection (port 5432) is IPv6-only, and the free tier has
+  no IPv4 add-on. Use the session pooler string for `DIRECT_URL`.
+- `Procfile` binds Daphne to `${DAPHNE_BIND:-127.0.0.1}`, not `0.0.0.0`. Set
+  `DAPHNE_BIND=0.0.0.0` only on a platform whose router reaches the container
+  from outside.
 - Public Supabase buckets use permanent object URLs; private buckets use
   signed URLs. A wrong `SUPABASE_S3_REGION` causes `SignatureDoesNotMatch`.
 - `SECURE_CSP` is enforced (not report-only); inline scripts need the
