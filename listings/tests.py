@@ -167,6 +167,28 @@ class CategoryTaxonomyTests(TestCase):
             self.assertIsNone(category.parent.parent_id)
 
 
+class CategoryIndexTests(TestCase):
+    def test_index_lists_parents_and_subcategories(self):
+        response = self.client.get(reverse("category_index"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "listings/categories.html")
+        self.assertContains(response, "All categories")
+        self.assertContains(response, "Vegetables (Gulay)")
+        self.assertContains(response, "Tomato (Kamatis)")
+        self.assertContains(response, 'id="category-search"')
+        self.assertContains(response, "data-category-group")
+
+    def test_index_exposes_tagalog_names_to_client_search(self):
+        response = self.client.get(reverse("category_index"))
+
+        self.assertContains(
+            response,
+            'data-search="Bitter Melon (Ampalaya)"',
+        )
+        self.assertContains(response, "?category=bitter-melon")
+
+
 class ListingModelTests(TestCase):
     def setUp(self):
         self.farmer = create_farmer()

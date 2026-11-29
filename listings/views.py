@@ -177,6 +177,22 @@ def listings_view(request):
     )
 
 
+def category_index(request):
+    """Public index of parent categories with their subcategories."""
+
+    categories = (
+        Category.objects.filter(parent__isnull=True)
+        .prefetch_related("children")
+        .order_by("name")
+    )
+
+    return render(
+        request,
+        "listings/categories.html",
+        {"categories": categories},
+    )
+
+
 def listing_detail(request, public_id):
     listing = get_object_or_404(
         with_likes_total(
