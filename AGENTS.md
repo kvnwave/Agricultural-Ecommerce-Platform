@@ -143,6 +143,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `config/` | Settings, root URLs, database URL handling, storage options |
 | `accounts/` | Custom user, profile, signup, username policy, role upgrade, allauth adapters |
 | `listings/` | Categories, listings, images, likes, views, forms, admin, demo-data command |
+| `listings/category_data.py` | Frozen two-level category taxonomy seeded by data migration |
 | `chat/` | Login-gated placeholder view |
 | `notifications/` | Login-gated placeholder view |
 | `templates/` | Base shell, marketplace pages, account pages, allauth shells |
@@ -786,9 +787,32 @@ rolling 24 hours.
 
 ### Category
 
-`name` (unique) and `slug` (unique, generated from the name when blank). Use
-`category.slug` for the `category` query parameter. Seeded categories: Rice,
-Corn, Tomato, Eggplant, Banana, Mango, Coconut, Leafy Greens.
+Two levels: a parent category (for example Vegetables) and its subcategories
+(Tomato, Okra). The seed lives in `listings/category_data.py` and is applied by
+the `0009_seed_category_tree` data migration, matching the project's existing
+seed-as-data-migration convention.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `public_id` | char(16), unique | Hardcoded URL-safe ID from the seed; generated for admin-created categories. Use it in category URLs, never the numeric `id`. |
+| `name` | char(100), unique | English goods name with the Tagalog counterpart in parentheses where local farmers use one (`Bitter Melon (Ampalaya)`); unique across parents and subcategories. |
+| `slug` | slug(100), unique | Human-readable and globally unique; generated from the name when blank. Use `category.slug` for the browse `category` query parameter. |
+| `parent` | FK `Category`, nullable | `None` for a parent category, set for a subcategory. Protected while children exist. |
+
+The taxonomy covers vegetables, fruits, root crops and tubers, grains and
+cereals, legumes and beans, nuts and seeds, herbs and spices, mushrooms, meat,
+poultry, eggs, fish, shellfish and crustaceans, dried and processed seafood,
+animal feed, seeds and planting material, farm inputs, processed farm products,
+and honey and bee products. Identifiers are frozen; changing the tree needs a
+new data migration rather than editing the seeded rows. Display names use
+`English (Tagalog)` for goods whose English name is uncommon locally; slugs
+stay English so category URLs and the browse `category` filter do not change.
+
+The old seed created Rice, Corn, Tomato, Eggplant, Banana, Mango, Coconut, and
+Leafy Greens. The new seed adopts the matching rows by name, so listings stay
+attached while those categories gain their public ID and parent. The old
+"Leafy Greens" row has no taxonomy match and stays in place for the product
+remap.
 
 ### ListingImage
 
@@ -1031,6 +1055,10 @@ Only change Python when the task requires it. Follow the existing patterns.
   change commits. Deleting a profile or user removes the stored avatar too.
 - `base.html` owns the navigation and logout form. "Sell produce" is only for
   signed-in farmers.
+- The category tree is exactly two levels. `Category.parent` is `None` for a
+  parent and `PROTECT` stops deleting one that still has children. Seeded IDs
+  and slugs are frozen in `listings/category_data.py`; do not regenerate them,
+  because category URLs are resolved by `public_id`.
 - `static/css_output/output.css` is generated. Never hand-edit it; CI fails if
   it is stale.
 - `templates/bare.html` is only for temporary pages. Marketplace pages extend
