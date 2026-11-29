@@ -552,12 +552,15 @@ Context: `page_obj`, `listings`. Includes every status, newest first. Each
 listing has `likes_total`; `category` is select-related and `images` are
 prefetched so `cover_image` costs no extra query. The cards share the
 browse/saved card style: 4:3 cover with the `age_since` badge, a
-`get_status_display` chip in the top-right corner, the fixed two-line title
-block with the bold price top-aligned and right-aligned beside it,
-category/likes/stock metadata, a two-line description clamp, the
-  `status_note` box, and an Edit/Delete footer row that follows the content
-  (no `mt-auto`), so a listing without a restock note keeps the same spacing
-  above the footer as one with it.
+`get_status_display` chip in the top-right corner, then the same phone-first
+body as the browse card: a single-line title (`truncate`, full text in a
+`title` tooltip), the bold `text-xs` price pill beneath it on phones and
+beside it from `sm` up, and category/stock/saves as a `flex-nowrap`
+`overflow-x-auto` pill row that stays on one line. The Edit/Delete footer row
+follows the content (no `mt-auto`), and the `status_note` box is the last
+child inside that bordered footer, so the footer sits one gap under the pill
+row whether or not a listing has a restock note and a note never opens empty
+space above it.
 
 ### Create listing — `/listings/new/`
 
