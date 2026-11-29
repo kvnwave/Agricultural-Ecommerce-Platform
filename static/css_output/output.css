@@ -293,6 +293,9 @@
   .mx-auto {
     margin-inline: auto;
   }
+  .mt-0\.5 {
+    margin-top: calc(var(--spacing) * 0.5);
+  }
   .mt-1 {
     margin-top: var(--spacing);
   }
@@ -337,6 +340,9 @@
   }
   .ml-3 {
     margin-left: calc(var(--spacing) * 3);
+  }
+  .ml-auto {
+    margin-left: auto;
   }
   .line-clamp-1 {
     overflow: hidden;
@@ -425,6 +431,9 @@
   .h-full {
     height: 100%;
   }
+  .max-h-\[60vh\] {
+    max-height: 60vh;
+  }
   .min-h-10 {
     min-height: calc(var(--spacing) * 10);
   }
@@ -481,6 +490,9 @@
   }
   .max-w-6xl {
     max-width: var(--container-6xl);
+  }
+  .max-w-\[80\%\] {
+    max-width: 80%;
   }
   .max-w-md {
     max-width: var(--container-md);
@@ -603,6 +615,9 @@
   }
   .overflow-hidden {
     overflow: hidden;
+  }
+  .overflow-y-auto {
+    overflow-y: auto;
   }
   .rounded {
     border-radius: 0.25rem;
@@ -729,6 +744,12 @@
       background-color: color-mix(in oklab, var(--color-mist) 40%, transparent);
     }
   }
+  .bg-mist\/60 {
+    background-color: color-mix(in srgb, #E8EDF2 60%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      background-color: color-mix(in oklab, var(--color-mist) 60%, transparent);
+    }
+  }
   .bg-page {
     background-color: var(--color-page);
   }
@@ -828,6 +849,9 @@
   .pt-2\.5 {
     padding-top: calc(var(--spacing) * 2.5);
   }
+  .pt-3 {
+    padding-top: calc(var(--spacing) * 3);
+  }
   .pt-4 {
     padding-top: calc(var(--spacing) * 4);
   }
@@ -898,6 +922,12 @@
   .tracking-wide {
     --tw-tracking: var(--tracking-wide);
     letter-spacing: var(--tracking-wide);
+  }
+  .break-words {
+    overflow-wrap: break-word;
+  }
+  .whitespace-pre-wrap {
+    white-space: pre-wrap;
   }
   .text-fg {
     color: var(--color-fg);
@@ -1020,6 +1050,14 @@
     color: var(--color-mute);
   }
   @media (hover: hover) {
+    .hover\:border-leaf\/40:hover {
+      border-color: color-mix(in srgb, #8DB355 40%, transparent);
+    }
+    @supports (color: color-mix(in lab, red, red)) {
+      .hover\:border-leaf\/40:hover {
+        border-color: color-mix(in oklab, var(--color-leaf) 40%, transparent);
+      }
+    }
     .hover\:bg-black\/50:hover {
       background-color: color-mix(in srgb, #000 50%, transparent);
     }

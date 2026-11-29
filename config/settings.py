@@ -100,6 +100,9 @@ if not DEBUG:
 # Application definition
 
 INSTALLED_APPS = [
+    # Must come first: Daphne replaces runserver with an ASGI server so the
+    # chat WebSocket routes work in development without a second process.
+    'daphne',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -243,6 +246,7 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = 'config.wsgi.application'
+ASGI_APPLICATION = 'config.asgi.application'
 
 
 # Database
@@ -263,6 +267,27 @@ DATABASES = {
     # pooler's client limit.
     "default": database_config(DATABASE_URL, ssl_require=DB_SSL_REQUIRE),
 }
+
+# Channels. Redis is needed only when more than one process serves sockets;
+# a single process works with the in-memory layer, so local dev needs no Redis.
+REDIS_URL = os.getenv("REDIS_URL", "")
+
+if REDIS_URL:
+    CHANNEL_LAYERS = {
+        "default": {
+            "BACKEND": "channels_redis.core.RedisChannelLayer",
+            "CONFIG": {
+                "hosts": [REDIS_URL],
+                "capacity": 1000,
+                "expiry": 10,
+                "prefix": "agri",
+            },
+        }
+    }
+else:
+    CHANNEL_LAYERS = {
+        "default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}
+    }
 
 # Password validation
 # https://docs.djangoproject.com/en/6.1/ref/settings/#auth-password-validators
