@@ -1,3 +1,4 @@
+import secrets
 import uuid
 from decimal import Decimal
 from pathlib import Path
@@ -12,11 +13,45 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 
-class Category(models.Model):
-    """Produce type used to group listings and compare prices."""
+CATEGORY_ID_BYTES = 6
 
+
+def generate_category_id():
+    """Return a short URL-safe ID for categories created outside the seed.
+
+    Seeded categories hardcode their IDs in ``listings/category_data.py``;
+    categories added through the admin get a random one here so their URL is
+    still independent of the slug and the numeric primary key.
+    """
+
+    return secrets.token_urlsafe(CATEGORY_ID_BYTES)
+
+
+class Category(models.Model):
+    """Produce type used to group listings and compare prices.
+
+    Two levels: a parent category such as Vegetables and its subcategories
+    such as Tomato. Public category URLs use ``public_id`` and ``slug``, never
+    the numeric primary key.
+    """
+
+    # Immutable so a shared or bookmarked category URL keeps resolving after
+    # the name or slug changes.
+    public_id = models.CharField(
+        max_length=16,
+        unique=True,
+        editable=False,
+        default=generate_category_id,
+    )
     name = models.CharField(max_length=100, unique=True)
     slug = models.SlugField(max_length=100, unique=True, blank=True)
+    parent = models.ForeignKey(
+        "self",
+        on_delete=models.PROTECT,
+        related_name="children",
+        null=True,
+        blank=True,
+    )
 
     class Meta:
         ordering = ["name"]
@@ -39,6 +74,21 @@ class Category(models.Model):
             suffix += 1
         self.slug = candidate
         super().save(*args, **kwargs)
+
+    def clean(self):
+        super().clean()
+        if self.parent_id is None:
+            return
+        if self.parent_id == self.pk:
+            raise ValidationError(
+                {"parent": "A category cannot be its own parent."}
+            )
+        # The taxonomy is intentionally two levels; a grandchild would make the
+        # category page's parent/child count rules ambiguous.
+        if self.parent.parent_id is not None:
+            raise ValidationError(
+                {"parent": "Subcategories cannot have their own subcategories."}
+            )
 
     def __str__(self):
         return self.name
