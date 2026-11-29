@@ -10,6 +10,7 @@ from django.urls import reverse
 from storages.backends.s3 import S3Storage
 
 from config import settings as base_settings
+from config.channels import channel_layer_settings
 from config.env import env_bool
 from config.throttling import allow as allow_request
 from config.database import (
@@ -509,3 +510,52 @@ class StaticFilesTests(SimpleTestCase):
     def test_timezone_is_manila(self):
         self.assertEqual(settings.TIME_ZONE, "Asia/Manila")
         self.assertTrue(settings.USE_TZ)
+
+
+class ChannelLayerSettingsTests(SimpleTestCase):
+    """The chat layer must not require Redis on a development machine."""
+
+    REDIS_URL = "redis://127.0.0.1:6379/0"
+
+    def test_empty_url_uses_the_in_memory_layer(self):
+        layers = channel_layer_settings("", debug=False)
+
+        self.assertEqual(
+            layers["default"]["BACKEND"], "channels.layers.InMemoryChannelLayer"
+        )
+
+    def test_reachable_redis_is_used_in_development(self):
+        with mock.patch("config.channels.redis_reachable", return_value=True):
+            layers = channel_layer_settings(self.REDIS_URL, debug=True)
+
+        self.assertEqual(
+            layers["default"]["BACKEND"], "channels_redis.core.RedisChannelLayer"
+        )
+
+    def test_unreachable_redis_falls_back_to_memory_in_development(self):
+        with mock.patch("config.channels.redis_reachable", return_value=False):
+            with self.assertLogs("config.channels", level="WARNING"):
+                layers = channel_layer_settings(self.REDIS_URL, debug=True)
+
+        self.assertEqual(
+            layers["default"]["BACKEND"], "channels.layers.InMemoryChannelLayer"
+        )
+
+    def test_production_keeps_redis_even_when_the_probe_fails(self):
+        with mock.patch("config.channels.redis_reachable", return_value=False):
+            layers = channel_layer_settings(self.REDIS_URL, debug=False)
+
+        self.assertEqual(
+            layers["default"]["BACKEND"], "channels_redis.core.RedisChannelLayer"
+        )
+        self.assertEqual(layers["default"]["CONFIG"]["hosts"], [self.REDIS_URL])
+
+    def test_fallback_warning_never_prints_the_password(self):
+        url = "redis://:supersecret@127.0.0.1:6379/0"
+        with mock.patch("config.channels.redis_reachable", return_value=False):
+            with self.assertLogs("config.channels", level="WARNING") as logs:
+                channel_layer_settings(url, debug=True)
+
+        output = " ".join(logs.output)
+        self.assertIn("127.0.0.1:6379", output)
+        self.assertNotIn("supersecret", output)

@@ -80,15 +80,20 @@ Build CSS once without watching: `npm run build`.
 
 The app is now an ASGI application because chat uses WebSockets.
 `python manage.py runserver` still works: Daphne is installed and replaces the
-development server. For production run an ASGI server instead of Gunicorn's
-WSGI worker:
+development server. Production runs the same ASGI server, and the `Procfile`
+web process is:
 
 ```bash
-daphne -b 0.0.0.0 -p $PORT config.asgi:application
+daphne -b 0.0.0.0 -p ${PORT:-8000} config.asgi:application
 ```
+
+Daphne is a declared dependency in `requirements.txt`. One process serves both
+HTTP and the WebSocket upgrade, which a WSGI worker (Gunicorn) cannot do.
 
 Serving more than one process needs a shared channel layer; set `REDIS_URL`.
 A single process uses Django's in-memory channel layer and needs no Redis.
+In `DEBUG`, a `REDIS_URL` that cannot be reached falls back to that in-memory
+layer with a warning in the console, so chat works without Redis installed.
 
 ### Development login
 
@@ -126,7 +131,7 @@ Optional:
 | `DJANGO_ADMIN_PATH` | Admin URL path. Defaults to `control-panel/`. |
 | `TRUST_X_FORWARDED_PROTO` | Trust the proxy's `X-Forwarded-Proto`. Enable only when the proxy overwrites it. |
 | `SUPABASE_S3_*`, `SUPABASE_BUCKET` | Supabase Storage. Without these, uploads go to `media/`. |
-| `REDIS_URL` | Chat channel layer, e.g. `redis://127.0.0.1:6379/0`. Leave empty for the in-memory layer; required when running more than one process. |
+| `REDIS_URL` | Chat channel layer, e.g. `redis://127.0.0.1:6379/0`. Leave empty for the in-memory layer; required when running more than one process. With `DEBUG=True`, an unreachable Redis falls back to memory and logs a warning; production always uses the configured Redis so a broken layer is visible instead of silently splitting workers. |
 
 ### Email
 
@@ -247,7 +252,7 @@ Removal is permanent, including the stored photos.
 6. Configure `SUPABASE_S3_*` so uploads persist. The app filesystem is disposable.
 7. Change the default `example.com` row in **Admin → Sites** to your domain.
 8. Run `python manage.py collectstatic --noinput`. WhiteNoise serves the collected static files from `staticfiles/`.
-   Serve the app over ASGI so chat WebSockets work: `daphne -b 0.0.0.0 -p 8000 config.asgi:application`. Gunicorn's WSGI worker serves HTTP only and drops the socket upgrade. With more than one process, set `REDIS_URL` so messages cross processes; the proxy must forward the `Upgrade` and `Connection` headers.
+   The `Procfile` starts `daphne -b 0.0.0.0 -p ${PORT:-8000} config.asgi:application`, so HTTP and chat WebSockets are served by the same ASGI process. Daphne is single-process: to scale out, run several instances behind the proxy and set `REDIS_URL` so messages cross processes — without it, each process has its own in-memory layer and users on different workers cannot see each other's messages. The proxy must forward the `Upgrade` and `Connection` headers and keep the socket open for long-lived connections.
 9. Run `python manage.py check --deploy`. `W005` and `W021` are expected until every subdomain is HTTPS-only; enabling HSTS subdomains or preload early can make HTTP-only subdomains unreachable and is slow to undo.
 10. Set the proxy request body limit to at least 30 MB (nginx: `client_max_body_size 30m;`). Django spools oversized bodies to disk before form validation, so the proxy should reject them first.
 11. CSP is enforced by `SECURE_CSP`; violations are posted to `/csp-report/`. Inline scripts use the per-request `csp_nonce`. Review the reports before adding external sources, and check allauth's email-management pages if you change `script-src`.
@@ -275,5 +280,5 @@ Removal is permanent, including the stored photos.
 | `password authentication failed` on the pooler | Check the password is not still wrapped in the `[ ]` from the connection-string placeholder, then reset it in **Database settings** and re-copy both strings. |
 | `does not appear to be an IPv4 or IPv6 address` | A password contains `[` or `]`. `config/database.py` percent-encodes reserved password characters, so update the app if this still appears. |
 | Uploaded photos missing after redeploy | Configure `SUPABASE_S3_*`. |
-| Chat never connects; server logs `Connect call failed ('127.0.0.1', 6379)` | `REDIS_URL` is set but no Redis is running. Clear it for the in-memory layer, or start Redis. |
+| Chat never connects and logs `Connect call failed ('127.0.0.1', 6379)` with `DEBUG=False` | `REDIS_URL` is set but no Redis is running. Start Redis there, or clear `REDIS_URL` for the in-memory layer. Local development (`DEBUG=True`) falls back to memory automatically. |
 | `zsh: no matches found` on a pip install with brackets | Quote the package name, e.g. `"psycopg[binary]"`. |
