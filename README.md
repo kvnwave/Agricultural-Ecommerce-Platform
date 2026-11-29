@@ -271,7 +271,7 @@ Removal is permanent, including the stored photos.
 
 | Symptom | Fix |
 | --- | --- |
-| `No DATABASE_URL environment variable set` | Add `DATABASE_URL` to `.env`. |
+| `DATABASE_URL must be set` | Add `DATABASE_URL` to `.env`, for example `sqlite:///db.sqlite3` locally. |
 | Google button missing | Set both Google credentials and restart. |
 | `redirect_uri_mismatch` | Register the exact callback URL in Google Cloud Console. |
 | CSRF failure on deployed forms | Add the `https://` origin to `CSRF_TRUSTED_ORIGINS`. |
