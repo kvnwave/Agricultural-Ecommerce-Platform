@@ -41,12 +41,14 @@ buyers browse and save them.
 | Browse, search, filter, like/save listings | Done |
 | Sold-out status with restock note | Done |
 | Marketplace frontend templates | Present and passing |
-| Buyer/farmer chat | Placeholder |
+| Buyer/farmer chat (Channels WebSocket) | Done |
 | Notifications (email, SMS) | Placeholder |
 
 ### Stack
 
 - Django 6.1.3, Python 3.14, django-allauth 65.22
+- Django Channels 4.3 with Daphne for the chat WebSocket; Redis channel layer
+  only when `REDIS_URL` is set
 - SQLite for local development; Supabase Postgres for production
 - Supabase Storage (S3 protocol, via django-storages) for uploaded photos
 - Tailwind CSS v4 through the npm CLI; htmx 2.0.11 vendored in `static/js/`
@@ -61,9 +63,10 @@ Do not add these without an explicit product decision:
 - Analytics. The `analytics` app was removed; do not resurrect it.
 - A REST or GraphQL API.
 - A JavaScript framework or client-side router.
-- Celery, Channels, Redis, or Daphne. They are pinned in
+- Celery or Redis-as-a-broker. Celery is pinned in
   `requirements-future.txt` but not installed; move a package into
-  `requirements.txt` only when code starts importing it.
+  `requirements.txt` only when code starts importing it. Channels and Daphne
+  are installed because chat imports them.
 
 ## Verification
 
@@ -143,7 +146,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `config/` | Settings, root URLs, database URL handling, storage options |
 | `accounts/` | Custom user, profile, signup, username policy, role upgrade, allauth adapters |
 | `listings/` | Categories, listings, images, likes, views, forms, admin, demo-data command |
-| `chat/` | Login-gated placeholder view |
+| `chat/` | Conversations, messages, WebSocket consumer, inbox and thread views |
 | `notifications/` | Login-gated placeholder view |
 | `templates/` | Base shell, marketplace pages, account pages, allauth shells |
 | `assets/css/input.css` | Tailwind source and theme tokens |
@@ -175,7 +178,9 @@ must live under `templates/` and extend `base.html`.
 | `account/base_entrance.html`, `account/base_manage.html` | allauth shells | Extend `base.html` |
 | `account/login.html`, `account/signup.html` | allauth login/signup | Add Google buttons |
 | `socialaccount/base_entrance.html`, `socialaccount/base_manage.html` | allauth social shells | Extend `base.html` |
-| `chat/chat.html` | `chat_view` | Placeholder |
+| `chat/inbox.html` | `inbox` (URL name `chat`) | Conversation list with unread badges |
+| `chat/thread.html` | `chat_thread` | Messages, send form, history script |
+| `chat/chat.html` | none | Retired placeholder; kept for history |
 | `notifications/notifications.html` | `notifications_view` | Placeholder |
 | `home.html`, `bare.html` | Temporary menu | Not final design |
 
@@ -299,7 +304,10 @@ Do not add a second header, navigation, or logout form. The navigation shows:
 | `/accounts/become-farmer/` | `become_farmer` | POST | Signed in | Redirects to `profile` |
 | `/accounts/username/` | `username_change` | GET, POST | Signed in | `accounts/username_change.html` |
 | `/accounts/social/<provider>/start/<role>/` | `social_signup_start` | GET | Public | Redirects to provider |
-| `/chat/` | `chat` | GET | Signed in | `chat/chat.html` |
+| `/chat/` | `chat` | GET | Signed in | `chat/inbox.html` |
+| `/chat/start/<listing-uuid>/` | `chat_start` | POST | Buyer, not the owner | Redirects to `chat_thread` |
+| `/chat/<uuid>/` | `chat_thread` | GET | Participant | `chat/thread.html` |
+| `/chat/<uuid>/history/` | `chat_history` | GET | Participant | JSON (`before`/`after` cursor) |
 | `/notifications/` | `notifications` | GET | Signed in | `notifications/notifications.html` |
 | `/control-panel/` | `admin:index` | GET | Staff | Django admin; path configurable |
 
@@ -679,11 +687,37 @@ Use this link when the visitor must choose a role before Google signup:
 `templates/account/login.html` renders a plain "Sign in with Google" link for
 returning users.
 
-### Placeholder pages — `/chat/`, `/notifications/`
+### Chat
 
-Context: none. Both are `GET` only and login-gated. They are static
-placeholders with no models or logic yet. Keep them login-gated so adding real
-data later cannot expose it to anonymous visitors.
+One `Conversation` per (listing, buyer); the listing owner cannot start one and
+farmers reply inside it. Only buyers start conversations. Deleting a listing
+keeps the thread with `listing` set to `NULL` and the `listing_title` snapshot.
+Unread counts come from `buyer_last_read_at` / `farmer_last_read_at`; a `NULL`
+mark means never opened and must count every message.
+
+- **Inbox** `/chat/`: every conversation where the user is buyer or farmer,
+  newest activity first, with `c.other` (the other party) and `c.unread`.
+- **Start** `/chat/start/<listing-uuid>/`: `POST` only. Requires a public
+  listing, rejects the owner and any non-buyer with 403, and reuses an existing
+  conversation. Redirects to the thread.
+- **Thread** `/chat/<uuid>/`: last 50 messages ascending, marks the viewer read,
+  and passes `chat_config` (`conversation_id`, `user_id`, `history_url`) to
+  `static/js/chat.js` through `json_script`. Non-participants get 404.
+- **History** `/chat/<uuid>/history/`: JSON for the script. Exactly one of
+  `?before=<id>` (50 older, ascending, `has_more`) or `?after=<id>` (200 newer);
+  a non-integer or missing cursor returns 400. It does not mark the thread read.
+- **WebSocket** `/ws/chat/<uuid>/`: `ChatConsumer`. The sender is always
+  `scope["user"]`; 2000-character cap; 5 messages per 5 seconds per connection;
+  messages are saved before broadcast; malformed JSON is answered with an error
+  frame instead of closing the socket.
+- `chat/notify.py:notify_new_message` is an empty hook, called through
+  `transaction.on_commit`.
+
+### Placeholder page — `/notifications/`
+
+Context: none. `GET` only and login-gated. It is a static placeholder with no
+models or logic yet. Keep it login-gated so adding real data later cannot
+expose it to anonymous visitors.
 
 ### Authentication pages
 
@@ -1044,6 +1078,15 @@ Only change Python when the task requires it. Follow the existing patterns.
   updating the policy first.
 - The admin path is configurable and should be restricted at the proxy.
 - `Inter` is declared in the Tailwind theme but not loaded by `base.html`.
+- `config/asgi.py` calls `get_asgi_application()` before importing
+  `chat.routing`; importing routing (and therefore models) first crashes with
+  `AppRegistryNotReady`.
+- All ORM access in `chat/consumers.py` goes through `database_sync_to_async`.
+  Consumer tests use `TransactionTestCase` because that helper runs in another
+  thread.
+- Chat lives in `scope["user"]`, never a client-supplied `sender_id`. The
+  channel layer is in-memory unless `REDIS_URL` is set, so a multi-process
+  deployment without Redis will not deliver messages across workers.
 
 ## Git and CI
 
