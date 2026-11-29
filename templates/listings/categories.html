@@ -1,0 +1,151 @@
+{% extends 'base.html' %}
+
+{% block title %}All categories{% endblock %}
+
+{% block content %}
+  <main class="mx-auto w-full max-w-xl py-3 sm:py-8">
+    <section class="overflow-hidden rounded-3xl border border-mist bg-paper shadow-sm" aria-labelledby="categories-title">
+      <div class="flex items-start justify-between gap-4 px-5 pt-5">
+        <h1 id="categories-title" class="text-h4 font-semibold text-ink">All categories</h1>
+        <a href="{% url 'listings' %}" class="mt-1 shrink-0 text-sm text-mute underline underline-offset-2 hover:text-ink">
+          Close
+        </a>
+      </div>
+
+      <div class="px-5 pb-3 pt-4">
+        <label for="category-search" class="sr-only">Search categories</label>
+        <input
+          id="category-search"
+          type="search"
+          placeholder="Search Categories"
+          autocomplete="off"
+          class="w-full rounded-lg border border-transparent bg-mist px-4 py-3 text-sm text-ink placeholder:text-mute focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40 [&::-webkit-search-cancel-button]:appearance-none"
+        >
+      </div>
+
+      {% if categories %}
+        <ul id="category-list" class="border-t border-mist">
+          {% for category in categories %}
+            <li data-category-group data-search="{{ category.name }}" class="border-b border-mist last:border-b-0">
+              {% with children=category.children.all %}
+                {% if children %}
+                  <details>
+                    <summary class="flex cursor-pointer list-none items-center gap-3 px-5 py-3 hover:bg-mist/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-leaf/40 [&::-webkit-details-marker]:hidden">
+                      <span aria-hidden="true" class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-ink/60 text-base font-semibold text-paper">
+                        {{ category.name|slice:":1" }}
+                      </span>
+                      <span class="min-w-0 flex-1 text-base font-medium leading-snug text-ink">
+                        {{ category.name }}
+                      </span>
+                      <span class="shrink-0 text-sm text-mute">{{ children|length }} items</span>
+                    </summary>
+                    <ul class="space-y-0.5 pb-3 pl-20 pr-5">
+                      <li>
+                        <a href="{% url 'category_detail' category.public_id category.slug %}" class="block rounded-lg px-2 py-1.5 text-sm font-medium text-leaf-deep hover:bg-mist/60 hover:text-leaf focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+                          All {{ category.name }}
+                        </a>
+                      </li>
+                      {% for child in children %}
+                        <li data-category-child data-search="{{ child.name }}">
+                          <a href="{% url 'category_detail' child.public_id child.slug %}" class="block rounded-lg px-2 py-1.5 text-sm text-ink/80 hover:bg-mist/60 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+                            {{ child.name }}
+                          </a>
+                        </li>
+                      {% endfor %}
+                    </ul>
+                  </details>
+                {% else %}
+                  <a href="{% url 'category_detail' category.public_id category.slug %}" class="flex items-center gap-3 px-5 py-3 hover:bg-mist/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-leaf/40">
+                    <span aria-hidden="true" class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-ink/60 text-base font-semibold text-paper">
+                      {{ category.name|slice:":1" }}
+                    </span>
+                    <span class="min-w-0 flex-1 text-base font-medium leading-snug text-ink">
+                      {{ category.name }}
+                    </span>
+                    <span class="shrink-0 text-sm text-mute">View</span>
+                  </a>
+                {% endif %}
+              {% endwith %}
+            </li>
+          {% endfor %}
+        </ul>
+
+        <p id="category-empty" class="hidden px-5 py-10 text-center text-sm text-mute" role="status">
+          No categories match your search.
+        </p>
+      {% else %}
+        <p class="px-5 py-10 text-center text-sm text-mute">No categories yet.</p>
+      {% endif %}
+    </section>
+  </main>
+
+  {% if categories %}
+    <script nonce="{{ csp_nonce }}">
+      (function () {
+        var input = document.getElementById("category-search");
+        var list = document.getElementById("category-list");
+        var empty = document.getElementById("category-empty");
+        if (!input || !list || !empty) return;
+
+        var groups = Array.prototype.slice.call(
+          list.querySelectorAll("[data-category-group]")
+        );
+
+        function matches(value, query) {
+          return value.toLowerCase().indexOf(query) !== -1;
+        }
+
+        function filter() {
+          var query = input.value.toLowerCase().trim();
+          var visible = 0;
+
+          groups.forEach(function (group) {
+            var parentMatches = matches(
+              group.getAttribute("data-search"),
+              query
+            );
+            var children = Array.prototype.slice.call(
+              group.querySelectorAll("[data-category-child]")
+            );
+            var matchingChildren = 0;
+
+            children.forEach(function (child) {
+              var childMatches = matches(
+                child.getAttribute("data-search"),
+                query
+              );
+              var show = !query || parentMatches || childMatches;
+              child.classList.toggle("hidden", !show);
+              if (query && !parentMatches && childMatches) {
+                matchingChildren += 1;
+              }
+            });
+
+            var showGroup = !query || parentMatches || matchingChildren > 0;
+            group.classList.toggle("hidden", !showGroup);
+            if (showGroup) visible += 1;
+
+            var details = group.querySelector("details");
+            if (details && query && matchingChildren > 0) {
+              details.open = true;
+            }
+          });
+
+          var noResults = query.length > 0 && visible === 0;
+          empty.classList.toggle("hidden", !noResults);
+          list.classList.toggle("hidden", noResults);
+        }
+
+        input.addEventListener("input", filter);
+        input.addEventListener("search", filter);
+        input.addEventListener("keydown", function (event) {
+          if (event.key === "Escape") {
+            input.value = "";
+            filter();
+          }
+        });
+        filter();
+      })();
+    </script>
+  {% endif %}
+{% endblock %}
