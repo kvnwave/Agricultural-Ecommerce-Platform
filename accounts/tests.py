@@ -8,6 +8,7 @@ from unittest import mock
 
 from allauth.account.models import EmailAddress
 from allauth.core import context as allauth_context
+from allauth.mfa.totp.internal.auth import TOTP
 from allauth.socialaccount.forms import SignupForm as AllauthSocialSignupForm
 from allauth.socialaccount.models import SocialAccount, SocialLogin
 from django.conf import settings
@@ -38,6 +39,12 @@ def image_bytes():
     buffer = io.BytesIO()
     Image.new("RGB", (20, 20), "green").save(buffer, format="PNG")
     return buffer.getvalue()
+
+
+def enable_totp(user):
+    """Enroll the user through allauth's own activation helper."""
+
+    return TOTP.activate(user, "JBSWY3DPEHPK3PXP").instance
 
 
 class UserModelTests(TestCase):
@@ -385,6 +392,7 @@ class UsernameChangeTests(TestCase):
         self.user.is_staff = True
         self.user.username_changed_at = timezone.now()
         self.user.save(update_fields=["is_staff", "username_changed_at"])
+        enable_totp(self.user)
 
         response = self.client.post(
             reverse("username_change"),
@@ -1320,3 +1328,109 @@ class BaseNavigationTests(TestCase):
         self.assertContains(response, "Sell produce")
         self.assertContains(response, "My listings")
         self.assertContains(response, "Log out")
+
+
+class TwoFactorTests(TestCase):
+    password = "temporary-pass-1"
+
+    def setUp(self):
+        self.buyer = User.objects.create_user(
+            "mfa-buyer",
+            email="mfa-buyer@example.com",
+            password=self.password,
+        )
+        self.staff = User.objects.create_user(
+            "mfa-staff",
+            email="mfa-staff@example.com",
+            password=self.password,
+            is_staff=True,
+        )
+
+    def test_profile_offers_enrollment_to_every_user(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("profile"))
+
+        self.assertContains(response, "Set up two-factor authentication")
+        self.assertNotContains(response, "Staff accounts must set this up.")
+
+    def test_profile_tells_staff_that_enrollment_is_mandatory(self):
+        self.client.force_login(self.staff)
+
+        # The middleware normally sends an unenrolled staff member straight to
+        # the activation page, so this branch only renders with the break-glass
+        # setting on; keep the copy honest for that case.
+        with override_settings(STAFF_MFA_REQUIRED=False):
+            response = self.client.get(reverse("profile"))
+
+        self.assertContains(response, "Staff accounts must set this up.")
+
+    def test_profile_links_to_management_once_enrolled(self):
+        enable_totp(self.buyer)
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("profile"))
+
+        self.assertContains(response, "Manage two-factor authentication")
+        self.assertNotContains(response, "Set up two-factor authentication")
+
+    def test_activation_page_renders_the_qr_code(self):
+        self.client.force_login(self.staff)
+
+        with override_settings(MFA_REAUTHENTICATION_REQUIRED=False):
+            response = self.client.get(reverse("mfa_activate_totp"))
+
+        self.assertEqual(response.status_code, 200)
+        # The QR is an inline SVG data URI, which the image CSP allows.
+        self.assertContains(response, "data:image/svg+xml;base64,")
+
+    def test_enrolled_user_sees_the_authenticator_listed(self):
+        enable_totp(self.buyer)
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("mfa_index"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(
+            response,
+            "Authentication using an authenticator app is active.",
+        )
+
+    def test_staff_without_authenticator_is_sent_to_enrollment(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(reverse("listings"))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, reverse("mfa_activate_totp"))
+
+    def test_staff_enrollment_does_not_loop(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(reverse("listings"), follow=True)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertLessEqual(len(response.redirect_chain), 2)
+
+    def test_enrolled_staff_browse_normally(self):
+        enable_totp(self.staff)
+        self.client.force_login(self.staff)
+
+        response = self.client.get(reverse("listings"))
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_buyer_needs_no_second_factor(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("listings"))
+
+        self.assertEqual(response.status_code, 200)
+
+    def test_break_glass_setting_lets_staff_through(self):
+        self.client.force_login(self.staff)
+
+        with override_settings(STAFF_MFA_REQUIRED=False):
+            response = self.client.get(reverse("listings"))
+
+        self.assertEqual(response.status_code, 200)

@@ -1,4 +1,5 @@
 {% extends 'base.html' %}
+{% load static %}
 
 {% block title %}Browse produce{% endblock %}
 
@@ -24,17 +25,31 @@
       </div>
     </div>
 
-    <form method="get" class="mt-6 grid gap-4 rounded-2xl border border-mist bg-paper p-5 shadow-sm sm:grid-cols-2 lg:grid-cols-4">
-      <label class="mb-1.5 block text-sm font-medium text-ink">
-        Search
+    <form id="browse-filters" method="get" class="mt-6 grid gap-4 rounded-2xl border border-mist bg-paper p-5 shadow-sm sm:grid-cols-2 lg:grid-cols-4">
+      <div class="relative mb-1.5">
+        <label for="search-input" class="block text-sm font-medium text-ink">Search</label>
         <input
+          id="search-input"
           type="search"
           name="q"
           value="{{ query }}"
           placeholder="Produce, description, or farmer"
+          autocomplete="off"
+          role="combobox"
+          aria-expanded="false"
+          aria-controls="search-suggestions"
+          aria-autocomplete="list"
+          data-suggest-url="{% url 'listing_suggestions' %}"
           class="mt-1.5 w-full rounded-xl border border-mist bg-paper px-3.5 py-2.5 text-sm font-normal text-ink placeholder:text-mute focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40"
         >
-      </label>
+        <ul
+          id="search-suggestions"
+          role="listbox"
+          aria-label="Search suggestions"
+          class="absolute left-0 right-0 z-20 mt-1 hidden max-h-72 overflow-y-auto rounded-xl border border-mist bg-paper py-1 shadow-lg"
+        ></ul>
+        <p id="search-status" class="sr-only" role="status" aria-live="polite"></p>
+      </div>
 
       <label class="mb-1.5 block text-sm font-medium text-ink">
         Category
@@ -82,18 +97,12 @@
       </div>
     </form>
 
-    {% if listings %}
-      <ul class="mt-8 grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3">
-        {% for listing in listings %}
-          {% include 'listings/_listing_card.html' %}
-        {% endfor %}
-      </ul>
-
-      {% include 'partials/pagination.html' %}
-    {% else %}
-      <p class="mt-8 rounded-2xl border border-dashed border-mist bg-paper px-4 py-8 text-center text-sm text-mute">
-        No listings match these filters yet.
-      </p>
-    {% endif %}
+    <div id="listing-results">
+      {% include 'listings/_results.html' %}
+    </div>
   </main>
+{% endblock %}
+
+{% block extra_head %}
+  <script src="{% static 'js/browse-search.js' %}" defer></script>
 {% endblock %}

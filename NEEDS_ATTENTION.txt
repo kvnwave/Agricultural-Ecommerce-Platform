@@ -1,0 +1,26 @@
+Items that need a decision or follow-up (found during the code review)
+=====================================================================
+
+Product decisions (ask before changing)
+---------------------------------------
+1. Search indexing.
+   Search uses one icontains per word across four columns. It works but cannot
+   use a normal index. The typo fallback in listings/search.py scans at most
+   FUZZY_CANDIDATE_LIMIT newest public rows, and only when the exact search
+   found nothing, so it is a bounded correction and not an index. Plan a
+   trigram or full-text index before the listings table grows large.
+
+Fixed in this review (for reference)
+------------------------------------
+- Duplicate `accounts/become-farmer/` route removed from config/urls.py.
+- `.env.example` and README now say DATABASE_URL is required (sqlite:///db.sqlite3
+  locally). The code and tests already required it; the docs wrongly allowed
+  an empty value.
+- CI pins pip-audit to 2.10.1 instead of installing the latest release.
+- Photo pixel limit is 12 megapixels everywhere (code, tests, AGENTS.md).
+- Procfile binds Daphne to ${DAPHNE_BIND:-127.0.0.1} instead of 0.0.0.0. Platforms
+  that route traffic into the container set DAPHNE_BIND=0.0.0.0 explicitly.
+- Supabase free tier: DIRECT_URL must use the Session pooler (port 5432); the
+  direct IPv6 host is not available. README and AGENTS.md updated.
+- Stray untracked folder `marketplace-course/` (only .DS_Store) removed from disk.
+  .DS_Store is already in .gitignore.
