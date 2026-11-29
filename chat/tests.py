@@ -324,19 +324,24 @@ class ChatViewTests(TestCase):
         self.assertContains(response, f'href="{chat_url}"')
         self.assertContains(response, ">Messages<")
 
-    def test_listing_cards_offer_inquire_to_buyers_only(self):
-        browse = reverse("listings")
+    def test_browse_page_renders_no_template_comment_markers(self):
+        # A multi-line {# #} is not a Django comment; it leaks as page text.
+        response = self.client.get(reverse("listings"))
+        self.assertNotContains(response, "{#")
 
-        response = self.client.get(browse)
-        self.assertContains(response, "Inquire")
+    def test_listing_cards_carry_no_inquire_action(self):
+        """Inquiry starts from the detail page, not from a browse or saved card."""
+
+        browse = reverse("listings")
+        for user in (None, self.buyer, self.farmer, self.stranger):
+            if user is not None:
+                self.client.force_login(user)
+            response = self.client.get(browse)
+            self.assertNotContains(response, "Inquire")
 
         self.client.force_login(self.buyer)
-        response = self.client.get(browse)
-        self.assertContains(response, "Inquire")
-
-        self.client.force_login(self.farmer)
-        response = self.client.get(browse)
-        self.assertNotContains(response, "Inquire")
+        response = self.client.get(self.detail_url)
+        self.assertContains(response, "Message seller")
 
 
 @override_settings(

@@ -365,7 +365,9 @@ Anatomy, top to bottom:
 - A timestamp badge (`{{ listing.created_at|age_since }}`) in the top-left
   corner. `age_since` is a custom filter in
   `listings/templatetags/listing_filters.py` that renders "just now" for the
-  first minute, then "X ago" via Django's `timesince`.
+  first minute, then "X ago" using only the largest `timesince` unit ("20
+  hours ago", not "20 hours, 30 minutes ago") so the badge fits the narrow
+  two-column mobile card.
 - A "Sold out" badge under the timestamp in the top-left corner, and the
   save heart plus an inert three-dot "More options" button stacked in the
   top-right corner. The dots have no action yet; they copy the reference
@@ -383,9 +385,8 @@ Anatomy, top to bottom:
   the desired state in a hidden `liked` field (`1`/`0`), so retries are
   idempotent. Anonymous visitors get an equivalent round heart link to
   `account_login` whose `next` is the listing detail page.
-- An **Inquire** action above the footer: a POST form to `chat_start` for
-  signed-in buyers who do not own the listing, and a login link for anonymous
-  visitors. Farmers and owners get no button, because only buyers may start a
+- No inquiry action. Chat starts from the detail page ("Message seller"),
+  so a card stays a browse/save affordance and accidental taps never open a
   conversation.
 
 Cards in a grid row share one height: the `<li>` and `<article>` are
