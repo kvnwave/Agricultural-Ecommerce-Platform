@@ -1107,6 +1107,10 @@ Only change Python when the task requires it. Follow the existing patterns.
 - Explain *why* in the commit body, including tradeoffs.
 - Open a pull request against `main`; do not push directly to `main`.
 - Keep pull requests focused. Update this file when the contract changes.
+- Never commit or push screenshots, page snapshots, browser recordings, or
+  other verification artifacts. They are not project files: keep them in the
+  system temp folder, and delete any that end up in the working tree before
+  staging.
 - CI runs the test suite, checks for missing migrations, builds CSS and fails
   if the committed output is stale, runs `check --deploy`, collects static
   files, and audits `requirements.txt` with `pip-audit`.
@@ -1122,6 +1126,7 @@ Only change Python when the task requires it. Follow the existing patterns.
 - [ ] Responsive and keyboard-accessible.
 - [ ] CSRF, multipart, and error rendering correct on every form.
 - [ ] No secrets, database files, uploaded media, or `node_modules/` staged.
+- [ ] No screenshots, snapshots, or verification artifacts staged.
 - [ ] Contract changes documented in this file.
 - [ ] Commit message explains the decision, not just the diff.
 
