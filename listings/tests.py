@@ -17,7 +17,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
 from django.db import IntegrityError, connection, transaction
 from django.db.models import ProtectedError
-from django.test import TestCase, override_settings
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.utils import timezone
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
@@ -2110,3 +2110,36 @@ class DeleteDemoListingsCommandTests(TestCase):
         call_command("delete_demo_listings", stdout=output)
 
         self.assertIn("No demo listings found", output.getvalue())
+
+
+class AgeSinceFilterTests(SimpleTestCase):
+    """The card badge must stay short enough for a narrow two-column card."""
+
+    def setUp(self):
+        from listings.templatetags.listing_filters import age_since
+
+        self.age_since = age_since
+        self.now = timezone.now()
+
+    def rendered(self, value):
+        # timesince joins number and unit with a non-breaking space.
+        return self.age_since(value).replace("\xa0", " ")
+
+    def test_under_a_minute_reads_just_now(self):
+        self.assertEqual(
+            self.age_since(self.now - timedelta(seconds=30)),
+            "just now",
+        )
+
+    def test_only_the_largest_unit_is_shown(self):
+        self.assertEqual(
+            self.rendered(self.now - timedelta(hours=20, minutes=30)),
+            "20 hours ago",
+        )
+        self.assertEqual(
+            self.rendered(self.now - timedelta(days=2, hours=5)),
+            "2 days ago",
+        )
+
+    def test_missing_value_renders_nothing(self):
+        self.assertEqual(self.age_since(None), "")
