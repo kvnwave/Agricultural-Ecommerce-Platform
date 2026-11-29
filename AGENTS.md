@@ -162,6 +162,7 @@ must live under `templates/` and extend `base.html`.
 | --- | --- | --- |
 | `base.html` | Every page | Header, navigation, messages, blocks |
 | `listings/listings.html` | `listings_view` | Browse and filters |
+| `listings/categories.html` | `category_index` | Parent categories, expandable subcategories, client-side search |
 | `listings/_listing_card.html` | Included by browse and saved pages | Expects `listing`; see "Browse and saved listing card" |
 | `listings/listing_detail.html` | `listing_detail` | Detail, photos, like button |
 | `listings/_like_button.html` | htmx response from `listing_like_toggle` | Expects `listing`, `is_liked`; `compact=True` renders the round card heart |
@@ -288,6 +289,7 @@ Do not add a second header, navigation, or logout form. The navigation shows:
 | Path | URL name | Methods | Access | Template |
 | --- | --- | --- | --- | --- |
 | `/` | `home` | GET | Public | `home.html` (temporary menu) |
+| `/categories/` | `category_index` | use GET | Public | `listings/categories.html` |
 | `/listings/` | `listings` | any (use GET) | Public | `listings/listings.html` |
 | `/listings/<uuid>/` | `listing_detail` | any (use GET) | Public; owner can preview non-public | `listings/listing_detail.html` |
 | `/listings/<uuid>/like/` | `listing_like_toggle` | POST | Signed in | `listings/_like_button.html` for htmx, otherwise redirect |
@@ -345,6 +347,25 @@ Templates that need the save state on a card must pass it explicitly:
 ```django
 {% include 'listings/_like_button.html' with listing=listing is_liked=listing.is_liked %}
 ```
+
+### Category index — `/categories/`
+
+Context: `categories` — parent categories (`parent=None`), ordered by name,
+with `children` prefetched.
+
+The page is a mobile-first sheet: "All categories", a client-side search
+field, and one row per parent category with a monogram tile, the display name,
+and the subcategory count. A parent row expands to its subcategory links; a
+parent without children links straight through. There are no icons: "Close"
+is a text link and the subcategory count replaces the chevron.
+
+Search runs in the browser against parent and subcategory display names
+(including the Tagalog text in parentheses). Matching a subcategory opens its
+parent and hides non-matching siblings. Without JavaScript the whole list still
+renders, collapsed.
+
+Subcategory links currently use the browse `category` filter; the category
+detail routes replace them when the filter logic lands.
 
 ### Browse and saved listing card
 
