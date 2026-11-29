@@ -132,7 +132,7 @@ Optional:
 | `CSRF_TRUSTED_ORIGINS` | Public HTTPS origins, needed in production. |
 | `DJANGO_ADMIN_PATH` | Admin URL path. Defaults to `control-panel/`. |
 | `TRUST_X_FORWARDED_PROTO` | Trust the proxy's `X-Forwarded-Proto`. Enable only when the proxy overwrites it. |
-| `SUPABASE_S3_*`, `SUPABASE_BUCKET` | Supabase Storage. Without these, uploads go to `media/`. |
+| `DAPHNE_BIND` | Interface the `Procfile` web process listens on. Defaults to `127.0.0.1`; set `0.0.0.0` only when the platform routes traffic into the container. | Supabase Storage. Without these, uploads go to `media/`. |
 | `REDIS_URL` | Chat channel layer, e.g. `redis://127.0.0.1:6379/0`. Leave empty for the in-memory layer; required when running more than one process. With `DEBUG=True`, an unreachable Redis falls back to memory and logs a warning; production always uses the configured Redis so a broken layer is visible instead of silently splitting workers. |
 
 ### Email
