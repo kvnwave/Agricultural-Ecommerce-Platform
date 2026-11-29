@@ -21,7 +21,6 @@ from django.urls import include, path
 from django.views.generic import TemplateView
 
 from accounts import views as accounts_views
-from chat import views as chat_views
 from config.csp import csp_report_view
 from notifications import views as notifications_views
 
@@ -57,7 +56,7 @@ urlpatterns = [
     ),
     # allauth owns login, signup, verification, password reset, and social login.
     path('accounts/', include('allauth.urls')),
-    path('chat/', chat_views.chat_view, name='chat'),
+    path('chat/', include('chat.urls')),
     path('csp-report/', csp_report_view, name='csp_report'),
     path('listings/', include('listings.urls')),
     path('notifications/', notifications_views.notifications_view, name='notifications'),

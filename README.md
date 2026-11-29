@@ -15,11 +15,13 @@ A Django marketplace for agricultural products. Farmers post produce listings. B
 | Browse, search, filter, like listings | Done |
 | Sold-out status with restock note | Done |
 | Marketplace frontend templates | Done |
-| Buyer/farmer chat | Planned |
+| Buyer/farmer chat | Done |
 | Notifications (email, SMS) | Planned |
 
-`chat` and `notifications` are placeholder apps for now. Their views and
-login-gated placeholder templates exist, but the features are not built.
+`notifications` is a placeholder app for now: the view and login-gated
+placeholder template exist, but the feature is not built. Chat is a live
+WebSocket conversation between a buyer and a listing's farmer; `chat/notify.py`
+is the empty hook where email or SMS delivery will go.
 
 ## Stack
 
@@ -27,6 +29,7 @@ login-gated placeholder templates exist, but the features are not built.
 - SQLite for local development, Supabase Postgres for production
 - Supabase Storage (S3 protocol, via django-storages) for uploaded photos
 - Tailwind CSS v4 (npm CLI) and htmx for the server-rendered pages
+- Django Channels for chat WebSockets, served by Daphne in development
 - Django templates: every page is server-rendered, including the marketplace,
   account, and allauth pages
 
@@ -75,6 +78,18 @@ Open `http://127.0.0.1:8000/`. Admin is at `/control-panel/` by default; change 
 
 Build CSS once without watching: `npm run build`.
 
+The app is now an ASGI application because chat uses WebSockets.
+`python manage.py runserver` still works: Daphne is installed and replaces the
+development server. For production run an ASGI server instead of Gunicorn's
+WSGI worker:
+
+```bash
+daphne -b 0.0.0.0 -p $PORT config.asgi:application
+```
+
+Serving more than one process needs a shared channel layer; set `REDIS_URL`.
+A single process uses Django's in-memory channel layer and needs no Redis.
+
 ### Development login
 
 There is no development auto-login. Use `createsuperuser` for staff access and
@@ -111,6 +126,7 @@ Optional:
 | `DJANGO_ADMIN_PATH` | Admin URL path. Defaults to `control-panel/`. |
 | `TRUST_X_FORWARDED_PROTO` | Trust the proxy's `X-Forwarded-Proto`. Enable only when the proxy overwrites it. |
 | `SUPABASE_S3_*`, `SUPABASE_BUCKET` | Supabase Storage. Without these, uploads go to `media/`. |
+| `REDIS_URL` | Chat channel layer, e.g. `redis://127.0.0.1:6379/0`. Leave empty for the in-memory layer; required when running more than one process. |
 
 ### Email
 
@@ -150,7 +166,11 @@ Social signup goes through `/accounts/social/<provider>/start/<role>/` so the us
 | `/listings/<uuid>/like/` | Save or remove a saved listing (POST) |
 | `/accounts/` | Profile, display name, photo upload, farmer upgrade |
 | `/accounts/become-farmer/` | Switch a buyer account to selling (POST) |
-| `/chat/`, `/notifications/` | Login-gated placeholders |
+| `/chat/` | Inbox of the signed-in user's conversations |
+| `/chat/<uuid>/` | One conversation with its last 50 messages |
+| `/chat/start/<listing-uuid>/` | Start or reopen a conversation about a listing (POST, buyers) |
+| `/chat/<uuid>/history/` | Message JSON for the browser script (`before`/`after` cursor) |
+| `/notifications/` | Login-gated placeholder |
 | `/control-panel/` | Django admin (staff; path configurable) |
 
 Browse filters: `q`, `category`, `condition`, `pricing` (`free` or `paid`), `page`.
@@ -167,7 +187,7 @@ switch the query to it.
 config/          Settings, URLs, storage helper
 accounts/        Custom user, profile, signup
 listings/        Categories, listings, images, likes
-chat/            Placeholder view
+chat/            Buyer/farmer conversations, consumer, and WebSocket route
 notifications/   Placeholder view
 templates/       Base shell, marketplace pages, auth pages, and profile pages
 assets/          Tailwind source
@@ -181,9 +201,9 @@ All marketplace and placeholder templates are present under `templates/`.
 and the profile pages working. New marketplace templates should live under
 `templates/` and extend `base.html`.
 
-`requirements-future.txt` pins infrastructure packages (Celery, Channels,
-Daphne) that the app does not import yet, so they stay out of the deployed
-environment until a feature needs them.
+`requirements-future.txt` pins infrastructure packages (Celery) that the app
+does not import yet, so they stay out of the deployed environment until a
+feature needs them.
 
 ## Agent Instructions
 
@@ -227,7 +247,7 @@ Removal is permanent, including the stored photos.
 6. Configure `SUPABASE_S3_*` so uploads persist. The app filesystem is disposable.
 7. Change the default `example.com` row in **Admin → Sites** to your domain.
 8. Run `python manage.py collectstatic --noinput`. WhiteNoise serves the collected static files from `staticfiles/`.
-   Serve the app with Gunicorn's WSGI worker: `gunicorn config.wsgi:application --bind 0.0.0.0:8000 --workers 3`.
+   Serve the app over ASGI so chat WebSockets work: `daphne -b 0.0.0.0 -p 8000 config.asgi:application`. Gunicorn's WSGI worker serves HTTP only and drops the socket upgrade. With more than one process, set `REDIS_URL` so messages cross processes; the proxy must forward the `Upgrade` and `Connection` headers.
 9. Run `python manage.py check --deploy`. `W005` and `W021` are expected until every subdomain is HTTPS-only; enabling HSTS subdomains or preload early can make HTTP-only subdomains unreachable and is slow to undo.
 10. Set the proxy request body limit to at least 30 MB (nginx: `client_max_body_size 30m;`). Django spools oversized bodies to disk before form validation, so the proxy should reject them first.
 11. CSP is enforced by `SECURE_CSP`; violations are posted to `/csp-report/`. Inline scripts use the per-request `csp_nonce`. Review the reports before adding external sources, and check allauth's email-management pages if you change `script-src`.
@@ -255,4 +275,5 @@ Removal is permanent, including the stored photos.
 | `password authentication failed` on the pooler | Check the password is not still wrapped in the `[ ]` from the connection-string placeholder, then reset it in **Database settings** and re-copy both strings. |
 | `does not appear to be an IPv4 or IPv6 address` | A password contains `[` or `]`. `config/database.py` percent-encodes reserved password characters, so update the app if this still appears. |
 | Uploaded photos missing after redeploy | Configure `SUPABASE_S3_*`. |
+| Chat never connects; server logs `Connect call failed ('127.0.0.1', 6379)` | `REDIS_URL` is set but no Redis is running. Clear it for the in-memory layer, or start Redis. |
 | `zsh: no matches found` on a pip install with brackets | Quote the package name, e.g. `"psycopg[binary]"`. |
