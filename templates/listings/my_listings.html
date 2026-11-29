@@ -48,15 +48,17 @@
                   </span>
                 </div>
 
-                {# Top-right: status badge #}
-                <div class="absolute right-2 top-2">
-                  <span class="rounded-lg px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide backdrop-blur-sm
-                    {% if listing.status == 'active' %}bg-leaf text-white
-                    {% elif listing.status == 'sold_out' %}bg-ink/80 text-white
-                    {% elif listing.status == 'draft' %}bg-black/40 text-white
-                    {% else %}bg-black/40 text-white{% endif %}">
+                {# Bottom banner: status with the restock note alongside it, as on the browse card #}
+                <div class="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 px-2 py-1 backdrop-blur-sm
+                  {% if listing.status == 'active' %}bg-leaf/90{% else %}bg-ink/75{% endif %}">
+                  <span class="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-white">
                     {{ listing.get_status_display }}
                   </span>
+                  {% if listing.status_note %}
+                    <span class="min-w-0 truncate text-[10px] font-medium leading-snug text-white/85" title="{{ listing.status_note }}">
+                      {{ listing.status_note }}
+                    </span>
+                  {% endif %}
                 </div>
               </div>
 
@@ -88,24 +90,16 @@
                   </span>
                 </div>
 
-                {# Edit / Delete footer, then the restock note as a closing line #}
-                <div class="flex flex-col gap-2 border-t border-mist pt-2.5">
-                  <div class="flex items-center justify-between gap-2">
-                    <a href="{% url 'listing_update' listing.public_id %}"
-                       class="rounded-lg bg-leaf/10 px-3 py-1.5 text-xs font-semibold text-leaf-deep transition hover:bg-leaf/20">
-                      Edit
-                    </a>
-                    <a href="{% url 'listing_delete' listing.public_id %}"
-                       class="rounded-lg bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-100">
-                      Delete
-                    </a>
-                  </div>
-
-                  {% if listing.status_note %}
-                    <p class="rounded-xl border border-mist bg-mist/40 px-3 py-2 text-xs text-ink/80">
-                      {{ listing.status_note }}
-                    </p>
-                  {% endif %}
+                {# Edit / Delete footer — the restock note lives in the cover banner #}
+                <div class="flex items-center justify-between gap-2 border-t border-mist pt-2.5">
+                  <a href="{% url 'listing_update' listing.public_id %}"
+                     class="rounded-lg bg-leaf/10 px-3 py-1.5 text-xs font-semibold text-leaf-deep transition hover:bg-leaf/20">
+                    Edit
+                  </a>
+                  <a href="{% url 'listing_delete' listing.public_id %}"
+                     class="rounded-lg bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-100">
+                    Delete
+                  </a>
                 </div>
               </div>
 
