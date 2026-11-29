@@ -1186,8 +1186,11 @@ Only change Python when the task requires it. Follow the existing patterns.
   it is stale.
 - `templates/bare.html` is only for temporary pages. Marketplace pages extend
   `base.html`.
-- Supabase's direct connection (port 5432) is IPv6-only. On IPv4-only
-  networks, use the session pooler string for `DIRECT_URL`.
+- Supabase's direct connection (port 5432) is IPv6-only, and the free tier has
+  no IPv4 add-on. Use the session pooler string for `DIRECT_URL`.
+- `Procfile` binds Daphne to `${DAPHNE_BIND:-127.0.0.1}`, not `0.0.0.0`. Set
+  `DAPHNE_BIND=0.0.0.0` only on a platform whose router reaches the container
+  from outside.
 - Public Supabase buckets use permanent object URLs; private buckets use
   signed URLs. A wrong `SUPABASE_S3_REGION` causes `SignatureDoesNotMatch`.
 - `SECURE_CSP` is enforced (not report-only); inline scripts need the
