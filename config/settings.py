@@ -20,6 +20,7 @@ from dotenv import load_dotenv
 from PIL import Image
 
 from config.database import database_config
+from config.env import env_bool
 from config.storage import supabase_storage_options
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -32,9 +33,7 @@ load_dotenv(BASE_DIR / ".env")
 # See https://docs.djangoproject.com/en/6.1/howto/deployment/checklist/
 
 # SECURITY WARNING: don't run with debug turned on in production!
-# Accept the same spellings as DB_SSL_REQUIRE; `DEBUG=true` must not silently
-# turn a development machine into a production-mode process.
-DEBUG = os.getenv("DEBUG", "").strip().lower() in {"1", "true", "yes"}
+DEBUG = env_bool("DEBUG", False)
 
 # SECURITY WARNING: keep the secret key used in production secret!
 INSECURE_DEV_SECRET_KEY = (
@@ -83,9 +82,7 @@ CSRF_TRUSTED_ORIGINS = [
 # terminates TLS. Trusting X-Forwarded-Proto is opt-in because the header is
 # client-controlled: if the proxy forwards it unchanged, a plain-HTTP request
 # can claim to be HTTPS, and Django will skip SECURE_SSL_REDIRECT.
-TRUST_X_FORWARDED_PROTO = os.getenv(
-    "TRUST_X_FORWARDED_PROTO", ""
-).lower() in {"1", "true", "yes"}
+TRUST_X_FORWARDED_PROTO = env_bool("TRUST_X_FORWARDED_PROTO")
 
 if not DEBUG:
     SECURE_SSL_REDIRECT = True
@@ -172,23 +169,22 @@ CACHES = {
         'LOCATION': 'django_cache',
     }
 }
+# Rate limits (count per window in seconds) for actions allauth does not
+# throttle. Generous enough for ordinary use, low enough to stop a script.
+MARKETPLACE_RATE_LIMITS_ENABLED = True
+LISTING_CREATE_RATE = (20, 60 * 60)
+LIKE_RATE = (120, 60)
+PROFILE_UPLOAD_RATE = (60, 60 * 60)
 
-# Throttles for the marketplace's own write endpoints, as
-# (requests, window seconds) per account, or per address while anonymous.
-# The database cache above backs the counters; allauth's ACCOUNT_RATE_LIMITS
-# cover login, signup, and password reset instead.
-THROTTLE_RATES = {
-    'like': (60, 60),
-    'listing-write': (30, 60 * 60),
-    'profile-update': (20, 60 * 60),
-}
 # Temporary landing page until the marketplace dashboard exists.
 LOGIN_REDIRECT_URL = '/listings/'
 
-# Google verifies the email, so link it to an existing local account instead of
-# creating a duplicate user for the same address.
+# Google verifies the email, so a matching local account can be used instead of
+# creating a duplicate user. Auto-connect stays off: the adapter additionally
+# requires the local address to be verified, so an unverified pre-registration
+# cannot inherit a later Google login.
 SOCIALACCOUNT_EMAIL_AUTHENTICATION = True
-SOCIALACCOUNT_EMAIL_AUTHENTICATION_AUTO_CONNECT = True
+SOCIALACCOUNT_EMAIL_AUTHENTICATION_AUTO_CONNECT = False
 # New social accounts must choose a role; the start endpoint stores it first.
 SOCIALACCOUNT_AUTO_SIGNUP = False
 # social_signup_start redirects with GET. By default allauth answers that with
@@ -256,16 +252,11 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # DIRECT_URL is the direct or session connection (port 5432) that
 # config.settings_direct uses for migrations and createcachetable, because the
 # pooler cannot hold the session state those commands need.
-# Local development falls back to SQLite next to manage.py. The path is
-# absolute so it does not depend on the directory the command runs from.
-DATABASE_URL = os.getenv("DATABASE_URL", "").strip() or (
-    f"sqlite:///{BASE_DIR / 'db.sqlite3'}"
-)
+DATABASE_URL = os.getenv("DATABASE_URL", "")
 DIRECT_DATABASE_URL = os.getenv("DIRECT_URL", "")
 
 # Empty values fall back to requiring TLS outside DEBUG.
-DB_SSL_REQUIRE = os.getenv("DB_SSL_REQUIRE") or str(not DEBUG)
-DB_SSL_REQUIRE = DB_SSL_REQUIRE.lower() in {"1", "true", "yes"}
+DB_SSL_REQUIRE = env_bool("DB_SSL_REQUIRE", default=not DEBUG)
 
 DATABASES = {
     # No connection reuse: a long-lived connection per worker exhausts the
@@ -311,13 +302,6 @@ STATIC_URL = "static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
 
-# WhiteNoise serves STATIC_ROOT directly, so a stale `collectstatic` copy
-# would shadow the source files during development (and hide a rebuilt CSS
-# file). Read from the static finders instead while DEBUG is on; production
-# still serves the collected, hashed files.
-WHITENOISE_USE_FINDERS = DEBUG
-WHITENOISE_AUTOREFRESH = DEBUG
-
 # Media
 # Local development keeps uploads on disk; Supabase Storage takes over when
 # its S3 endpoint is configured, so the app server stays disposable.
@@ -336,9 +320,9 @@ SUPABASE_S3_ENDPOINT = os.getenv("SUPABASE_S3_ENDPOINT", "")
 SUPABASE_BUCKET = os.getenv("SUPABASE_BUCKET", "listings")
 SUPABASE_S3_CUSTOM_DOMAIN = os.getenv("SUPABASE_S3_CUSTOM_DOMAIN", "")
 # Public buckets get permanent object URLs; private buckets use signed URLs.
-SUPABASE_S3_QUERYSTRING_AUTH = os.getenv(
-    "SUPABASE_S3_QUERYSTRING_AUTH", ""
-).lower() in {"1", "true", "yes"}
+SUPABASE_S3_QUERYSTRING_AUTH = env_bool(
+    "SUPABASE_S3_QUERYSTRING_AUTH"
+)
 
 # WhiteNoise serves the collected, hashed CSS/JS in production. Only the
 # media backend changes when uploads move to Supabase.
@@ -403,8 +387,8 @@ smtp_host = os.getenv("EMAIL_HOST", "")
 smtp_port = int(os.getenv("EMAIL_PORT", "587"))
 smtp_user = os.getenv("EMAIL_HOST_USER", "")
 smtp_password = os.getenv("EMAIL_HOST_PASSWORD", "")
-smtp_use_tls = os.getenv("EMAIL_USE_TLS", "True").lower() in {"1", "true", "yes"}
-smtp_use_ssl = os.getenv("EMAIL_USE_SSL", "").lower() in {"1", "true", "yes"}
+smtp_use_tls = env_bool("EMAIL_USE_TLS", default=True)
+smtp_use_ssl = env_bool("EMAIL_USE_SSL")
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "")
 
 if DEBUG:
@@ -444,46 +428,3 @@ else:
             },
         },
     }
-
-# Error reporting. Django's default logging sends tracebacks to stderr, which
-# a process manager may not capture. The console handler keeps that behavior
-# while making the level configurable; ADMINS is where Django mails 500s when
-# a mail backend is configured.
-ADMINS = [
-    ("Admin", address.strip())
-    for address in os.getenv("DJANGO_ADMINS", "").split(",")
-    if address.strip()
-]
-
-LOGGING = {
-    "version": 1,
-    "disable_existing_loggers": False,
-    "formatters": {
-        "verbose": {
-            "format": "{levelname} {asctime} {name} {message}",
-            "style": "{",
-        },
-    },
-    "handlers": {
-        "console": {
-            "class": "logging.StreamHandler",
-            "formatter": "verbose",
-        },
-    },
-    "root": {
-        "handlers": ["console"],
-        "level": os.getenv("DJANGO_LOG_LEVEL", "INFO"),
-    },
-    "loggers": {
-        "django.request": {
-            "handlers": ["console"],
-            "level": "ERROR",
-            "propagate": False,
-        },
-        "django.security": {
-            "handlers": ["console"],
-            "level": "WARNING",
-            "propagate": False,
-        },
-    },
-}

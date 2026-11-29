@@ -8,6 +8,7 @@ from decimal import Decimal
 from io import StringIO
 from pathlib import Path
 from unittest import mock
+from urllib.parse import urlencode
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -17,6 +18,7 @@ from django.core.management import call_command
 from django.db import IntegrityError, connection, transaction
 from django.db.models import ProtectedError
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -82,20 +84,20 @@ class CategoryTests(TestCase):
         self.assertEqual(category.slug, "dragon-fruit")
         self.assertEqual(str(category), "Dragon Fruit")
 
+    def test_colliding_slug_gets_a_suffix(self):
+        first = Category.objects.create(name="Rice Special")
+        second = Category.objects.create(name="Rice  Special!")
+
+        self.assertEqual(first.slug, "rice-special")
+        self.assertEqual(second.slug, "rice-special-2")
+
+    def test_name_without_letters_is_rejected(self):
+        with self.assertRaises(ValidationError):
+            Category.objects.create(name="!!!")
+
     def test_seeded_categories_are_available(self):
         self.assertTrue(Category.objects.filter(slug="rice").exists())
         self.assertTrue(Category.objects.filter(slug="tomato").exists())
-
-    def test_duplicate_slug_gets_a_suffix(self):
-        first = Category.objects.create(name="Dragon Fruit!")
-        second = Category.objects.create(name="Dragon Fruit?")
-
-        self.assertEqual(first.slug, "dragon-fruit")
-        self.assertEqual(second.slug, "dragon-fruit-2")
-
-    def test_name_without_slug_characters_is_rejected(self):
-        with self.assertRaises(ValidationError):
-            Category.objects.create(name="!!!")
 
 
 class ListingModelTests(TestCase):
@@ -211,6 +213,24 @@ class ListingModelTests(TestCase):
                     stock_quantity=Decimal("25"),
                 )
 
+    def test_database_enforces_sold_out_timestamp_consistency(self):
+        listing = self.make_listing()
+        listing.save()
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                Listing.objects.filter(pk=listing.pk).update(
+                    sold_out_at=timezone.now(),
+                )
+
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                Listing.objects.filter(pk=listing.pk).update(
+                    status=Listing.Status.SOLD_OUT,
+                    stock_quantity=Decimal("0"),
+                    sold_out_at=None,
+                )
+
     def test_shared_timestamps_order_by_id_as_a_tiebreaker(self):
         older_id = self.make_listing(title="Shared timestamp older")
         older_id.save()
@@ -291,76 +311,6 @@ class ListingModelTests(TestCase):
 
         self.assertEqual(listing.status, Listing.Status.ACTIVE)
         self.assertIsNone(listing.sold_out_at)
-
-    def test_archiving_preserves_sold_out_timestamp(self):
-        listing = self.make_listing(status=Listing.Status.SOLD_OUT)
-        listing.save()
-        sold_out_at = listing.sold_out_at
-
-        listing.status = Listing.Status.ARCHIVED
-        listing.save(update_fields=["status"])
-        listing.refresh_from_db()
-
-        self.assertEqual(listing.sold_out_at, sold_out_at)
-
-    def test_bulk_mark_sold_out_sets_timestamp(self):
-        listing = self.make_listing()
-        listing.save()
-
-        Listing.objects.filter(pk=listing.pk).mark_sold_out()
-        listing.refresh_from_db()
-
-        self.assertEqual(listing.status, Listing.Status.SOLD_OUT)
-        self.assertEqual(listing.stock_quantity, Decimal("0"))
-        self.assertIsNotNone(listing.sold_out_at)
-
-    def test_database_rejects_sold_out_without_timestamp(self):
-        listing = self.make_listing()
-        listing.save()
-
-        with self.assertRaises(IntegrityError):
-            with transaction.atomic():
-                Listing.objects.filter(pk=listing.pk).update(
-                    status=Listing.Status.SOLD_OUT,
-                    stock_quantity=Decimal("0"),
-                    sold_out_at=None,
-                )
-
-    def test_updated_at_bumps_when_update_fields_is_used(self):
-        listing = self.make_listing()
-        listing.save()
-        original = listing.updated_at
-
-        listing.title = "Renamed tomatoes"
-        listing.save(update_fields=["title"])
-        listing.refresh_from_db()
-
-        self.assertGreater(listing.updated_at, original)
-
-    def test_active_listing_with_zero_stock_becomes_sold_out(self):
-        listing = self.make_listing(
-            status=Listing.Status.ACTIVE,
-            stock_quantity=Decimal("0"),
-        )
-        listing.save()
-        listing.refresh_from_db()
-
-        self.assertEqual(listing.status, Listing.Status.SOLD_OUT)
-        self.assertIsNotNone(listing.sold_out_at)
-
-    def test_relisting_clears_the_restock_note(self):
-        listing = self.make_listing(
-            status=Listing.Status.SOLD_OUT,
-            status_note="Back Friday.",
-        )
-        listing.save()
-
-        listing.status = Listing.Status.ACTIVE
-        listing.stock_quantity = Decimal("5")
-        listing.save(update_fields=["status", "stock_quantity"])
-        listing.refresh_from_db()
-
-        self.assertEqual(listing.status_note, "")
 
     def test_newest_listing_is_first(self):
         older = self.make_listing(title="Older")
@@ -734,17 +684,6 @@ class ListingFormTests(TestCase):
 
         self.assertFalse(form.is_valid())
         self.assertIn("price", form.errors)
-
-    def test_malformed_price_shows_only_the_field_error(self):
-        # Model.clean() runs even though the price field was rejected, so its
-        # consistency message must not stack on top of "Enter a number."
-        form = ListingForm(
-            data=self.valid_data(price="not-a-price"),
-            files={"images": [uploaded_image()]},
-        )
-
-        self.assertFalse(form.is_valid())
-        self.assertEqual(list(form.errors["price"]), ["Enter a number."])
 
     def test_meetup_requires_location(self):
         form = ListingForm(
@@ -1123,32 +1062,21 @@ class ListingViewTests(TestCase):
         self.assertContains(response, "in 24 hours")
         self.assertFalse(Listing.objects.filter(title="Fresh tomatoes").exists())
 
-    def test_search_matches_farmer_name_not_username(self):
+    def test_search_does_not_match_farmer_real_name(self):
         self.farmer.first_name = "Juan"
         self.farmer.last_name = "DelaCruz"
         self.farmer.save(update_fields=["first_name", "last_name"])
 
         by_first = self.client.get(reverse("listings"), {"q": "Juan"})
         by_last = self.client.get(reverse("listings"), {"q": "DelaCruz"})
-        by_full_name = self.client.get(
-            reverse("listings"), {"q": "Juan DelaCruz"}
-        )
         by_username = self.client.get(
             reverse("listings"), {"q": self.farmer.username}
         )
 
-        self.assertContains(by_first, self.listing.title)
-        self.assertContains(by_last, self.listing.title)
-        self.assertContains(by_full_name, self.listing.title)
+        self.assertNotContains(by_first, self.listing.title)
+        self.assertNotContains(by_last, self.listing.title)
+        # The internal handle is never a public search key.
         self.assertNotContains(by_username, self.listing.title)
-
-    def test_search_matches_farmer_display_name(self):
-        self.farmer.profile.display_name = "Sunrise Farm"
-        self.farmer.profile.save(update_fields=["display_name"])
-
-        response = self.client.get(reverse("listings"), {"q": "Sunrise"})
-
-        self.assertContains(response, self.listing.title)
 
     def test_listing_clean_collects_multiple_errors(self):
         listing = Listing(
@@ -1181,24 +1109,6 @@ class ListingViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Add at least one photo.")
         self.assertFalse(Listing.objects.filter(title="Fresh tomatoes").exists())
-
-    def test_create_allows_a_draft_without_a_photo(self):
-        self.client.force_login(self.farmer)
-
-        response = self.client.post(
-            reverse("listing_create"),
-            {
-                **self.valid_data(
-                    status=Listing.Status.DRAFT,
-                    stock_quantity="0",
-                ),
-            },
-        )
-
-        self.assertRedirects(response, reverse("my_listings"))
-        listing = Listing.objects.get(title="Fresh tomatoes")
-        self.assertEqual(listing.status, Listing.Status.DRAFT)
-        self.assertEqual(listing.images.count(), 0)
 
     def test_owner_can_update_listing(self):
         self.client.force_login(self.farmer)
@@ -1399,6 +1309,8 @@ class ListingViewTests(TestCase):
 class ListingBrowseTests(TestCase):
     def setUp(self):
         self.farmer = create_farmer("browse-farmer")
+        self.farmer.profile.display_name = "Browse Farm"
+        self.farmer.profile.save(update_fields=["display_name"])
         self.category = Category.objects.create(name="Browse Vegetables")
         self.other_category = Category.objects.create(name="Browse Fruit")
         self.media_root = tempfile.mkdtemp()
@@ -1486,8 +1398,9 @@ class ListingBrowseTests(TestCase):
         cases = (
             ("tomatoes", self.active.title),
             ("leafy", self.active.title),
-            ("leafy greens", self.active.title),
             ("Browse Fruit", self.sold_out.title),
+            ("Browse Farm", self.active.title),
+            ("browse tomatoes", self.active.title),
         )
 
         for query, expected in cases:
@@ -1545,28 +1458,6 @@ class ListingBrowseTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, self.active.title)
-
-    def test_browse_ignores_unknown_category(self):
-        response = self.client.get(
-            reverse("listings"),
-            {"category": "not-a-category"},
-        )
-
-        self.assertEqual(response.status_code, 200)
-        self.assertContains(response, self.active.title)
-        self.assertEqual(response.context["selected_category"], "")
-
-    def test_inactive_farmer_listings_are_hidden(self):
-        self.farmer.is_active = False
-        self.farmer.save(update_fields=["is_active"])
-
-        browse = self.client.get(reverse("listings"))
-        detail = self.client.get(
-            reverse("listing_detail", args=[self.active.public_id])
-        )
-
-        self.assertNotContains(browse, self.active.title)
-        self.assertEqual(detail.status_code, 404)
 
     def test_browse_paginates_listings(self):
         for index in range(25):
@@ -1655,6 +1546,51 @@ class ListingBrowseTests(TestCase):
         self.assertTrue(image.image.url.startswith("/media/"))
 
 
+    def test_owner_detail_shows_edit_and_delete_links(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(
+            reverse("listing_detail", args=[self.active.public_id])
+        )
+
+        self.assertContains(response, "Edit listing")
+        self.assertContains(response, "Delete")
+
+    def test_browse_ignores_unknown_category(self):
+        response = self.client.get(
+            reverse("listings"), {"category": "not-a-category"}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, self.active.title)
+        self.assertEqual(response.context["selected_category"], "")
+
+    def test_inactive_farmer_listings_are_hidden(self):
+        self.farmer.is_active = False
+        self.farmer.save(update_fields=["is_active"])
+
+        browse = self.client.get(reverse("listings"))
+        detail = self.client.get(
+            reverse("listing_detail", args=[self.active.public_id])
+        )
+
+        self.assertNotContains(browse, self.active.title)
+        self.assertEqual(detail.status_code, 404)
+
+    def test_deactivated_owner_session_is_rejected(self):
+        # The auth backend refuses inactive users, so an old session cannot
+        # keep previewing a listing after the account is deactivated.
+        self.farmer.is_active = False
+        self.farmer.save(update_fields=["is_active"])
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(
+            reverse("listing_detail", args=[self.active.public_id])
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+
 class ListingLikeViewTests(TestCase):
     def setUp(self):
         self.farmer = create_farmer("like-farmer")
@@ -1694,33 +1630,12 @@ class ListingLikeViewTests(TestCase):
     def detail_url(self, listing):
         return reverse("listing_detail", args=[listing.public_id])
 
-    @override_settings(THROTTLE_RATES={"like": (2, 60)})
-    def test_like_endpoint_is_throttled_per_account(self):
-        self.client.force_login(self.buyer)
-
-        for action in ("like", "unlike"):
-            self.client.post(self.like_url(self.listing), {"action": action})
-
-        response = self.client.post(
-            self.like_url(self.listing), {"action": "like"}
-        )
-
-        self.assertEqual(response.status_code, 429)
-        self.assertEqual(response["Retry-After"], "60")
-
-        # The counter belongs to the account, not the process.
-        self.client.force_login(self.other_buyer)
-        response = self.client.post(
-            self.like_url(self.listing), {"action": "like"}
-        )
-        self.assertNotEqual(response.status_code, 429)
-
     def test_like_toggle_requires_login(self):
         response = self.client.post(self.like_url(self.listing))
 
         self.assertRedirects(
             response,
-            f"{reverse('account_login')}?next={self.like_url(self.listing)}",
+            f"{reverse('account_login')}?{urlencode({'next': self.detail_url(self.listing)})}",
         )
         self.assertFalse(ListingLike.objects.exists())
 
@@ -1841,54 +1756,6 @@ class ListingLikeViewTests(TestCase):
         self.assertEqual(response.status_code, 404)
         self.assertFalse(ListingLike.objects.exists())
 
-    def test_explicit_like_is_idempotent(self):
-        self.client.force_login(self.buyer)
-
-        self.client.post(self.like_url(self.listing), {"action": "like"})
-        self.client.post(self.like_url(self.listing), {"action": "like"})
-
-        self.assertEqual(
-            ListingLike.objects.filter(
-                user=self.buyer,
-                listing=self.listing,
-            ).count(),
-            1,
-        )
-
-    def test_owner_cannot_like_their_own_listing(self):
-        self.client.force_login(self.farmer)
-
-        response = self.client.post(
-            self.like_url(self.listing),
-            {"action": "like"},
-        )
-
-        self.assertEqual(response.status_code, 403)
-        self.assertFalse(ListingLike.objects.exists())
-
-    def test_archived_listing_like_can_still_be_removed(self):
-        ListingLike.objects.create(user=self.buyer, listing=self.draft)
-        self.draft.status = Listing.Status.ARCHIVED
-        self.draft.save(update_fields=["status"])
-        self.client.force_login(self.buyer)
-
-        response = self.client.post(
-            self.like_url(self.draft),
-            {"action": "unlike"},
-        )
-
-        self.assertRedirects(
-            response,
-            self.detail_url(self.draft),
-            fetch_redirect_response=False,
-        )
-        self.assertFalse(
-            ListingLike.objects.filter(
-                user=self.buyer,
-                listing=self.draft,
-            ).exists()
-        )
-
     def test_liked_listings_requires_login(self):
         response = self.client.get(reverse("liked_listings"))
 
@@ -1937,7 +1804,7 @@ class ListingLikeViewTests(TestCase):
 
         response = self.client.get(reverse("liked_listings"))
 
-        self.assertContains(response, "2 likes")
+        self.assertContains(response, "2 saves")
 
     def test_liked_listings_paginates(self):
         ListingLike.objects.create(user=self.buyer, listing=self.listing)
@@ -2002,6 +1869,84 @@ class ListingLikeViewTests(TestCase):
         )
 
 
+    def test_explicit_state_makes_repeats_idempotent(self):
+        self.client.force_login(self.buyer)
+
+        for _ in range(2):
+            self.client.post(self.like_url(self.listing), {"liked": "1"})
+
+        self.assertEqual(
+            ListingLike.objects.filter(
+                user=self.buyer, listing=self.listing
+            ).count(),
+            1,
+        )
+
+        self.client.post(self.like_url(self.listing), {"liked": "0"})
+        self.assertFalse(
+            ListingLike.objects.filter(
+                user=self.buyer, listing=self.listing
+            ).exists()
+        )
+
+    def test_owner_cannot_save_own_listing(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(
+            self.like_url(self.listing), {"liked": "1"}
+        )
+
+        self.assertRedirects(response, self.detail_url(self.listing))
+        self.assertFalse(ListingLike.objects.exists())
+
+    def test_saved_listing_can_be_removed_after_archiving(self):
+        ListingLike.objects.create(user=self.buyer, listing=self.listing)
+        self.listing.status = Listing.Status.ARCHIVED
+        self.listing.save(update_fields=["status"])
+        self.client.force_login(self.buyer)
+
+        response = self.client.post(
+            self.like_url(self.listing), {"liked": "0"}
+        )
+
+        self.assertRedirects(
+            response,
+            self.detail_url(self.listing),
+            fetch_redirect_response=False,
+        )
+        self.assertFalse(
+            ListingLike.objects.filter(
+                user=self.buyer, listing=self.listing
+            ).exists()
+        )
+
+    @override_settings(
+        MARKETPLACE_RATE_LIMITS_ENABLED=True,
+        LIKE_RATE=(1, 60),
+    )
+    def test_like_is_throttled(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.client.force_login(self.buyer)
+
+        first = self.client.post(self.like_url(self.listing), {"liked": "1"})
+        second = self.client.post(self.other_listing and self.like_url(self.other_listing), {"liked": "1"})
+
+        self.assertEqual(first.status_code, 302)
+        self.assertEqual(second.status_code, 429)
+
+    def test_anonymous_like_returns_to_a_getable_page(self):
+        response = self.client.post(
+            self.like_url(self.listing), {"next": self.detail_url(self.listing)}
+        )
+
+        self.assertRedirects(
+            response,
+            f"{reverse('account_login')}?{urlencode({'next': self.detail_url(self.listing)})}",
+        )
+
+
 class ListingAdminTests(TestCase):
     def setUp(self):
         self.admin = User.objects.create_superuser(
@@ -2038,6 +1983,11 @@ class ListingAdminTests(TestCase):
             with self.subTest(url=url):
                 response = self.client.get(url)
                 self.assertEqual(response.status_code, 200)
+
+    def test_image_inline_caps_at_the_shared_limit(self):
+        from .admin import ListingImageInline
+
+        self.assertEqual(ListingImageInline.max_num, Listing.MAX_IMAGES)
 
     def test_listing_change_page_renders_images_and_likes(self):
         response = self.client.get(

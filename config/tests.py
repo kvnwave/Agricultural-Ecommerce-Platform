@@ -1,11 +1,17 @@
+import os
+from unittest import mock
+
 from django.conf import settings
 from django.contrib.staticfiles import finders
+from django.core.cache import cache
 from django.core.exceptions import ImproperlyConfigured
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from storages.backends.s3 import S3Storage
 
 from config import settings as base_settings
+from config.env import env_bool
+from config.throttling import allow as allow_request
 from config.database import (
     database_config,
     direct_database_config,
@@ -101,13 +107,47 @@ class SupabaseStorageOptionsTests(SimpleTestCase):
             self.make_options(endpoint="not-a-url")
 
     def test_blank_credentials_are_rejected(self):
-        for overrides in (
-            {"access_key": ""},
-            {"secret_key": ""},
-        ):
-            with self.subTest(overrides=overrides):
-                with self.assertRaises(ValueError):
-                    self.make_options(**overrides)
+        with self.assertRaises(ValueError):
+            self.make_options(access_key="")
+        with self.assertRaises(ValueError):
+            self.make_options(secret_key="  ")
+
+
+class EnvBoolTests(SimpleTestCase):
+    def test_true_spellings_are_accepted(self):
+        for value in ("1", "true", "TRUE", "Yes", "on", " True "):
+            with self.subTest(value=value):
+                with mock.patch.dict(os.environ, {"FLAG": value}):
+                    self.assertTrue(env_bool("FLAG"))
+
+    def test_false_and_blank_use_the_default(self):
+        for value in ("0", "false", "no", "off"):
+            with self.subTest(value=value):
+                with mock.patch.dict(os.environ, {"FLAG": value}):
+                    self.assertFalse(env_bool("FLAG"))
+                    self.assertFalse(env_bool("FLAG", default=True))
+
+        with mock.patch.dict(os.environ, {"FLAG": "  "}):
+            self.assertFalse(env_bool("FLAG"))
+            self.assertTrue(env_bool("FLAG", default=True))
+
+
+@override_settings(MARKETPLACE_RATE_LIMITS_ENABLED=True)
+class ThrottleTests(SimpleTestCase):
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+
+    def test_limit_is_per_identity(self):
+        self.assertTrue(
+            allow_request("test", "one", limit=1, window=60)
+        )
+        self.assertFalse(
+            allow_request("test", "one", limit=1, window=60)
+        )
+        self.assertTrue(
+            allow_request("test", "two", limit=1, window=60)
+        )
 
 
 class DatabaseConfigTests(SimpleTestCase):
@@ -341,12 +381,7 @@ class TestDatabaseIsolationTests(SimpleTestCase):
             settings.DATABASES["default"]["ENGINE"],
             "django.db.backends.sqlite3",
         )
-        # Local fallback is an absolute path so the SQLite file does not move
-        # with the directory the command was started from.
-        self.assertTrue(base_settings.DATABASE_URL.startswith("sqlite:///"))
-        self.assertTrue(
-            base_settings.DATABASE_URL.endswith("/db.sqlite3")
-        )
+        self.assertEqual(base_settings.DATABASE_URL, "sqlite:///db.sqlite3")
 
 
 class ContentSecurityPolicyTests(TestCase):
@@ -428,6 +463,29 @@ class AdminPathTests(SimpleTestCase):
             reverse("admin:index"),
             f"/{settings.DJANGO_ADMIN_PATH}",
         )
+
+
+class ErrorPageTests(TestCase):
+    def test_404_uses_the_styled_template(self):
+        response = self.client.get("/definitely-not-a-page/")
+
+        self.assertEqual(response.status_code, 404)
+        self.assertContains(response, "We could not find that page", status_code=404)
+
+    def test_403_uses_the_styled_template(self):
+        from accounts.models import User
+
+        buyer = User.objects.create_user(
+            "error-buyer",
+            email="error-buyer@example.com",
+            password="temporary-pass-1",
+        )
+        self.client.force_login(buyer)
+
+        response = self.client.get(reverse("my_listings"))
+
+        self.assertEqual(response.status_code, 403)
+        self.assertContains(response, "You cannot open this page", status_code=403)
 
 
 class StaticFilesTests(SimpleTestCase):
