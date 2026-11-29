@@ -14,6 +14,7 @@ os.environ["SECRET_KEY"] = (
     "test-only-secret-key-that-is-long-enough-for-deploy-checks-1234567890"
 )
 os.environ["ALLOWED_HOSTS"] = "testserver,localhost,127.0.0.1"
+os.environ.setdefault("DJANGO_ADMIN_PATH", "test-control-panel/")
 os.environ["EMAIL_HOST"] = "smtp.test.invalid"
 os.environ["DEFAULT_FROM_EMAIL"] = "test@example.com"
 # Tests must never touch the configured Supabase project. Pin them to a local

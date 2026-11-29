@@ -56,8 +56,18 @@ ALLOWED_HOSTS = [h.strip() for h in os.getenv("ALLOWED_HOSTS", "").split(",") if
 
 # Move the admin off the default path. Set a deployment-specific value and
 # restrict it at the proxy; obscurity alone is not access control.
-_admin_path = os.getenv("DJANGO_ADMIN_PATH", "control-panel/").strip("/")
-DJANGO_ADMIN_PATH = f"{_admin_path or 'control-panel'}/"
+_admin_path = os.getenv("DJANGO_ADMIN_PATH", "").strip("/")
+if not _admin_path:
+    if not DEBUG:
+        raise ImproperlyConfigured(
+            "DJANGO_ADMIN_PATH must be set when DEBUG is False."
+        )
+    _admin_path = "control-panel"
+elif _admin_path == "admin":
+    raise ImproperlyConfigured(
+        "DJANGO_ADMIN_PATH must not use the default 'admin/' path."
+    )
+DJANGO_ADMIN_PATH = f"{_admin_path}/"
 
 # HTTPS deployments behind a proxy or custom domain need their public origin
 # trusted, otherwise Django rejects form posts as cross-site.
@@ -194,9 +204,6 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
-    # DEBUG only: sign anonymous visitors in as a local developer account so
-    # the protected pages can be reviewed. No effect when DEBUG is False.
-    'accounts.middleware.DebugAutoLoginMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
     # Enforces allauth's email-verification and social-login flow state.
@@ -213,6 +220,7 @@ TEMPLATES = [
         'OPTIONS': {
             'context_processors': [
                 'django.template.context_processors.request',
+                'django.template.context_processors.csp',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
             ],
@@ -289,7 +297,7 @@ MEDIA_ROOT = BASE_DIR / "media"
 
 # Bound how much pixel data Pillow will decode for one upload. Forms also
 # reject images above this before applying EXIF orientation.
-Image.MAX_IMAGE_PIXELS = 25_000_000
+Image.MAX_IMAGE_PIXELS = 12_000_000
 
 # A listing accepts five photos. Reject requests carrying more files before
 # Django stores them; the form still checks the per-listing total.
@@ -328,8 +336,8 @@ if SUPABASE_S3_ENDPOINT:
         ),
     }
 
-# Content Security Policy. Report-only until production reports show no
-# breakage; then copy this into SECURE_CSP to enforce it.
+# Content Security Policy. Nonces authorize the listing form's inline script,
+# and violations are reported to /csp-report/.
 csp_image_sources = [CSP.SELF, "https://*.googleusercontent.com"]
 if SUPABASE_S3_ENDPOINT:
     csp_endpoint = urlparse(SUPABASE_S3_ENDPOINT)
@@ -341,8 +349,9 @@ if SUPABASE_S3_CUSTOM_DOMAIN:
     csp_domain = urlparse(csp_domain)
     csp_image_sources.append(f"{csp_domain.scheme}://{csp_domain.netloc}")
 
-SECURE_CSP_REPORT_ONLY = {
+SECURE_CSP = {
     "default-src": [CSP.SELF],
+    "script-src": [CSP.SELF, CSP.NONCE],
     "img-src": csp_image_sources,
     # The listing form geocodes meet-up locations (Nominatim) and finds
     # nearby markets (Overpass) from the browser.
@@ -353,6 +362,7 @@ SECURE_CSP_REPORT_ONLY = {
     ],
     "object-src": [CSP.NONE],
     "base-uri": [CSP.SELF],
+    "report-uri": ["/csp-report/"],
 }
 
 # Email
