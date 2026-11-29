@@ -39,6 +39,11 @@ urlpatterns = [
         accounts_views.username_change,
         name='username_change',
     ),
+    path(
+        'accounts/become-farmer/',
+        accounts_views.become_farmer,
+        name='become_farmer',
+    ),
     # Roles must be chosen before allauth starts a social OAuth handshake.
     path(
         'accounts/social/<str:provider>/start/<str:role>/',

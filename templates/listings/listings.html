@@ -11,10 +11,12 @@
           <a href="{% url 'liked_listings' %}" class="text-leaf-deep underline hover:text-leaf">
             Saved listings
           </a>
+          {% if user.profile.role == 'farmer' %}
+            <a href="{% url 'my_listings' %}" class="text-leaf-deep underline hover:text-leaf">
+              Sell produce
+            </a>
+          {% endif %}
         {% endif %}
-        <a href="{% url 'my_listings' %}" class="text-leaf-deep underline hover:text-leaf">
-          Sell produce
-        </a>
       </div>
     </div>
 
