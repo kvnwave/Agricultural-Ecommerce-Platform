@@ -1,0 +1,8 @@
+{{ notification.title }}
+
+{% if notification.body %}{{ notification.body }}
+
+{% endif %}Open the conversation: {{ url }}
+
+You are receiving this because someone sent you a message on the marketplace.
+Turn these emails off in your profile: {{ profile_url }}

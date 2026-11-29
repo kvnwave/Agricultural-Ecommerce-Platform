@@ -16,12 +16,13 @@ A Django marketplace for agricultural products. Farmers post produce listings. B
 | Sold-out status with restock note | Done |
 | Marketplace frontend templates | Done |
 | Buyer/farmer chat | Done |
-| Notifications (email, SMS) | Planned |
+| Notifications (in-app + email outbox) | Backend done; SMS deferred |
 
-`notifications` is a placeholder app for now: the view and login-gated
-placeholder template exist, but the feature is not built. Chat is a live
-WebSocket conversation between a buyer and a listing's farmer; `chat/notify.py`
-is the empty hook where email or SMS delivery will go.
+Chat is a live WebSocket conversation between a buyer and a listing's farmer.
+A new message creates an in-app notification for the recipient and queues at
+most one email per conversation per 10 minutes. `chat/notify.py` only writes
+rows; a management command drains the email outbox, so SMTP latency never
+delays the WebSocket broadcast.
 
 ## Stack
 
@@ -147,6 +148,10 @@ Local development prints email to the console. Production requires:
 | `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | SMTP credentials, if required. |
 | `EMAIL_USE_TLS`, `EMAIL_USE_SSL` | STARTTLS (default) or implicit TLS. Set only one. |
 
+Notification email is queued in the database. Run
+`python manage.py send_notification_emails` from a scheduler every 1–2 minutes;
+until then, in-app notifications work but email stays queued.
+
 ## Google Login
 
 In Google Cloud Console, create a Web OAuth client and add these redirect URIs:
@@ -177,7 +182,7 @@ Social signup goes through `/accounts/social/<provider>/start/<role>/` so the us
 | `/chat/<uuid>/` | One conversation with its last 50 messages |
 | `/chat/start/<listing-uuid>/` | Start or reopen a conversation about a listing (POST, buyers) |
 | `/chat/<uuid>/history/` | Message JSON for the browser script (`before`/`after` cursor) |
-| `/notifications/` | Login-gated placeholder |
+| `/notifications/` | Your notifications (login required) |
 | `/control-panel/` | Django admin (staff; path configurable) |
 
 Browse filters: `q`, `category`, `condition`, `pricing` (`free` or `paid`), `page`.
@@ -200,7 +205,7 @@ config/          Settings, URLs, storage helper
 accounts/        Custom user, profile, signup
 listings/        Categories, listings, images, likes
 chat/            Buyer/farmer conversations, consumer, and WebSocket route
-notifications/   Placeholder view
+notifications/   In-app notifications and email outbox
 templates/       Base shell, marketplace pages, auth pages, and profile pages
 assets/          Tailwind source
 static/          Built CSS and vendored JavaScript

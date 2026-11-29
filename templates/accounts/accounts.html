@@ -85,6 +85,13 @@
             <p class="mt-1.5 text-sm text-red-600">{{ error }}</p>
           {% endfor %}
         </div>
+        <label for="{{ form.email_notifications.id_for_label }}" class="flex items-center gap-2.5 text-sm text-ink">
+          {{ form.email_notifications }}
+          <span>{{ form.email_notifications.label }}</span>
+        </label>
+        {% for error in form.email_notifications.errors %}
+          <p class="mt-1.5 text-sm text-red-600">{{ error }}</p>
+        {% endfor %}
         <label for="{{ form.show_google_avatar.id_for_label }}" class="flex items-center gap-2.5 text-sm text-ink">
           {{ form.show_google_avatar }}
           <span>{{ form.show_google_avatar.label }}</span>

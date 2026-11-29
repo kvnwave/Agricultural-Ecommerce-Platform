@@ -211,9 +211,15 @@ class ProfileForm(forms.ModelForm):
 
     class Meta:
         model = Profile
-        fields = ("display_name", "avatar", "show_google_avatar")
+        fields = (
+            "display_name",
+            "avatar",
+            "email_notifications",
+            "show_google_avatar",
+        )
         labels = {
             "display_name": "Display name",
+            "email_notifications": "Email me when someone messages me",
             "show_google_avatar": "Use my Google profile photo when no photo is uploaded",
         }
         widgets = {
@@ -229,6 +235,9 @@ class ProfileForm(forms.ModelForm):
                     "maxlength": "60",
                     "autocomplete": "organization",
                 }
+            ),
+            "email_notifications": forms.CheckboxInput(
+                attrs={"class": "h-4 w-4 rounded border-mist text-leaf focus:ring-leaf"}
             ),
             "show_google_avatar": forms.CheckboxInput(
                 attrs={"class": "h-4 w-4 rounded border-mist text-leaf focus:ring-leaf"}
