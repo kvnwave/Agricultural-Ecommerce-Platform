@@ -816,7 +816,7 @@ seed-as-data-migration convention.
 | Field | Type | Notes |
 | --- | --- | --- |
 | `public_id` | char(16), unique | Hardcoded URL-safe ID from the seed; generated for admin-created categories. Use it in category URLs, never the numeric `id`. |
-| `name` | char(100), unique | English goods name with the Tagalog counterpart in parentheses where local farmers use one (`Bitter Melon (Ampalaya)`); unique across parents and subcategories. |
+| `name` | char(100), unique | English goods name; the local market word follows in parentheses only when the English name is uncommon locally (`Bitter Melon (Ampalaya)`, `Water Spinach (Kangkong)`). Everyday terms are English only (`Tomato`, `Rice`, `Animal Feed`). Unique across parents and subcategories. |
 | `slug` | slug(100), unique | Human-readable and globally unique; generated from the name when blank. Use `category.slug` for the browse `category` query parameter. |
 | `parent` | FK `Category`, nullable | `None` for a parent category, set for a subcategory. Protected while children exist. |
 
@@ -825,9 +825,12 @@ cereals, legumes and beans, nuts and seeds, herbs and spices, mushrooms, meat,
 poultry, eggs, fish, shellfish and crustaceans, dried and processed seafood,
 animal feed, seeds and planting material, farm inputs, processed farm products,
 and honey and bee products. Identifiers are frozen; changing the tree needs a
-new data migration rather than editing the seeded rows. Display names use
-`English (Tagalog)` for goods whose English name is uncommon locally; slugs
-stay English so category URLs and the browse `category` filter do not change.
+new data migration rather than editing the seeded rows
+(`0010_category_tagalog_names`, `0011_plain_english_category_names`). Display
+names are English; a local market word in parentheses is kept only when the
+English name is uncommon locally (bitter melon, water spinach, round scad),
+never for everyday terms such as tomato, rice, or animal feed. Slugs stay
+English so category URLs and the browse `category` filter do not change.
 
 The old seed created Rice, Corn, Tomato, Eggplant, Banana, Mango, Coconut, and
 Leafy Greens. The new seed adopts the matching rows by name, so listings stay

@@ -1,34 +1,37 @@
 """Seed taxonomy of goods farmers sell in Philippine wet markets.
 
 The tree is two levels deep: a parent category (for example
-"Vegetables (Gulay)") and its subcategories ("Tomato (Kamatis)",
-"Okra"). Names are English with the common Tagalog counterpart in
-parentheses where local buyers and farmers use it. Slugs stay English
-and globally unique, and every category carries a hardcoded URL-safe
-public ID so its URL never depends on the slug or the database primary
-key.
+"Vegetables") and its subcategories ("Tomato", "Okra"). Names are
+English; the local market word follows in parentheses only when the
+English name is uncommon locally ("Bitter Melon (Ampalaya)", "Water
+Spinach (Kangkong)"). Everyday terms stay English only ("Animal
+Feed", "Tomato", "Rice"). Slugs stay English and globally unique, and
+every category carries a hardcoded URL-safe public ID so its URL never
+depends on the slug or the database primary key.
 
 This module is input to ``0009_seed_category_tree``; the existing
 seed migration convention in this project is a data migration, so
 changes to the taxonomy need their own migration instead of editing
-this list in place. The id and slug values are frozen here so a
-rebuild from an empty database seeds the same identifiers.
+this list in place. ``0010_category_tagalog_names`` and
+``0011_plain_english_category_names`` replay ``name`` onto existing
+rows. The id and slug values are frozen here so a rebuild from an
+empty database seeds the same identifiers.
 """
 
 CATEGORY_TREE = [
     {
         "id": "rmA0EMho",
-        "name": "Vegetables (Gulay)",
+        "name": "Vegetables",
         "slug": "vegetables",
         "children": [
             {
                 "id": "gz2lUkTr",
-                "name": "Tomato (Kamatis)",
+                "name": "Tomato",
                 "slug": "tomato",
             },
             {
                 "id": "gANowTlM",
-                "name": "Eggplant (Talong)",
+                "name": "Eggplant",
                 "slug": "eggplant",
             },
             {
@@ -43,7 +46,7 @@ CATEGORY_TREE = [
             },
             {
                 "id": "o0mK3nuW",
-                "name": "Squash (Kalabasa)",
+                "name": "Squash",
                 "slug": "squash",
             },
             {
@@ -53,22 +56,22 @@ CATEGORY_TREE = [
             },
             {
                 "id": "KAbgD8I1",
-                "name": "Cucumber (Pipino)",
+                "name": "Cucumber",
                 "slug": "cucumber",
             },
             {
                 "id": "BsLmSrhr",
-                "name": "Radish (Labanos)",
+                "name": "Radish",
                 "slug": "radish",
             },
             {
                 "id": "ujyaEFJt",
-                "name": "Carrot (Karot)",
+                "name": "Carrot",
                 "slug": "carrot",
             },
             {
                 "id": "llPYRHZ_",
-                "name": "Cabbage (Repolyo)",
+                "name": "Cabbage",
                 "slug": "cabbage",
             },
             {
@@ -103,17 +106,17 @@ CATEGORY_TREE = [
             },
             {
                 "id": "U7P7aeiR",
-                "name": "Lettuce (Letsugas)",
+                "name": "Lettuce",
                 "slug": "lettuce",
             },
             {
                 "id": "CKglZCQr",
-                "name": "Broccoli (Brokoli)",
+                "name": "Broccoli",
                 "slug": "broccoli",
             },
             {
                 "id": "azZE0bj9",
-                "name": "Cauliflower (Kuliplor)",
+                "name": "Cauliflower",
                 "slug": "cauliflower",
             },
             {
@@ -153,17 +156,17 @@ CATEGORY_TREE = [
             },
             {
                 "id": "iTQqyXxT",
-                "name": "Garden Peas (Gisantes)",
+                "name": "Garden Peas",
                 "slug": "garden-peas",
             },
             {
                 "id": "zLJactIi",
-                "name": "Bell Pepper (Siling Bilog)",
+                "name": "Bell Pepper",
                 "slug": "bell-pepper",
             },
             {
                 "id": "LitDY2SN",
-                "name": "Chili Pepper (Sili)",
+                "name": "Chili Pepper",
                 "slug": "chili-pepper",
             },
             {
@@ -183,17 +186,17 @@ CATEGORY_TREE = [
             },
             {
                 "id": "RrSNKi9H",
-                "name": "Bamboo Shoots (Labong)",
+                "name": "Bamboo Shoots",
                 "slug": "bamboo-shoots",
             },
             {
                 "id": "ta_rS3nB",
-                "name": "Banana Blossom (Bulaklak ng Saging)",
+                "name": "Banana Blossom",
                 "slug": "banana-blossom",
             },
             {
                 "id": "JcC8K4t0",
-                "name": "Bean Sprouts (Togue)",
+                "name": "Bean Sprouts",
                 "slug": "bean-sprouts",
             },
             {
@@ -218,7 +221,7 @@ CATEGORY_TREE = [
             },
             {
                 "id": "gNzRVwr9",
-                "name": "Spring Onion (Dahon ng Sibuyas)",
+                "name": "Spring Onion",
                 "slug": "spring-onion",
             },
             {
@@ -233,39 +236,39 @@ CATEGORY_TREE = [
             },
             {
                 "id": "aWNcAGa7",
-                "name": "Sweet Potato Tops (Talbos ng Kamote)",
+                "name": "Sweet Potato Tops",
                 "slug": "sweet-potato-tops",
             },
             {
                 "id": "w3p2ry7N",
-                "name": "Cassava Leaves (Dahon ng Kamoteng Kahoy)",
+                "name": "Cassava Leaves",
                 "slug": "cassava-leaves",
             },
         ],
     },
     {
         "id": "8lunTRVU",
-        "name": "Fruits (Prutas)",
+        "name": "Fruits",
         "slug": "fruits",
         "children": [
             {
                 "id": "a_CJH0Zr",
-                "name": "Banana (Saging)",
+                "name": "Banana",
                 "slug": "banana",
             },
             {
                 "id": "q25csY_D",
-                "name": "Mango (Mangga)",
+                "name": "Mango",
                 "slug": "mango",
             },
             {
                 "id": "ma5knINp",
-                "name": "Coconut (Niyog)",
+                "name": "Coconut",
                 "slug": "coconut",
             },
             {
                 "id": "7LN0bxeq",
-                "name": "Pineapple (Pinya)",
+                "name": "Pineapple",
                 "slug": "pineapple",
             },
             {
@@ -275,7 +278,7 @@ CATEGORY_TREE = [
             },
             {
                 "id": "wqQ6zfpb",
-                "name": "Watermelon (Pakwan)",
+                "name": "Watermelon",
                 "slug": "watermelon",
             },
             {
@@ -290,17 +293,17 @@ CATEGORY_TREE = [
             },
             {
                 "id": "Jm-GBt8K",
-                "name": "Pomelo (Suha)",
+                "name": "Pomelo",
                 "slug": "pomelo",
             },
             {
                 "id": "bpZ81qVD",
-                "name": "Guava (Bayabas)",
+                "name": "Guava",
                 "slug": "guava",
             },
             {
                 "id": "zGhIEE3e",
-                "name": "Avocado (Abokado)",
+                "name": "Avocado",
                 "slug": "avocado",
             },
             {
@@ -310,7 +313,7 @@ CATEGORY_TREE = [
             },
             {
                 "id": "ENAJzv_r",
-                "name": "Jackfruit (Langka)",
+                "name": "Jackfruit",
                 "slug": "jackfruit",
             },
             {
@@ -375,7 +378,7 @@ CATEGORY_TREE = [
             },
             {
                 "id": "hYnw4YDM",
-                "name": "Tamarind (Sampalok)",
+                "name": "Tamarind",
                 "slug": "tamarind",
             },
             {
@@ -390,17 +393,17 @@ CATEGORY_TREE = [
             },
             {
                 "id": "gKvYHGin",
-                "name": "Grapes (Ubas)",
+                "name": "Grapes",
                 "slug": "grapes",
             },
             {
                 "id": "PIN56qkp",
-                "name": "Mandarin Orange (Dalanghita)",
+                "name": "Mandarin Orange",
                 "slug": "mandarin-orange",
             },
             {
                 "id": "O0WMS0au",
-                "name": "Sweet Orange (Kahel)",
+                "name": "Sweet Orange",
                 "slug": "sweet-orange",
             },
             {
@@ -412,22 +415,22 @@ CATEGORY_TREE = [
     },
     {
         "id": "RlHz3qlk",
-        "name": "Root Crops and Tubers (Lamang-ugat)",
+        "name": "Root Crops and Tubers",
         "slug": "root-crops-and-tubers",
         "children": [
             {
                 "id": "u_EVt7oE",
-                "name": "Sweet Potato (Kamote)",
+                "name": "Sweet Potato",
                 "slug": "sweet-potato",
             },
             {
                 "id": "F_t1LEgh",
-                "name": "Cassava (Kamoteng Kahoy)",
+                "name": "Cassava",
                 "slug": "cassava",
             },
             {
                 "id": "YDC1mohp",
-                "name": "Taro (Gabi)",
+                "name": "Taro",
                 "slug": "taro",
             },
             {
@@ -452,7 +455,7 @@ CATEGORY_TREE = [
             },
             {
                 "id": "Z-RPrNrq",
-                "name": "Potato (Patatas)",
+                "name": "Potato",
                 "slug": "potato",
             },
             {
@@ -464,27 +467,27 @@ CATEGORY_TREE = [
     },
     {
         "id": "XWEFfe0e",
-        "name": "Grains and Cereals (Butil)",
+        "name": "Grains and Cereals",
         "slug": "grains-and-cereals",
         "children": [
             {
                 "id": "RFY8FZGJ",
-                "name": "Rice (Bigas)",
+                "name": "Rice",
                 "slug": "rice",
             },
             {
                 "id": "TsFHgl6Z",
-                "name": "Corn (Mais)",
+                "name": "Corn",
                 "slug": "corn",
             },
             {
                 "id": "PWcpTkZc",
-                "name": "Glutinous Rice (Malagkit)",
+                "name": "Glutinous Rice",
                 "slug": "glutinous-rice",
             },
             {
                 "id": "LCtX9Hi1",
-                "name": "Brown Rice (Kayumangging Bigas)",
+                "name": "Brown Rice",
                 "slug": "brown-rice",
             },
             {
@@ -499,22 +502,22 @@ CATEGORY_TREE = [
             },
             {
                 "id": "ukyLH3F3",
-                "name": "White Corn (Mais na Puti)",
+                "name": "White Corn",
                 "slug": "white-corn",
             },
             {
                 "id": "xFmAL2ey",
-                "name": "Yellow Corn (Mais na Dilaw)",
+                "name": "Yellow Corn",
                 "slug": "yellow-corn",
             },
             {
                 "id": "_6bFnf01",
-                "name": "Sweet Corn (Mais na Matamis)",
+                "name": "Sweet Corn",
                 "slug": "sweet-corn",
             },
             {
                 "id": "BcEiUzIu",
-                "name": "Corn Grits (Giniling na Mais)",
+                "name": "Corn Grits",
                 "slug": "corn-grits",
             },
             {
@@ -529,7 +532,7 @@ CATEGORY_TREE = [
             },
             {
                 "id": "t8DV5OPC",
-                "name": "Wheat (Trigo)",
+                "name": "Wheat",
                 "slug": "wheat",
             },
             {
@@ -551,17 +554,17 @@ CATEGORY_TREE = [
     },
     {
         "id": "LdbnPZ1Z",
-        "name": "Legumes and Beans (Munggo at Patani)",
+        "name": "Legumes and Beans",
         "slug": "legumes-and-beans",
         "children": [
             {
                 "id": "-foVy354",
-                "name": "Mung Bean (Munggo)",
+                "name": "Mung Bean",
                 "slug": "mung-bean",
             },
             {
                 "id": "GoaOHUj1",
-                "name": "Soybean (Soya)",
+                "name": "Soybean",
                 "slug": "soybean",
             },
             {
@@ -581,7 +584,7 @@ CATEGORY_TREE = [
             },
             {
                 "id": "6mXqGiSq",
-                "name": "Kidney Bean (Habichuelas)",
+                "name": "Kidney Bean",
                 "slug": "kidney-bean",
             },
             {
@@ -593,17 +596,17 @@ CATEGORY_TREE = [
     },
     {
         "id": "cl1vMkXn",
-        "name": "Nuts and Seeds (Mani at Binhi)",
+        "name": "Nuts and Seeds",
         "slug": "nuts-and-seeds",
         "children": [
             {
                 "id": "LSZeksJn",
-                "name": "Peanut (Mani)",
+                "name": "Peanut",
                 "slug": "peanut",
             },
             {
                 "id": "WuaJy9dH",
-                "name": "Cashew (Kasuy)",
+                "name": "Cashew",
                 "slug": "cashew",
             },
             {
@@ -613,54 +616,54 @@ CATEGORY_TREE = [
             },
             {
                 "id": "UM6aBQzK",
-                "name": "Sesame Seeds (Linga)",
+                "name": "Sesame Seeds",
                 "slug": "sesame-seeds",
             },
             {
                 "id": "_2Xxcpmj",
-                "name": "Sunflower Seeds (Buto ng Mirasol)",
+                "name": "Sunflower Seeds",
                 "slug": "sunflower-seeds",
             },
             {
                 "id": "zhJZHNRs",
-                "name": "Pumpkin Seeds (Buto ng Kalabasa)",
+                "name": "Pumpkin Seeds",
                 "slug": "pumpkin-seeds",
             },
         ],
     },
     {
         "id": "yA-VzeBa",
-        "name": "Herbs and Spices (Yerba at Pampalasa)",
+        "name": "Herbs and Spices",
         "slug": "herbs-and-spices",
         "children": [
             {
                 "id": "9qAK0oik",
-                "name": "Garlic (Bawang)",
+                "name": "Garlic",
                 "slug": "garlic",
             },
             {
                 "id": "I7zkiXA2",
-                "name": "Onion (Sibuyas)",
+                "name": "Onion",
                 "slug": "onion",
             },
             {
                 "id": "qXJpTJ49",
-                "name": "Shallot (Sibuyas Tagalog)",
+                "name": "Shallot",
                 "slug": "shallot",
             },
             {
                 "id": "eao3XzQo",
-                "name": "Ginger (Luya)",
+                "name": "Ginger",
                 "slug": "ginger",
             },
             {
                 "id": "YRAXmoQO",
-                "name": "Turmeric (Luyang Dilaw)",
+                "name": "Turmeric",
                 "slug": "turmeric",
             },
             {
                 "id": "MIW_E4Ju",
-                "name": "Lemongrass (Tanglad)",
+                "name": "Lemongrass",
                 "slug": "lemongrass",
             },
             {
@@ -670,12 +673,12 @@ CATEGORY_TREE = [
             },
             {
                 "id": "FzKRxoLf",
-                "name": "Basil (Balanoy)",
+                "name": "Basil",
                 "slug": "basil",
             },
             {
                 "id": "nqPfgegW",
-                "name": "Mint (Yerba Buena)",
+                "name": "Mint",
                 "slug": "mint",
             },
             {
@@ -695,22 +698,22 @@ CATEGORY_TREE = [
             },
             {
                 "id": "8kOqzNuY",
-                "name": "Parsley (Perehil)",
+                "name": "Parsley",
                 "slug": "parsley",
             },
             {
                 "id": "_y_s13n9",
-                "name": "Coriander (Wansoy)",
+                "name": "Coriander",
                 "slug": "coriander",
             },
             {
                 "id": "ZSUjWMa9",
-                "name": "Bay Leaf (Laurel)",
+                "name": "Bay Leaf",
                 "slug": "bay-leaf",
             },
             {
                 "id": "ucaPw7Pm",
-                "name": "Black Pepper (Paminta)",
+                "name": "Black Pepper",
                 "slug": "black-pepper",
             },
             {
@@ -732,7 +735,7 @@ CATEGORY_TREE = [
     },
     {
         "id": "tQDEHIuf",
-        "name": "Mushrooms (Kabute)",
+        "name": "Mushrooms",
         "slug": "mushrooms",
         "children": [
             {
@@ -764,32 +767,32 @@ CATEGORY_TREE = [
     },
     {
         "id": "LtYiFpdj",
-        "name": "Meat (Karne)",
+        "name": "Meat",
         "slug": "meat",
         "children": [
             {
                 "id": "GCsjta7A",
-                "name": "Pork (Baboy)",
+                "name": "Pork",
                 "slug": "pork",
             },
             {
                 "id": "_uwMMlwi",
-                "name": "Beef (Baka)",
+                "name": "Beef",
                 "slug": "beef",
             },
             {
                 "id": "mJwTU49W",
-                "name": "Carabao Meat (Karne ng Kalabaw)",
+                "name": "Carabao Meat",
                 "slug": "carabao-meat",
             },
             {
                 "id": "VWI0Ip8a",
-                "name": "Goat Meat (Karne ng Kambing)",
+                "name": "Goat Meat",
                 "slug": "goat-meat",
             },
             {
                 "id": "uGpcwU3b",
-                "name": "Pork Belly (Liempo)",
+                "name": "Pork Belly",
                 "slug": "pork-belly",
             },
             {
@@ -799,12 +802,12 @@ CATEGORY_TREE = [
             },
             {
                 "id": "UUX2Prft",
-                "name": "Pork Shoulder (Kasim)",
+                "name": "Pork Shoulder",
                 "slug": "pork-shoulder",
             },
             {
                 "id": "xTV6bk0D",
-                "name": "Pork Head (Ulo ng Baboy)",
+                "name": "Pork Head",
                 "slug": "pork-head",
             },
             {
@@ -819,7 +822,7 @@ CATEGORY_TREE = [
             },
             {
                 "id": "ONac8K4l",
-                "name": "Beef Loin (Lomo)",
+                "name": "Beef Loin",
                 "slug": "beef-loin",
             },
             {
@@ -829,12 +832,12 @@ CATEGORY_TREE = [
             },
             {
                 "id": "vhCK6kIM",
-                "name": "Beef Flank (Tagiliran)",
+                "name": "Beef Flank",
                 "slug": "beef-flank",
             },
             {
                 "id": "x9GbCDoJ",
-                "name": "Beef Tongue (Dila ng Baka)",
+                "name": "Beef Tongue",
                 "slug": "beef-tongue",
             },
             {
@@ -846,32 +849,32 @@ CATEGORY_TREE = [
     },
     {
         "id": "NkEkT-r7",
-        "name": "Poultry (Manok)",
+        "name": "Poultry",
         "slug": "poultry",
         "children": [
             {
                 "id": "FNNLsUi9",
-                "name": "Whole Chicken (Buong Manok)",
+                "name": "Whole Chicken",
                 "slug": "whole-chicken",
             },
             {
                 "id": "i8JjXKLd",
-                "name": "Chicken Breast (Pecho)",
+                "name": "Chicken Breast",
                 "slug": "chicken-breast",
             },
             {
                 "id": "BUZPMWRL",
-                "name": "Chicken Drumstick (Hita)",
+                "name": "Chicken Drumstick",
                 "slug": "chicken-drumstick",
             },
             {
                 "id": "iyJi4BJJ",
-                "name": "Chicken Wings (Pakpak)",
+                "name": "Chicken Wings",
                 "slug": "chicken-wings",
             },
             {
                 "id": "UPzc5r_g",
-                "name": "Chicken Feet (Pa-a)",
+                "name": "Chicken Feet",
                 "slug": "chicken-feet",
             },
             {
@@ -881,44 +884,44 @@ CATEGORY_TREE = [
             },
             {
                 "id": "_0fMBq_g",
-                "name": "Duck Meat (Karne ng Itik)",
+                "name": "Duck Meat",
                 "slug": "duck-meat",
             },
             {
                 "id": "YbB0dxS7",
-                "name": "Turkey (Pabo)",
+                "name": "Turkey",
                 "slug": "turkey",
             },
             {
                 "id": "g8McHeSC",
-                "name": "Quail (Pugo)",
+                "name": "Quail",
                 "slug": "quail",
             },
         ],
     },
     {
         "id": "O9OD9BcG",
-        "name": "Eggs (Itlog)",
+        "name": "Eggs",
         "slug": "eggs",
         "children": [
             {
                 "id": "y0UoG5Hm",
-                "name": "Chicken Egg (Itlog ng Manok)",
+                "name": "Chicken Egg",
                 "slug": "chicken-egg",
             },
             {
                 "id": "kO9IYAc6",
-                "name": "Duck Egg (Itlog ng Itik)",
+                "name": "Duck Egg",
                 "slug": "duck-egg",
             },
             {
                 "id": "2tq7XONM",
-                "name": "Quail Egg (Itlog ng Pugo)",
+                "name": "Quail Egg",
                 "slug": "quail-egg",
             },
             {
                 "id": "6xZKPr7B",
-                "name": "Salted Duck Egg (Itlog na Maalat)",
+                "name": "Salted Duck Egg",
                 "slug": "salted-duck-egg",
             },
             {
@@ -930,7 +933,7 @@ CATEGORY_TREE = [
     },
     {
         "id": "sE5xyFG8",
-        "name": "Fish (Isda)",
+        "name": "Fish",
         "slug": "fish",
         "children": [
             {
@@ -980,12 +983,12 @@ CATEGORY_TREE = [
             },
             {
                 "id": "NMGC5GMe",
-                "name": "Anchovy (Dilis)",
+                "name": "Anchovy",
                 "slug": "anchovy",
             },
             {
                 "id": "GWAzoDVu",
-                "name": "Sardine (Tamban)",
+                "name": "Sardine",
                 "slug": "sardine",
             },
             {
@@ -995,7 +998,7 @@ CATEGORY_TREE = [
             },
             {
                 "id": "8UJQ7vMX",
-                "name": "Catfish (Hito)",
+                "name": "Catfish",
                 "slug": "catfish",
             },
             {
@@ -1057,17 +1060,17 @@ CATEGORY_TREE = [
     },
     {
         "id": "rOdKMO3N",
-        "name": "Shellfish and Crustaceans (Kabibe at Hipon)",
+        "name": "Shellfish and Crustaceans",
         "slug": "shellfish-and-crustaceans",
         "children": [
             {
                 "id": "1WGyNCo4",
-                "name": "Shrimp (Hipon)",
+                "name": "Shrimp",
                 "slug": "shrimp",
             },
             {
                 "id": "8p4uuOu4",
-                "name": "Prawn (Sugpo)",
+                "name": "Prawn",
                 "slug": "prawn",
             },
             {
@@ -1087,7 +1090,7 @@ CATEGORY_TREE = [
             },
             {
                 "id": "pp4gaszP",
-                "name": "Squid (Pusit)",
+                "name": "Squid",
                 "slug": "squid",
             },
             {
@@ -1097,7 +1100,7 @@ CATEGORY_TREE = [
             },
             {
                 "id": "dxjb6lxo",
-                "name": "Octopus (Pugita)",
+                "name": "Octopus",
                 "slug": "octopus",
             },
             {
@@ -1107,22 +1110,22 @@ CATEGORY_TREE = [
             },
             {
                 "id": "25GSQLH6",
-                "name": "Oyster (Talaba)",
+                "name": "Oyster",
                 "slug": "oyster",
             },
             {
                 "id": "UgQfERYn",
-                "name": "Clam (Halaan)",
+                "name": "Clam",
                 "slug": "clam",
             },
             {
                 "id": "md3lMZKd",
-                "name": "Scallop (Kabibe)",
+                "name": "Scallop",
                 "slug": "scallop",
             },
             {
                 "id": "1TmjFGYJ",
-                "name": "Snail (Kuhol)",
+                "name": "Snail",
                 "slug": "snail",
             },
             {
@@ -1134,49 +1137,49 @@ CATEGORY_TREE = [
     },
     {
         "id": "JKyXRHah",
-        "name": "Dried and Processed Seafood (Tuyo at Pinroseso)",
+        "name": "Dried and Processed Seafood",
         "slug": "dried-and-processed-seafood",
         "children": [
             {
                 "id": "ngzBZ-T6",
-                "name": "Dried Fish (Tuyo)",
+                "name": "Dried Fish",
                 "slug": "dried-fish",
             },
             {
                 "id": "UQrw_LTq",
-                "name": "Smoked Fish (Tinapa)",
+                "name": "Smoked Fish",
                 "slug": "smoked-fish",
             },
             {
                 "id": "b4vO-_7-",
-                "name": "Dried Anchovy (Tuyong Dilis)",
+                "name": "Dried Anchovy",
                 "slug": "dried-anchovy",
             },
             {
                 "id": "Xwvwimgh",
-                "name": "Dried Shrimp (Hibe)",
+                "name": "Dried Shrimp",
                 "slug": "dried-shrimp",
             },
             {
                 "id": "27hGdOrD",
-                "name": "Fish Sauce (Patis)",
+                "name": "Fish Sauce",
                 "slug": "fish-sauce",
             },
             {
                 "id": "wGzFlqHS",
-                "name": "Shrimp Paste (Bagoong)",
+                "name": "Shrimp Paste",
                 "slug": "shrimp-paste",
             },
             {
                 "id": "N5ETPYIB",
-                "name": "Dried Squid (Tuyong Pusit)",
+                "name": "Dried Squid",
                 "slug": "dried-squid",
             },
         ],
     },
     {
         "id": "ShKHokt2",
-        "name": "Animal Feed (Pakain ng Hayop)",
+        "name": "Animal Feed",
         "slug": "animal-feed",
         "children": [
             {
@@ -1206,7 +1209,7 @@ CATEGORY_TREE = [
             },
             {
                 "id": "hgvDGJEH",
-                "name": "Molasses (Melasa)",
+                "name": "Molasses",
                 "slug": "molasses",
             },
             {
@@ -1221,22 +1224,22 @@ CATEGORY_TREE = [
             },
             {
                 "id": "enRR0wSv",
-                "name": "Poultry Feed (Pakain ng Manok)",
+                "name": "Poultry Feed",
                 "slug": "poultry-feed",
             },
             {
                 "id": "eJMfDwho",
-                "name": "Swine Feed (Pakain ng Baboy)",
+                "name": "Swine Feed",
                 "slug": "swine-feed",
             },
             {
                 "id": "Djt0QspR",
-                "name": "Cattle Feed (Pakain ng Baka)",
+                "name": "Cattle Feed",
                 "slug": "cattle-feed",
             },
             {
                 "id": "qpSNqrnu",
-                "name": "Fish Feed (Pakain ng Isda)",
+                "name": "Fish Feed",
                 "slug": "fish-feed",
             },
             {
@@ -1248,42 +1251,42 @@ CATEGORY_TREE = [
     },
     {
         "id": "HNlwE31S",
-        "name": "Seeds and Planting Material (Binhi at Pananim)",
+        "name": "Seeds and Planting Material",
         "slug": "seeds-and-planting-material",
         "children": [
             {
                 "id": "J-sqVfBH",
-                "name": "Rice Seeds (Binhi ng Palay)",
+                "name": "Rice Seeds",
                 "slug": "rice-seeds",
             },
             {
                 "id": "TdP62RKr",
-                "name": "Corn Seeds (Binhi ng Mais)",
+                "name": "Corn Seeds",
                 "slug": "corn-seeds",
             },
             {
                 "id": "H3lkwnCx",
-                "name": "Vegetable Seeds (Binhi ng Gulay)",
+                "name": "Vegetable Seeds",
                 "slug": "vegetable-seeds",
             },
             {
                 "id": "WK7HY4l5",
-                "name": "Legume Seeds (Binhi ng Butil)",
+                "name": "Legume Seeds",
                 "slug": "legume-seeds",
             },
             {
                 "id": "-VnVYFdP",
-                "name": "Fruit Tree Seedlings (Punla ng Prutas)",
+                "name": "Fruit Tree Seedlings",
                 "slug": "fruit-tree-seedlings",
             },
             {
                 "id": "fXhVqNwS",
-                "name": "Coconut Seedlings (Punla ng Niyog)",
+                "name": "Coconut Seedlings",
                 "slug": "coconut-seedlings",
             },
             {
                 "id": "f6SJHSiy",
-                "name": "Cassava Planting Material (Pananim na Kamoteng Kahoy)",
+                "name": "Cassava Planting Material",
                 "slug": "cassava-planting-material",
             },
             {
@@ -1295,12 +1298,12 @@ CATEGORY_TREE = [
     },
     {
         "id": "MqO_CXtH",
-        "name": "Farm Inputs (Gamit sa Bukid)",
+        "name": "Farm Inputs",
         "slug": "farm-inputs",
         "children": [
             {
                 "id": "VKGoO1pV",
-                "name": "Organic Fertilizer (Patabang Organiko)",
+                "name": "Organic Fertilizer",
                 "slug": "organic-fertilizer",
             },
             {
@@ -1310,17 +1313,17 @@ CATEGORY_TREE = [
             },
             {
                 "id": "aZhe4Zan",
-                "name": "Compost (Kompost)",
+                "name": "Compost",
                 "slug": "compost",
             },
             {
                 "id": "F4ORBm4v",
-                "name": "Soil Mix (Halong Lupa)",
+                "name": "Soil Mix",
                 "slug": "soil-mix",
             },
             {
                 "id": "ZkosjZ3f",
-                "name": "Mulch (Panakip na Lupa)",
+                "name": "Mulch",
                 "slug": "mulch",
             },
             {
@@ -1337,69 +1340,69 @@ CATEGORY_TREE = [
     },
     {
         "id": "3Q5Hee0v",
-        "name": "Processed Farm Products (Produktong Pinroseso)",
+        "name": "Processed Farm Products",
         "slug": "processed-farm-products",
         "children": [
             {
                 "id": "oCboDKKc",
-                "name": "Copra (Kopra)",
+                "name": "Copra",
                 "slug": "copra",
             },
             {
                 "id": "t8ordWvS",
-                "name": "Virgin Coconut Oil (Langis ng Niyog)",
+                "name": "Virgin Coconut Oil",
                 "slug": "virgin-coconut-oil",
             },
             {
                 "id": "Do9lAmk7",
-                "name": "Muscovado Sugar (Asukal na Muscovado)",
+                "name": "Muscovado Sugar",
                 "slug": "muscovado-sugar",
             },
             {
                 "id": "2oxidfV-",
-                "name": "Refined Sugar (Asukal na Puti)",
+                "name": "Refined Sugar",
                 "slug": "refined-sugar",
             },
             {
                 "id": "LVSvCGie",
-                "name": "Cane Vinegar (Suka ng Tubo)",
+                "name": "Cane Vinegar",
                 "slug": "cane-vinegar",
             },
             {
                 "id": "sI9THCbF",
-                "name": "Cacao Tablea (Tablea ng Kakaw)",
+                "name": "Cacao Tablea",
                 "slug": "cacao-tablea",
             },
             {
                 "id": "3PflCOlm",
-                "name": "Native Coffee (Kape)",
+                "name": "Native Coffee",
                 "slug": "native-coffee",
             },
             {
                 "id": "4jHmYq4d",
-                "name": "Peanut Butter (Mantikilya ng Mani)",
+                "name": "Peanut Butter",
                 "slug": "peanut-butter",
             },
         ],
     },
     {
         "id": "BLnO9r_J",
-        "name": "Honey and Bee Products (Pulot at Produkto ng Pukyutan)",
+        "name": "Honey and Bee Products",
         "slug": "honey-and-bee-products",
         "children": [
             {
                 "id": "4HcrpguV",
-                "name": "Honey (Pulot)",
+                "name": "Honey",
                 "slug": "honey",
             },
             {
                 "id": "xZjGDKJ2",
-                "name": "Beeswax (Pagkit)",
+                "name": "Beeswax",
                 "slug": "beeswax",
             },
             {
                 "id": "WGvZxmCQ",
-                "name": "Bee Pollen (Pollen ng Pukyutan)",
+                "name": "Bee Pollen",
                 "slug": "bee-pollen",
             },
             {
