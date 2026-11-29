@@ -863,6 +863,30 @@ for the QR and `fido2` because `allauth.mfa` imports its WebAuthn modules at
 URL load; both are pinned in `requirements.txt`. The QR is an inline SVG data
 URI, so the CSP `img-src` allows `data:`.
 
+### Request rate limiting
+
+`config.ratelimit.RequestRateLimitMiddleware` caps every request the app
+serves, including pages and 404s no view throttles. Signed-in visitors are
+keyed by account (`REQUEST_RATE_LIMIT_USER`, 600/min) and anonymous visitors
+by address (`REQUEST_RATE_LIMIT_ANONYMOUS`, 240/min); the authenticated cap
+stays above every action limit, so a busy account meets `SEARCH_RATE` or
+`LIKE_RATE` first, and one account cannot lock out everyone behind the same
+NAT. `X-Forwarded-For` is read only when `TRUST_X_FORWARDED_PROTO` is on, and
+then only its last hop, because that is the entry a trusted proxy appends.
+`STATIC_URL`, `MEDIA_URL`, and `/healthz/` are exempt. Over the cap answers a
+plain-text 429 with `Retry-After` and logs `request cap denied` to the
+`security` logger. `MARKETPLACE_RATE_LIMITS_ENABLED=False` disables it with the
+action throttles.
+
+If the cache is unavailable the middleware counts per process, logs
+`request cap cache unavailable` at ERROR, and keeps serving: no request turns
+into a 500 and none is unlimited, but each worker enforces the cap on its own,
+so the aggregate ceiling is (cap x workers) until the cache returns. It is
+defense in depth, not a substitute for the edge proxy's own limit.
+
+`/healthz/` (`config.health.health_check`) answers `ok` without touching the
+database or storage, for the host's liveness probe.
+
 ## Pagination
 
 Browse, saved, and farmer dashboard provide `page_obj` with 24 items per page.
@@ -1036,6 +1060,7 @@ Storage in production.
 | Invalid listing/profile POST | 200 with form errors |
 | Unverified email tries to log in | 302 to `account_email_verification_sent` |
 | Staff without an authenticator opens any page | 302 to `mfa_activate_totp` |
+| Request past the app-wide cap | 429 with `Retry-After` |
 | Successful create/edit/delete/profile action | 302 with a success message |
 
 403, 404, and 500 use the custom `403.html`, `404.html`, and `500.html`
@@ -1197,7 +1222,18 @@ Only change Python when the task requires it. Follow the existing patterns.
 - The like endpoint throttles through Django's database cache, so a local
   database without `python manage.py createcachetable` answers every save
   with `OperationalError: no such table: django_cache` (HTTP 500) and the
-  heart appears to do nothing. Run the setup step before testing save.
+  heart appears to do nothing. Run the setup step before testing save. The
+  app-wide request cap uses the same cache but degrades to per-process
+  counting instead, so pages still load and every request logs
+  `request cap cache unavailable` at ERROR until the table exists.
+- Tailwind v4 scans every tracked file, including Python docstrings and this
+  document, so a utility class written in prose becomes a real rule in
+  `output.css`. Describe the class instead of spelling it out, and do not
+  commit the stray rule.
+- The request cap trusts `X-Forwarded-For` only when `TRUST_X_FORWARDED_PROTO`
+  is on. Turning that flag on without a proxy that appends the last hop lets a
+  client choose its identity per request; confirm the proxy overwrites or
+  appends the header first.
 - The internal username is never rendered on public pages. Templates use
   `listing.farmer.profile.public_name`, which falls back to a neutral role
   label when no display name is set.
