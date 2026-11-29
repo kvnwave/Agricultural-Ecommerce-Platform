@@ -404,19 +404,21 @@ Anatomy, top to bottom:
   corner. `age_since` is a custom filter in
   `listings/templatetags/listing_filters.py` that renders "just now" for the
   first minute, then "X ago" via Django's `timesince`.
-- A "Sold out" badge under the timestamp in the top-left corner, and the
-  save heart plus an inert three-dot "More options" button stacked in the
-  top-right corner. The dots have no action yet; they copy the reference
-  card design until a per-card menu exists. The save heart lives on the
-  image (the standard save placement on marketplace cards) so it is always
-  at the same spot regardless of whether the listing has a location.
+- A "Sold out" badge under the timestamp in the top-left corner, with the
+  restock `status_note` clamped to two lines beneath it when the listing has
+  one, and the save heart plus an inert three-dot "More options" button
+  stacked in the top-right corner. The dots have no action yet; they copy the
+  reference card design until a per-card menu exists. The save heart lives on
+  the image (the standard save placement on marketplace cards) so it is always
+  at the same spot regardless of whether the listing has a location. The note
+  sits on the image rather than in the card body so its presence never
+  changes the body's height.
 - A single-line title (`truncate`, medium weight, `min-w-0 flex-1`) on the
   left with the bold `text-xs` price pill (`Free` when `is_free`) right-aligned
   beside it (`items-center`), then the meet-up location below with a pin icon,
   clamped to one line (`line-clamp-1`) with the full text in a `title` tooltip.
 - The category and condition pills in a `flex-nowrap overflow-x-auto` row, so
   they stay on one line and scroll sideways instead of wrapping.
-- The `status_note` line for sold-out listings, below the pills row.
 - The like button: `_like_button.html` with `compact=True` when
   `user.is_authenticated`; the compact variant is a 36px round heart on a
   white circle (`bg-paper shadow-sm`) whose label is `sr-only`. The form sends
@@ -429,7 +431,7 @@ Anatomy, top to bottom:
 Cards in a grid row share one height: the `<li>` and `<article>` are
 `h-full` and the content wrapper is `flex flex-1 flex-col`, so the box
 borders stay equal. The content flows naturally from the top — the footer
-sits directly under the info with `mt-2.5` (no `mt-auto`), and a listing
+sits directly under the info in the body's `gap-2` flow (no `mt-auto`), and a listing
 without a location leaves the leftover space at the card's bottom below the
 footer, the standard marketplace pattern. Pinning the footer instead would
 put an empty gap between the title and the footer on those cards.
