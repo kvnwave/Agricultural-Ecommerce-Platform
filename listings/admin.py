@@ -1,4 +1,6 @@
+from django import forms
 from django.contrib import admin
+from django.core.exceptions import ValidationError
 
 from .models import Category, Listing, ListingImage, ListingLike
 from .views import with_likes_total
@@ -14,6 +16,8 @@ class CategoryAdmin(admin.ModelAdmin):
 class ListingImageInline(admin.TabularInline):
     model = ListingImage
     extra = 0
+    max_num = Listing.MAX_IMAGES
+    validate_max = True
     fields = ("image", "position", "alt_text")
 
 
@@ -59,8 +63,29 @@ class ListingAdmin(admin.ModelAdmin):
         return obj.likes_total
 
 
+class ListingImageAdminForm(forms.ModelForm):
+    """Apply the five-photo rule outside the listing inline too."""
+
+    class Meta:
+        model = ListingImage
+        fields = "__all__"
+
+    def clean(self):
+        cleaned = super().clean()
+        listing = cleaned.get("listing") or self.instance.listing
+        if not listing or not listing.pk:
+            return cleaned
+        existing = listing.images.exclude(pk=self.instance.pk).count()
+        if existing >= Listing.MAX_IMAGES:
+            raise ValidationError(
+                f"Add at most {Listing.MAX_IMAGES} photos per listing."
+            )
+        return cleaned
+
+
 @admin.register(ListingImage)
 class ListingImageAdmin(admin.ModelAdmin):
+    form = ListingImageAdminForm
     list_display = ("listing", "position", "alt_text")
     list_select_related = ("listing",)
     search_fields = ("listing__title",)

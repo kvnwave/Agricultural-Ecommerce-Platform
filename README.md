@@ -33,7 +33,8 @@ login-gated placeholder templates exist, but the features are not built.
 ## Requirements
 
 - Python 3.14
-- Node.js and npm
+- Node.js 20 or newer and npm (the Tailwind v4 build's `@tailwindcss/oxide`
+  requires Node 20+)
 - Git
 
 ## Setup
@@ -101,7 +102,7 @@ Required for local development:
 | `SECRET_KEY` | Django signing key. |
 | `DEBUG` | `True` locally, `False` in production. |
 | `ALLOWED_HOSTS` | Comma-separated hostnames. |
-| `DATABASE_URL` | Defaults to `sqlite:///db.sqlite3`. |
+| `DATABASE_URL` | Defaults to SQLite at `<project>/db.sqlite3`. Point it at the Supabase transaction pooler in production. |
 
 Optional:
 
@@ -112,6 +113,8 @@ Optional:
 | `DB_SSL_REQUIRE` | Force TLS for remote databases. |
 | `CSRF_TRUSTED_ORIGINS` | Public HTTPS origins, needed in production. |
 | `DJANGO_ADMIN_PATH` | Admin URL path. Defaults to `control-panel/`. |
+| `DJANGO_ADMINS` | Comma-separated addresses that receive 500 error mail. |
+| `DJANGO_LOG_LEVEL` | Root logging level. Defaults to `INFO`. |
 | `TRUST_X_FORWARDED_PROTO` | Trust the proxy's `X-Forwarded-Proto`. Enable only when the proxy overwrites it. |
 | `SUPABASE_S3_*`, `SUPABASE_BUCKET` | Supabase Storage. Without these, uploads go to `media/`. |
 
@@ -148,7 +151,8 @@ Social signup goes through `/accounts/social/<provider>/start/<role>/` so the us
 | `/listings/liked/` | Saved listings |
 | `/listings/mine/` | Farmer dashboard |
 | `/listings/new/` | Create a listing (farmers only) |
-| `/accounts/` | Profile and photo upload |
+| `/accounts/` | Profile, display name, and photo upload |
+| `/accounts/become-farmer/` | Buyer opt-in to selling (POST) |
 
 Browse filters: `q`, `category`, `condition`, `pricing` (`free` or `paid`), `page`.
 
@@ -199,7 +203,7 @@ python manage.py test --settings=config.settings_test
 ```
 
 The suite covers models, forms, permissions, search, and every rendered
-template. All 233 tests pass.
+template. The full suite passes.
 
 CI runs that suite, checks for missing migrations, runs `check --deploy` with a production-like environment, verifies `collectstatic`, and audits `requirements.txt` with `pip-audit`. Dependabot and CodeQL are configured in `.github/`.
 
@@ -219,9 +223,13 @@ Removal is permanent, including the stored photos.
 7. Change the default `example.com` row in **Admin → Sites** to your domain.
 8. Run `python manage.py collectstatic --noinput`. WhiteNoise serves the collected admin static files from `staticfiles/`.
 9. Run `python manage.py check --deploy`. `W005` and `W021` are expected until every subdomain is HTTPS-only; enabling HSTS subdomains or preload early can make HTTP-only subdomains unreachable and is slow to undo.
-10. Set the proxy request body limit to at least 30 MB (nginx: `client_max_body_size 30m;`). Django spools oversized bodies to disk before form validation, so the proxy should reject them first.
-11. CSP starts in report-only mode (`SECURE_CSP_REPORT_ONLY`). Review reports from the marketplace, admin, and allauth pages, then copy the policy into `SECURE_CSP` to enforce it. Allauth’s email-management templates use inline JSON and style attributes, so verify those pages before enforcing.
-12. Set `DJANGO_ADMIN_PATH` to a deployment-specific value and restrict that path at the proxy (IP allowlist or VPN). Django’s admin login is outside allauth’s rate limits, so the proxy is the throttle.
+10. Run the app under a WSGI server. `Procfile` starts Gunicorn
+    (`gunicorn config.wsgi:application`); `WEB_CONCURRENCY` and `PORT` are read
+    from the environment. Do not use `runserver` in production.
+11. Set the proxy request body limit to at least 30 MB (nginx: `client_max_body_size 30m;`). Django spools oversized bodies to disk before form validation, so the proxy should reject them first.
+12. CSP starts in report-only mode (`SECURE_CSP_REPORT_ONLY`). Review reports from the marketplace, admin, and allauth pages, then copy the policy into `SECURE_CSP` to enforce it. Allauth’s email-management templates use inline JSON and style attributes, so verify those pages before enforcing.
+13. Set `DJANGO_ADMIN_PATH` to a deployment-specific value and restrict that path at the proxy (IP allowlist or VPN). Django’s admin login is outside allauth’s rate limits, so the proxy is the throttle.
+14. Set `DJANGO_ADMINS` if you want Django to email 500 tracebacks, and adjust `DJANGO_LOG_LEVEL` when debugging a deployment.
 
 ## Supabase Notes
 
@@ -236,7 +244,7 @@ Removal is permanent, including the stored photos.
 
 | Symptom | Fix |
 | --- | --- |
-| `No DATABASE_URL environment variable set` | Add `DATABASE_URL` to `.env`. |
+| `SECRET_KEY must be set` | Add `SECRET_KEY` to `.env`; the app will not start without it. |
 | Google button missing | Set both Google credentials and restart. |
 | `redirect_uri_mismatch` | Register the exact callback URL in Google Cloud Console. |
 | CSRF failure on deployed forms | Add the `https://` origin to `CSRF_TRUSTED_ORIGINS`. |
