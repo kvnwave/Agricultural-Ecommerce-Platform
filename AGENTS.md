@@ -143,6 +143,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `config/` | Settings, root URLs, database URL handling, storage options |
 | `accounts/` | Custom user, profile, signup, username policy, role upgrade, allauth adapters |
 | `listings/` | Categories, listings, images, likes, views, forms, admin, demo-data command |
+| `listings/category_data.py` | Frozen two-level category taxonomy seeded by data migration |
 | `chat/` | Login-gated placeholder view |
 | `notifications/` | Login-gated placeholder view |
 | `templates/` | Base shell, marketplace pages, account pages, allauth shells |
@@ -161,6 +162,8 @@ must live under `templates/` and extend `base.html`.
 | --- | --- | --- |
 | `base.html` | Every page | Header, navigation, messages, blocks |
 | `listings/listings.html` | `listings_view` | Browse and filters |
+| `listings/categories.html` | `category_index` | Parent categories, expandable subcategories, client-side search |
+| `listings/category_detail.html` | `category_detail` | Shared category page: breadcrumb, title, product count, listing grid |
 | `listings/_listing_card.html` | Included by browse and saved pages | Expects `listing`; see "Browse and saved listing card" |
 | `listings/listing_detail.html` | `listing_detail` | Detail, photos, like button |
 | `listings/_like_button.html` | htmx response from `listing_like_toggle` | Expects `listing`, `is_liked`; `compact=True` renders the round card heart |
@@ -287,6 +290,9 @@ Do not add a second header, navigation, or logout form. The navigation shows:
 | Path | URL name | Methods | Access | Template |
 | --- | --- | --- | --- | --- |
 | `/` | `home` | GET | Public | `home.html` (temporary menu) |
+| `/categories/` | `category_index` | use GET | Public | `listings/categories.html` |
+| `/categories/<public_id>/<slug>/` | `category_detail` | GET | Public | `listings/category_detail.html` |
+| `/categories/<public_id>/` | `category_detail_bare` | GET | Public | Redirects to the canonical URL |
 | `/listings/` | `listings` | any (use GET) | Public | `listings/listings.html` |
 | `/listings/<uuid>/` | `listing_detail` | any (use GET) | Public; owner can preview non-public | `listings/listing_detail.html` |
 | `/listings/<uuid>/like/` | `listing_like_toggle` | POST | Signed in | `listings/_like_button.html` for htmx, otherwise redirect |
@@ -345,6 +351,48 @@ Templates that need the save state on a card must pass it explicitly:
 {% include 'listings/_like_button.html' with listing=listing is_liked=listing.is_liked %}
 ```
 
+### Category index — `/categories/`
+
+Context: `categories` — parent categories (`parent=None`), ordered by name,
+with `children` prefetched.
+
+The page is a mobile-first sheet: "All categories", a client-side search
+field, and one row per parent category with a monogram tile, the display name,
+and the subcategory count. A parent row expands to its subcategory links; a
+parent without children links straight through. There are no icons: "Close"
+is a text link and the subcategory count replaces the chevron.
+
+Search runs in the browser against parent and subcategory display names
+(including the Tagalog text in parentheses). Matching a subcategory opens its
+parent and hides non-matching siblings. Without JavaScript the whole list still
+renders, collapsed.
+
+Subcategory links go to the category detail page, and so does a parent without
+children. A parent with children opens on its summary row: the expanded panel
+starts with an "All <parent>" link to the parent's own page, followed by its
+subcategory links.
+
+### Category detail — `/categories/<public_id>/<slug>/`
+
+Resolved by `Category.public_id`; the slug is decorative. A wrong slug, or no
+slug at all (`/categories/<public_id>/`), redirects to the canonical URL, so a
+renamed category never breaks an existing link. An unknown ID redirects to
+`category_index` with the message "That category could not be found."
+
+One template, `listings/category_detail.html`, serves both levels. Context:
+
+| Variable | Type | Notes |
+| --- | --- | --- |
+| `category` | `Category` | `parent` select-related, `children` prefetched |
+| `product_count` | int | Every public product in scope, zero included |
+| `page_obj` | Django `Page` | 24 items per page |
+| `listings` | list | Current page; each has `likes_total`, `is_liked`, `category`, `farmer`, and prefetched `images` |
+
+Scope: a parent category includes its own and all subcategory listings in both
+the count and the list; a subcategory shows only its own. Only `active` and
+`sold_out` listings from active farmers are counted or shown, matching browse.
+An empty category renders `0 products` instead of hiding the page.
+
 ### Browse and saved listing card
 
 `templates/listings/_listing_card.html` is shared by browse and saved pages.
@@ -354,35 +402,56 @@ Anatomy, top to bottom:
   placeholder), linked to the detail page.
 - A timestamp badge (`{{ listing.created_at|age_since }}`) in the top-left
   corner. `age_since` is a custom filter in
-  `listings/templatetags/listing_filters.py` that renders "just now" for the
-  first minute, then "X ago" via Django's `timesince`.
-- A "Sold out" badge under the timestamp in the top-left corner, and the
-  save heart plus an inert three-dot "More options" button stacked in the
+  `listings/templatetags/listing_filters.py` that reports one unit only —
+  "just now", then minutes, hours, days, weeks, months or years ("19 hours
+  ago", never Django's "18 hours, 59 minutes ago") — so the badge stays
+  short.
+- The save heart plus an inert three-dot "More options" button stacked in the
   top-right corner. The dots have no action yet; they copy the reference
   card design until a per-card menu exists. The save heart lives on the
   image (the standard save placement on marketplace cards) so it is always
   at the same spot regardless of whether the listing has a location.
-- A fixed two-line title block (`line-clamp-2 min-h-10`, medium weight) on
-  the left with the bold price line (`Free` when `is_free`) top-aligned and
-  right-aligned beside it (`items-start`), then the meet-up location below
-  with a pin icon, wrapping up to two lines via `line-clamp-2`.
-- The `status_note` line for sold-out listings, below the info row.
+- A full-width banner across the bottom of the cover for a sold-out listing:
+  a `Sold out` label with the restock `status_note` alongside it in the same
+  strip. The strip spans the cover rather than sitting in the top-left
+  corner because a phone card's cover is only ~139px wide — next to the
+  timestamp and the heart there is no room for a note, so the strip wraps
+  the note onto its own line there and shows both on one line from `sm` up.
+- A single-line title (`truncate`, medium weight) with the bold `text-xs`
+  price pill (`Free` when `is_free`). The card is mobile-first: on phones the
+  title takes the full card width and the price sits on the line below it, and
+  from `sm` up they share one row (`items-center`, price right-aligned). A
+  side-by-side title at the two-column phone width left the title room for
+  only eight or so characters.
+- The meet-up location below the title with a pin icon, clamped to two lines
+  on phones (`line-clamp-2`, because touch has no hover) and one line from
+  `sm` (`line-clamp-1`), with the full text in a `title` tooltip for pointer
+  devices.
+- The category and condition pills in a `flex-nowrap overflow-x-auto` row, so
+  they stay on one line and scroll sideways instead of wrapping.
 - The like button: `_like_button.html` with `compact=True` when
   `user.is_authenticated`; the compact variant is a 36px round heart on a
   white circle (`bg-paper shadow-sm`) whose label is `sr-only`. The form sends
   the desired state in a hidden `liked` field (`1`/`0`), so retries are
   idempotent. Anonymous visitors get an equivalent round heart link to
   `account_login` whose `next` is the listing detail page.
-- A footer row with the seller avatar (`partials/avatar.html` with
-  `avatar_class='h-6 w-6'`) and an "N saves" count.
+- A footer row, separated by a `border-t`, with the seller avatar
+  (`partials/avatar.html` with `avatar_class='h-6 w-6'`) and an "N saves"
+  count. The restock note is not body content: it lives in the cover's
+  sold-out strip, so every card's body and footer are identical whether or
+  not it has a note.
 
 Cards in a grid row share one height: the `<li>` and `<article>` are
 `h-full` and the content wrapper is `flex flex-1 flex-col`, so the box
 borders stay equal. The content flows naturally from the top — the footer
-sits directly under the info with `mt-2.5` (no `mt-auto`), and a listing
+sits directly under the info in the body's `gap-2` flow (no `mt-auto`), and a listing
 without a location leaves the leftover space at the card's bottom below the
 footer, the standard marketplace pattern. Pinning the footer instead would
 put an empty gap between the title and the footer on those cards.
+
+Template comments in these files must stay single-line (`{# ... #}`): Django
+only honours a one-line tag, so a wrapped comment renders as visible text
+inside the card.
 
 ### Listing detail — `/listings/<uuid>/`
 
@@ -492,10 +561,15 @@ Context: `page_obj`, `listings`. Includes every status, newest first. Each
 listing has `likes_total`; `category` is select-related and `images` are
 prefetched so `cover_image` costs no extra query. The cards share the
 browse/saved card style: 4:3 cover with the `age_since` badge, a
-`get_status_display` chip in the top-right corner, the fixed two-line title
-block with the bold price top-aligned and right-aligned beside it,
-category/likes/stock metadata, a two-line description clamp, the
-`status_note` box, and an Edit/Delete footer row.
+`get_status_display` in the full-width banner across the bottom of the cover
+(leaf for `active`, ink for the rest), with the restock `status_note` beside
+it exactly as on the browse card, then the same phone-first
+body as the browse card: a single-line title (`truncate`, full text in a
+`title` tooltip), the bold `text-xs` price pill beneath it on phones and
+beside it from `sm` up, and category/stock/saves as a `flex-nowrap`
+`overflow-x-auto` pill row that stays on one line. The Edit/Delete footer row
+follows the content (no `mt-auto`), so a listing with or without a restock
+note keeps the same footer spacing; the note itself is in the cover banner.
 
 ### Create listing — `/listings/new/`
 
@@ -786,9 +860,37 @@ rolling 24 hours.
 
 ### Category
 
-`name` (unique) and `slug` (unique, generated from the name when blank). Use
-`category.slug` for the `category` query parameter. Seeded categories: Rice,
-Corn, Tomato, Eggplant, Banana, Mango, Coconut, Leafy Greens.
+Two levels: a parent category (for example Vegetables) and its subcategories
+(Tomato, Okra). The seed lives in `listings/category_data.py` and is applied by
+the `0009_seed_category_tree` data migration, matching the project's existing
+seed-as-data-migration convention.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `public_id` | char(16), unique | Hardcoded URL-safe ID from the seed; generated for admin-created categories. Use it in category URLs, never the numeric `id`. |
+| `name` | char(100), unique | English goods name; the local market word follows in parentheses only when the English name is uncommon locally (`Bitter Melon (Ampalaya)`, `Water Spinach (Kangkong)`). Everyday terms are English only (`Tomato`, `Rice`, `Animal Feed`). Unique across parents and subcategories. |
+| `slug` | slug(100), unique | Human-readable and globally unique; generated from the name when blank. Use `category.slug` for the browse `category` query parameter. |
+| `parent` | FK `Category`, nullable | `None` for a parent category, set for a subcategory. Protected while children exist. |
+
+The taxonomy covers vegetables, fruits, root crops and tubers, grains and
+cereals, legumes and beans, nuts and seeds, herbs and spices, mushrooms, meat,
+poultry, eggs, fish, shellfish and crustaceans, dried and processed seafood,
+animal feed, seeds and planting material, farm inputs, processed farm products,
+and honey and bee products. Identifiers are frozen; changing the tree needs a
+new data migration rather than editing the seeded rows
+(`0010_category_tagalog_names`, `0011_plain_english_category_names`). Display
+names are English; a local market word in parentheses is kept only when the
+English name is uncommon locally (bitter melon, water spinach, round scad),
+never for everyday terms such as tomato, rice, or animal feed. Slugs stay
+English so category URLs and the browse `category` filter do not change.
+
+The old seed created Rice, Corn, Tomato, Eggplant, Banana, Mango, Coconut, and
+Leafy Greens. The new seed adopts the matching rows by name, so listings stay
+attached while those categories gain their public ID and parent. The old
+"Leafy Greens" row has no taxonomy match; `0012_remove_placeholder_categories`
+deletes that leftover row once nothing points at it. A placeholder that still
+had listings or subcategories is left in place, because remapping those
+products is a product decision.
 
 ### ListingImage
 
@@ -1019,6 +1121,10 @@ Only change Python when the task requires it. Follow the existing patterns.
   `user.is_authenticated` first.
 - `DEBUG=True` does not add an auto-login user; protected pages redirect
   normally.
+- The like endpoint throttles through Django's database cache, so a local
+  database without `python manage.py createcachetable` answers every save
+  with `OperationalError: no such table: django_cache` (HTTP 500) and the
+  heart appears to do nothing. Run the setup step before testing save.
 - The internal username is never rendered on public pages. Templates use
   `listing.farmer.profile.public_name`, which falls back to a neutral role
   label when no display name is set.
@@ -1031,6 +1137,10 @@ Only change Python when the task requires it. Follow the existing patterns.
   change commits. Deleting a profile or user removes the stored avatar too.
 - `base.html` owns the navigation and logout form. "Sell produce" is only for
   signed-in farmers.
+- The category tree is exactly two levels. `Category.parent` is `None` for a
+  parent and `PROTECT` stops deleting one that still has children. Seeded IDs
+  and slugs are frozen in `listings/category_data.py`; do not regenerate them,
+  because category URLs are resolved by `public_id`.
 - `static/css_output/output.css` is generated. Never hand-edit it; CI fails if
   it is stale.
 - `templates/bare.html` is only for temporary pages. Marketplace pages extend
