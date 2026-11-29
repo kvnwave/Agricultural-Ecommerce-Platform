@@ -184,6 +184,34 @@ PROFILE_UPLOAD_RATE = (60, 60 * 60)
 # FUZZY_CANDIDATE_LIMIT rows in Python, which is what makes a cap necessary.
 SEARCH_RATE = (300, 60)
 
+# Security events (failed sign-ins, throttle denials) go to a dedicated logger
+# instead of the root handler so a platform log drain can alert on them
+# without parsing application noise. ``disable_existing_loggers`` stays False
+# so Django's own loggers keep working.
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'security': {
+            'format': '{asctime} {levelname} security {message}',
+            'style': '{',
+        },
+    },
+    'handlers': {
+        'security': {
+            'class': 'logging.StreamHandler',
+            'formatter': 'security',
+        },
+    },
+    'loggers': {
+        'security': {
+            'handlers': ['security'],
+            'level': 'WARNING',
+            'propagate': False,
+        },
+    },
+}
+
 # Temporary landing page until the marketplace dashboard exists.
 LOGIN_REDIRECT_URL = '/listings/'
 

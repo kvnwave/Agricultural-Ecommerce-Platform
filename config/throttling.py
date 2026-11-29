@@ -1,9 +1,14 @@
 """Small cache-backed throttle for actions allauth does not rate limit."""
 
 import hashlib
+import logging
 
 from django.conf import settings
 from django.core.cache import cache
+
+# Security events have their own logger so a log drain can alert on abuse
+# without sifting through application output. See LOGGING in settings.py.
+security_logger = logging.getLogger("security")
 
 
 def allow(scope, identity, *, limit, window):
@@ -34,4 +39,16 @@ def allow(scope, identity, *, limit, window):
             # Another worker expired it again. Failing open keeps a cache
             # hiccup from turning a page action into a 500.
             return True
-    return count <= limit
+
+    if count > limit:
+        # The identity is a user number or the socket address, never a
+        # credential, so it is safe to record and useful when tracing abuse.
+        security_logger.warning(
+            "throttle denied scope=%s identity=%s limit=%s window=%s",
+            scope,
+            identity,
+            limit,
+            window,
+        )
+        return False
+    return True
