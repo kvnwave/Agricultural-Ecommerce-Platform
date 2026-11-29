@@ -313,6 +313,20 @@ class ChatViewTests(TestCase):
         response = self.client.get(self.detail_url)
         self.assertNotContains(response, "Message seller")
 
+    def test_listing_cards_offer_inquire_to_buyers_only(self):
+        browse = reverse("listings")
+
+        response = self.client.get(browse)
+        self.assertContains(response, "Inquire")
+
+        self.client.force_login(self.buyer)
+        response = self.client.get(browse)
+        self.assertContains(response, "Inquire")
+
+        self.client.force_login(self.farmer)
+        response = self.client.get(browse)
+        self.assertNotContains(response, "Inquire")
+
 
 @override_settings(
     CHANNEL_LAYERS={"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
