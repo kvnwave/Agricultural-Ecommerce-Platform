@@ -1,7 +1,7 @@
 from django.contrib import admin
-from django.db.models import Count
 
 from .models import Category, Listing, ListingImage, ListingLike
+from .views import with_likes_total
 
 
 @admin.register(Category)
@@ -40,6 +40,7 @@ class ListingAdmin(admin.ModelAdmin):
         "category__name",
     )
     list_select_related = ("farmer", "category")
+    raw_id_fields = ("farmer",)
     readonly_fields = (
         "public_id",
         "sold_out_at",
@@ -51,7 +52,7 @@ class ListingAdmin(admin.ModelAdmin):
     date_hierarchy = "created_at"
 
     def get_queryset(self, request):
-        return super().get_queryset(request).annotate(likes_total=Count("likes"))
+        return with_likes_total(super().get_queryset(request))
 
     @admin.display(description="Likes", ordering="likes_total")
     def likes_total(self, obj):
