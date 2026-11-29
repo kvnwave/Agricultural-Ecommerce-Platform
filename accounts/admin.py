@@ -48,6 +48,19 @@ class UserAdmin(DjangoUserAdmin):
     form = UserChangeForm
     inlines = [ProfileInline, UsernameHistoryInline]
 
+    def get_inline_instances(self, request, obj=None):
+        # The post_save signal creates the profile for a new user. Showing the
+        # inline on the add page would ask staff to create a second one and
+        # trip the one-to-one constraint.
+        instances = super().get_inline_instances(request, obj)
+        if obj is None:
+            instances = [
+                inline
+                for inline in instances
+                if not isinstance(inline, ProfileInline)
+            ]
+        return instances
+
     def save_model(self, request, obj, form, change):
         old_username = None
         if change:
@@ -114,6 +127,7 @@ class UsernameHistoryAdmin(admin.ModelAdmin):
 class ProfileAdmin(admin.ModelAdmin):
     list_display = (
         "user",
+        "display_name",
         "role",
         "location",
         "email_notifications",

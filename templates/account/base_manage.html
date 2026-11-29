@@ -8,7 +8,8 @@
   - `user.profile.email_notifications`, `user.profile.sms_notifications`
 
   `user.email` and `user.get_full_name` come from the custom user model.
-  `user.username` is the public handle shown on marketplace pages.
+  `user.username` is an internal handle; marketplace pages show
+  `user.public_name` instead.
 
   The wrapper below is the default content; pages that override `content`
   (email, password change, sessions) render their own sections inside it.

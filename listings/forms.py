@@ -165,25 +165,66 @@ class ListingForm(forms.ModelForm):
         if self.has_error("images"):
             return cleaned_data
 
-        images = cleaned_data.get("images") or []
-        removed = cleaned_data.get("remove_images")
         existing = self.instance.images.count() if self.instance.pk else 0
-        remaining = existing - (removed.count() if removed else 0)
-        total = remaining + len(images)
-
-        if total == 0:
-            self.add_error("images", "Add at least one photo.")
-        elif total > Listing.MAX_IMAGES:
-            self.add_error(
-                "images",
-                f"Add at most {Listing.MAX_IMAGES} photos.",
-            )
+        error = self.photo_total_error(existing)
+        if error:
+            self.add_error("images", error)
 
         return cleaned_data
 
+    def _post_clean(self):
+        """Drop the model's echo of a field that already failed validation.
+
+        Django excludes an invalid field from *field* validation but still
+        runs ``Model.clean()``, and ``add_error`` appends its message to the
+        same list. A malformed price would otherwise show "Enter a number."
+        followed by "Set a price or mark the listing as free.", which reads
+        like two separate problems.
+        """
+
+        # Read ``_errors`` rather than ``errors``: the property calls
+        # ``full_clean()`` again. Field validation has already run here.
+        counts = {
+            name: len(errors) for name, errors in self._errors.items()
+        }
+        super()._post_clean()
+        for name, count in counts.items():
+            errors = self._errors.get(name)
+            if errors is not None and len(errors) > count:
+                self._errors[name] = self.error_class(list(errors)[:count])
+
+    def photo_total_error(self, existing):
+        """Return the photo-count error for ``existing`` stored photos.
+
+        Called during validation and again under the row lock by the edit
+        view, so two concurrent edits cannot both pass the minimum check.
+        """
+
+        images = self.cleaned_data.get("images") or []
+        removed = self.cleaned_data.get("remove_images")
+        remaining = existing - (removed.count() if removed else 0)
+        total = remaining + len(images)
+        status = self.cleaned_data.get("status")
+
+        if total > Listing.MAX_IMAGES:
+            return f"Add at most {Listing.MAX_IMAGES} photos."
+        # Drafts may hold incomplete work, including no photo yet. A listing
+        # buyers can see must have a cover.
+        if total == 0 and status in (
+            Listing.Status.ACTIVE,
+            Listing.Status.SOLD_OUT,
+        ):
+            return "Add at least one photo."
+        return None
+
     def save(self, commit=True):
         if not commit:
-            return super().save(commit=False)
+            # The photo writes below need a saved listing and would be
+            # silently skipped, losing the upload. Fail loudly instead.
+            raise ValueError(
+                "ListingForm.save() must be called with commit=True; "
+                "photo creation and removal need the database transaction."
+            )
 
         with transaction.atomic():
             listing = super().save(commit=True)
