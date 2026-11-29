@@ -7,8 +7,9 @@
   hx-swap="outerHTML"
 >
   {% csrf_token %}
+  {# Explicit state makes retries and double-clicks idempotent, not a flip. #}
   <input type="hidden" name="next" value="{{ request.path }}">
-  <input type="hidden" name="action" value="{% if is_liked %}unlike{% else %}like{% endif %}">
+  <input type="hidden" name="liked" value="{% if is_liked %}0{% else %}1{% endif %}">
   {% if compact %}<input type="hidden" name="compact" value="1">{% endif %}
   <button
     type="submit"

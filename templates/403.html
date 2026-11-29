@@ -1,16 +1,22 @@
-{% extends 'base.html' %}
+{% extends 'bare.html' %}
 
-{% block title %}Access denied{% endblock %}
+{% block title %}Not allowed{% endblock %}
 
 {% block content %}
-  <main class="mx-auto max-w-2xl px-4 py-16 text-center">
+  <main class="mx-auto max-w-xl px-4 py-16 text-center">
     <p class="text-sm font-semibold uppercase tracking-wide text-mute">403</p>
-    <h1 class="mt-2 text-h3 font-semibold text-ink">Access denied</h1>
+    <h1 class="mt-2 text-h3 font-semibold text-ink">You cannot open this page</h1>
     <p class="mt-3 text-sm text-ink/70">
-      Your account does not have permission to open this page.
+      Your account does not have permission for this action. If you were trying
+      to sell produce, switch to a farmer account from your profile.
     </p>
-    <a href="{% url 'listings' %}" class="mt-6 inline-flex rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep">
-      Back to browse
-    </a>
+    <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
+      <a href="{% url 'listings' %}" class="rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep">
+        Browse produce
+      </a>
+      <a href="{% url 'profile' %}" class="rounded-xl border border-mist bg-paper px-4 py-2.5 text-sm font-semibold text-ink transition hover:bg-mist">
+        Your profile
+      </a>
+    </div>
   </main>
 {% endblock %}

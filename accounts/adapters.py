@@ -1,6 +1,7 @@
 """allauth hooks that apply the marketplace username policy."""
 
 from allauth.account.adapter import DefaultAccountAdapter
+from allauth.account.models import EmailAddress
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
 from django.core.exceptions import ValidationError
 
@@ -35,3 +36,23 @@ class SocialAccountAdapter(DefaultSocialAccountAdapter):
         initial = super().get_signup_form_initial_data(sociallogin)
         initial["username"] = ""
         return initial
+
+    def authenticate_by_email(self, sociallogin):
+        """Match a local account only when that address is already verified.
+
+        allauth's ``prefer_verified`` flag sorts verified addresses first but
+        falls back to unverified ones. Without this guard, anyone could
+        pre-register a victim's address and inherit their later Google login.
+        """
+
+        result = super().authenticate_by_email(sociallogin)
+        if not result:
+            return None
+        user, email = result
+        if not EmailAddress.objects.filter(
+            user=user,
+            email__iexact=email,
+            verified=True,
+        ).exists():
+            return None
+        return result
