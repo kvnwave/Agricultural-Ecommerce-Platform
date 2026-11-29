@@ -306,9 +306,6 @@
   .mt-2 {
     margin-top: calc(var(--spacing) * 2);
   }
-  .mt-2\.5 {
-    margin-top: calc(var(--spacing) * 2.5);
-  }
   .mt-3 {
     margin-top: calc(var(--spacing) * 3);
   }
@@ -488,6 +485,9 @@
   }
   .max-w-6xl {
     max-width: var(--container-6xl);
+  }
+  .max-w-44 {
+    max-width: calc(var(--spacing) * 44);
   }
   .max-w-md {
     max-width: var(--container-md);
@@ -991,12 +991,6 @@
       color: color-mix(in oklab, var(--color-mute) 30%, transparent);
     }
   }
-  .text-mute\/70 {
-    color: color-mix(in srgb, #8B8E91 70%, transparent);
-    @supports (color: color-mix(in lab, red, red)) {
-      color: color-mix(in oklab, var(--color-mute) 70%, transparent);
-    }
-  }
   .text-paper {
     color: var(--color-paper);
   }
@@ -1014,9 +1008,6 @@
   }
   .uppercase {
     text-transform: uppercase;
-  }
-  .italic {
-    font-style: italic;
   }
   .no-underline {
     text-decoration-line: none;
