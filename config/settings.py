@@ -179,6 +179,10 @@ MARKETPLACE_RATE_LIMITS_ENABLED = True
 LISTING_CREATE_RATE = (20, 60 * 60)
 LIKE_RATE = (120, 60)
 PROFILE_UPLOAD_RATE = (60, 60 * 60)
+# Search is typed a keystroke at a time, so this allows far more hits than the
+# action limits above. Each typo-tolerant lookup scans up to
+# FUZZY_CANDIDATE_LIMIT rows in Python, which is what makes a cap necessary.
+SEARCH_RATE = (300, 60)
 
 # Temporary landing page until the marketplace dashboard exists.
 LOGIN_REDIRECT_URL = '/listings/'

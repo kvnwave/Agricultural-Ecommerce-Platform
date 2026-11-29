@@ -1768,6 +1768,49 @@ class ListingBrowseTests(TestCase):
         self.assertContains(response, self.active.title)
         self.assertFalse(response.context["fuzzy_applied"])
 
+    @override_settings(
+        MARKETPLACE_RATE_LIMITS_ENABLED=True,
+        SEARCH_RATE=(1, 60),
+    )
+    def test_suggest_is_throttled_per_client(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        url = reverse("listing_suggestions")
+
+        first = self.client.get(url, {"q": "mangoosten"}, REMOTE_ADDR="10.0.0.1")
+        second = self.client.get(url, {"q": "mangoosten"}, REMOTE_ADDR="10.0.0.1")
+        other = self.client.get(url, {"q": "mangoosten"}, REMOTE_ADDR="10.0.0.2")
+
+        self.assertEqual(first.status_code, 200)
+        self.assertIn(
+            "Mangosteen", [item["label"] for item in first.json()["suggestions"]]
+        )
+        self.assertEqual(second.status_code, 429)
+        self.assertEqual(other.status_code, 200)
+        self.assertIn(
+            "Mangosteen", [item["label"] for item in other.json()["suggestions"]]
+        )
+
+    @override_settings(
+        MARKETPLACE_RATE_LIMITS_ENABLED=True,
+        SEARCH_RATE=(1, 60),
+    )
+    def test_typo_fallback_is_throttled_without_breaking_browse(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        url = reverse("listings")
+
+        first = self.client.get(url, {"q": "tomatos"}, REMOTE_ADDR="10.0.0.1")
+        second = self.client.get(url, {"q": "tomatos"}, REMOTE_ADDR="10.0.0.1")
+        other = self.client.get(url, {"q": "tomatos"}, REMOTE_ADDR="10.0.0.2")
+
+        self.assertTrue(first.context["fuzzy_applied"])
+        self.assertEqual(second.status_code, 200)
+        self.assertFalse(second.context["fuzzy_applied"])
+        self.assertTrue(other.context["fuzzy_applied"])
+
     def test_browse_links_matching_categories_as_banners(self):
         vegetables = Category.objects.get(slug="vegetables")
 
