@@ -184,6 +184,11 @@ Browse filters: `q`, `category`, `condition`, `pricing` (`free` or `paid`), `pag
 `q` is split into words (all must match) across title, description, category,
 and the farmer's display name. Unknown filter values are ignored.
 
+Results refresh in place as you type and the box offers autocomplete from
+`suggest/?q=` (categories first, then listing titles), so "mang" suggests Mango
+and Mangosteen. If the exact search finds nothing, a typo-tolerant fallback
+scores the newest public listings, so "tomatos" still finds "Tomatoes".
+
 Search currently uses `icontains`, which cannot use a normal index. Before the
 listing table grows, add a Postgres trigram (`pg_trgm`) or full-text index and
 switch the query to it.
