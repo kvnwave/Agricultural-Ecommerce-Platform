@@ -179,6 +179,8 @@ CACHES = {
 MARKETPLACE_RATE_LIMITS_ENABLED = True
 LISTING_CREATE_RATE = (20, 60 * 60)
 LIKE_RATE = (120, 60)
+# An offer starts a negotiation; a buyer needs a handful per hour, not a script.
+OFFER_RATE = (20, 60 * 60)
 PROFILE_UPLOAD_RATE = (60, 60 * 60)
 # Search is typed a keystroke at a time, so this allows far more hits than the
 # action limits above. Each typo-tolerant lookup scans up to
@@ -306,6 +308,7 @@ TEMPLATES = [
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
                 'notifications.context_processors.unread_count',
+                'config.context_processors.asset_versions',
             ],
         },
     },

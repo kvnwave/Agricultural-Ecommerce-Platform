@@ -1,0 +1,9 @@
+{{ notification.title }}
+
+{% if notification.body %}{{ notification.body }}
+
+{% endif %}
+Open the conversation to accept, decline, or keep negotiating: {{ url }}
+
+You are receiving this because a buyer made an offer on your listing.
+Turn these emails off in your profile: {{ profile_url }}

@@ -1,4 +1,6 @@
 import uuid
+from decimal import Decimal
+from unittest import mock
 
 from asgiref.sync import sync_to_async
 from channels.db import database_sync_to_async
@@ -12,9 +14,9 @@ from django.urls import reverse
 from accounts.models import Profile, User
 from listings.models import Category, Listing
 from listings.tests import create_farmer
-from notifications.models import Notification
+from notifications.models import Notification, NotificationDelivery
 
-from .models import Conversation, Message
+from .models import Conversation, Message, Offer
 from .routing import websocket_urlpatterns
 
 
@@ -345,6 +347,506 @@ class ChatViewTests(TestCase):
         self.assertContains(response, "Message seller")
 
 
+class OfferTests(TestCase):
+    def setUp(self):
+        self.farmer = create_farmer("farmer")
+        self.buyer = create_buyer("buyer")
+        self.stranger = create_buyer("stranger")
+        self.listing = create_listing(self.farmer)
+        self.conversation = create_conversation(self.listing, self.buyer)
+        self.detail_url = reverse(
+            "listing_detail", args=[self.listing.public_id]
+        )
+        self.thread_url = reverse(
+            "chat_thread", args=[self.conversation.public_id]
+        )
+        self.create_url = reverse(
+            "chat_offer_create", args=[self.conversation.public_id]
+        )
+
+    def respond_url(self, offer):
+        return reverse(
+            "chat_offer_respond",
+            args=[self.conversation.public_id, offer.public_id],
+        )
+
+    def make_offer(self, price="8.00"):
+        self.client.force_login(self.buyer)
+        # TestCase defers on_commit callbacks; capture them so the farmer's
+        # notification is created just as it is after a real request.
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(self.create_url, {"unit_price": price})
+        return Offer.objects.order_by("-id").first()
+
+    def decline(self, offer):
+        self.client.force_login(self.farmer)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(self.respond_url(offer), {"action": "decline"})
+
+    def set_asking_price(self, price):
+        self.listing.price = Decimal(price)
+        self.listing.save(update_fields=["price"])
+
+    def test_detail_shows_message_and_offer_buttons_to_a_buyer(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertContains(response, "Message seller")
+        self.assertContains(response, "Make an offer")
+
+    def test_offer_button_is_hidden_from_the_farmer(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertNotContains(response, "Make an offer")
+
+    def test_guests_get_login_links_for_both_actions(self):
+        response = self.client.get(self.detail_url)
+
+        self.assertContains(response, "Log in to message the seller")
+        self.assertContains(response, "Log in to make an offer")
+
+    def test_offer_start_opens_the_thread_on_the_composer(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.post(
+            reverse("chat_start", args=[self.listing.public_id]),
+            {"intent": "offer"},
+        )
+
+        self.assertEqual(response.url, f"{self.thread_url}?offer=1")
+
+    def test_buyer_offer_notifies_the_farmer_and_queues_email(self):
+        offer = self.make_offer("8.00")
+
+        self.assertEqual(offer.status, Offer.Status.PENDING)
+        self.assertEqual(offer.listing_price, Decimal("10.00"))
+        notification = Notification.objects.get(recipient=self.farmer)
+        self.assertEqual(notification.kind, Notification.Kind.OFFER)
+        self.assertEqual(notification.actor, self.buyer)
+        self.assertIn("₱8.00 / kg", notification.body)
+        self.assertNotIn("scam", notification.body)
+        self.assertEqual(
+            NotificationDelivery.objects.get().dedupe_key,
+            f"offer:{self.conversation.pk}",
+        )
+
+    def test_low_offer_carries_a_fraud_caution(self):
+        self.set_asking_price("100.00")
+
+        offer = self.make_offer("20.00")
+
+        self.assertTrue(offer.is_low_offer)
+        notification = Notification.objects.get(recipient=self.farmer)
+        self.assertIn("20% of your ₱100.00 asking price", notification.body)
+        self.assertIn("scam", notification.body)
+
+    def test_farmer_sees_the_caution_on_the_pinned_panel(self):
+        self.set_asking_price("100.00")
+        self.make_offer("20.00")
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(self.thread_url)
+
+        self.assertContains(response, "Caution:")
+        self.assertContains(response, "20% of your ₱100.00 asking price")
+
+    def test_only_one_offer_waits_for_an_answer(self):
+        self.make_offer("8.00")
+        self.client.force_login(self.buyer)
+
+        response = self.client.post(self.create_url, {"unit_price": "9.00"})
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(Offer.objects.count(), 1)
+        self.assertEqual(Offer.objects.filter(status=Offer.Status.PENDING).count(), 1)
+
+    def test_decline_keeps_the_thread_open_and_allows_another_offer(self):
+        first = self.make_offer("8.00")
+
+        self.decline(first)
+
+        first.refresh_from_db()
+        self.assertEqual(first.status, Offer.Status.DECLINED)
+        self.client.force_login(self.buyer)
+        response = self.client.post(self.create_url, {"unit_price": "9.00"})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(
+            Offer.objects.filter(status=Offer.Status.PENDING).count(), 1
+        )
+        self.assertEqual(
+            Conversation.objects.get(pk=self.conversation.pk).listing_title,
+            "Tomatoes",
+        )
+
+    def test_two_declines_use_up_the_offer_limit(self):
+        for price in ("8.00", "9.00"):
+            self.decline(self.make_offer(price))
+
+        self.client.force_login(self.buyer)
+        self.client.post(self.create_url, {"unit_price": "9.50"})
+
+        self.assertEqual(Offer.objects.count(), 2)
+        self.assertFalse(
+            Offer.objects.filter(status=Offer.Status.PENDING).exists()
+        )
+        self.assertFalse(self.conversation.can_offer(self.buyer))
+
+    def test_accept_finalizes_the_price_and_blocks_further_offers(self):
+        offer = self.make_offer("8.00")
+        self.client.force_login(self.farmer)
+
+        self.client.post(self.respond_url(offer), {"action": "accept"})
+
+        offer.refresh_from_db()
+        self.assertEqual(offer.status, Offer.Status.ACCEPTED)
+        self.assertEqual(offer.decided_by, self.farmer)
+        response = self.client.get(self.thread_url)
+        self.assertContains(response, "Agreed price: ₱8.00 / kg")
+        self.assertEqual(response.context["accepted_offer"].pk, offer.pk)
+        self.assertFalse(response.context["can_offer"])
+        self.assertFalse(response.context["can_respond"])
+
+        self.client.force_login(self.buyer)
+        self.client.post(self.create_url, {"unit_price": "6.00"})
+        self.assertEqual(Offer.objects.count(), 1)
+
+    def test_decision_is_posted_into_the_conversation(self):
+        offer = self.make_offer("8.00")
+        self.decline(offer)
+
+        message = Message.objects.get(conversation=self.conversation)
+        self.assertEqual(message.sender, self.farmer)
+        self.assertIn("Offer declined", message.body)
+
+    def test_offer_endpoints_reject_get(self):
+        offer = self.make_offer("8.00")
+        self.client.force_login(self.farmer)
+
+        self.assertEqual(self.client.get(self.create_url).status_code, 405)
+        self.assertEqual(
+            self.client.get(self.respond_url(offer)).status_code, 405
+        )
+
+    def test_offer_endpoints_hide_the_thread_from_outsiders(self):
+        offer = self.make_offer("8.00")
+        other_farmer = create_farmer("other-farmer")
+
+        for user in (self.stranger, other_farmer):
+            self.client.force_login(user)
+            self.assertEqual(
+                self.client.post(
+                    self.create_url, {"unit_price": "5.00"}
+                ).status_code,
+                404,
+            )
+            self.assertEqual(
+                self.client.post(
+                    self.respond_url(offer), {"action": "accept"}
+                ).status_code,
+                404,
+            )
+
+    def test_farmer_sees_accept_and_decline_for_a_pending_offer(self):
+        self.make_offer("8.00")
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(self.thread_url)
+
+        self.assertContains(response, "Accept offer")
+        self.assertContains(response, "Decline")
+        self.assertContains(response, "0 of 2 declines used")
+
+    def test_buyer_cannot_offer_below_a_cent(self):
+        self.client.force_login(self.buyer)
+
+        for price in ("0", "-1", ""):
+            with self.subTest(price=price):
+                self.client.post(self.create_url, {"unit_price": price})
+
+        self.assertEqual(Offer.objects.count(), 0)
+
+
+    def test_farmer_cannot_create_an_offer(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(self.create_url, {"unit_price": "5.00"})
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(Offer.objects.count(), 0)
+
+    def test_other_farmer_sees_no_listing_cta(self):
+        other_farmer = create_farmer("other-farmer")
+        self.client.force_login(other_farmer)
+
+        response = self.client.get(self.detail_url)
+
+        self.assertNotContains(response, "Message seller")
+        self.assertNotContains(response, "Make an offer")
+
+    def test_invalid_prices_redirect_with_a_message(self):
+        self.client.force_login(self.buyer)
+
+        for price in ("0.00", "-1.00", "abc", ""):
+            with self.subTest(price=price):
+                response = self.client.post(
+                    self.create_url, {"unit_price": price}, follow=True
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(
+                    response, "Enter the price you want to offer"
+                )
+
+        self.assertEqual(Offer.objects.count(), 0)
+
+    def test_offer_snapshots_the_unit_and_listing_price(self):
+        offer = self.make_offer("8.00")
+
+        self.assertEqual(offer.unit, "kg")
+        self.assertEqual(offer.listing_price, Decimal("10.00"))
+        self.assertEqual(offer.buyer, self.buyer)
+
+    def test_free_listing_offers_never_flag(self):
+        free_listing = Listing.objects.create(
+            farmer=self.farmer,
+            category=self.listing.category,
+            title="Free chayote",
+            description="Help yourself.",
+            is_free=True,
+            price=None,
+            unit=Listing.Unit.KILOGRAM,
+            stock_quantity=5,
+            status=Listing.Status.ACTIVE,
+        )
+        conversation = create_conversation(free_listing, self.buyer)
+        self.client.force_login(self.buyer)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(
+                reverse("chat_offer_create", args=[conversation.public_id]),
+                {"unit_price": "0.50"},
+            )
+
+        offer = Offer.objects.get(conversation=conversation)
+        self.assertIsNone(offer.listing_price)
+        self.assertFalse(offer.is_low_offer)
+        notification = Notification.objects.get(recipient=self.farmer)
+        self.assertNotIn("scam", notification.body)
+
+    def test_offer_at_the_threshold_is_not_flagged(self):
+        self.set_asking_price("100.00")
+
+        offer = self.make_offer("30.00")
+
+        self.assertFalse(offer.is_low_offer)
+        self.assertEqual(offer.price_percent, 30)
+        notification = Notification.objects.get(recipient=self.farmer)
+        self.assertNotIn("scam", notification.body)
+
+    def test_buyer_cannot_respond_to_an_offer(self):
+        offer = self.make_offer("8.00")
+        self.client.force_login(self.buyer)
+
+        response = self.client.post(
+            self.respond_url(offer), {"action": "accept"}
+        )
+
+        self.assertEqual(response.status_code, 404)
+        offer.refresh_from_db()
+        self.assertEqual(offer.status, Offer.Status.PENDING)
+
+    def test_only_the_conversations_own_offer_can_be_decided(self):
+        self.make_offer("8.00")
+        other_listing = create_listing(self.farmer, title="Okra")
+        other_conversation = create_conversation(other_listing, self.buyer)
+        other_offer = Offer.objects.create(
+            conversation=other_conversation,
+            buyer=self.buyer,
+            unit_price=Decimal("5.00"),
+            unit="kg",
+            listing_price=Decimal("10.00"),
+        )
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(
+            reverse(
+                "chat_offer_respond",
+                args=[self.conversation.public_id, other_offer.public_id],
+            ),
+            {"action": "accept"},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        other_offer.refresh_from_db()
+        self.assertEqual(other_offer.status, Offer.Status.PENDING)
+        self.assertFalse(
+            Message.objects.filter(conversation=self.conversation).exists()
+        )
+
+    def test_a_decided_offer_cannot_be_decided_again(self):
+        offer = self.make_offer("8.00")
+        self.client.force_login(self.farmer)
+        self.client.post(self.respond_url(offer), {"action": "accept"})
+
+        response = self.client.post(
+            self.respond_url(offer), {"action": "decline"}
+        )
+
+        self.assertEqual(response.status_code, 302)
+        offer.refresh_from_db()
+        self.assertEqual(offer.status, Offer.Status.ACCEPTED)
+        self.assertEqual(
+            Message.objects.filter(conversation=self.conversation).count(), 1
+        )
+
+    def test_accept_records_the_decision_time(self):
+        offer = self.make_offer("8.00")
+        self.client.force_login(self.farmer)
+
+        self.client.post(self.respond_url(offer), {"action": "accept"})
+
+        offer.refresh_from_db()
+        self.assertIsNotNone(offer.decided_at)
+        self.assertEqual(offer.decided_by, self.farmer)
+
+    def test_thread_shows_the_declined_count_and_stays_usable(self):
+        offer = self.make_offer("8.00")
+        self.decline(offer)
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(self.thread_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "1 of 2 declines used")
+        self.assertContains(response, "The conversation stays open.")
+
+    def test_second_decline_shows_the_exhausted_limit(self):
+        for price in ("8.00", "9.00"):
+            self.decline(self.make_offer(price))
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(self.thread_url)
+
+        self.assertContains(response, "2 of 2 declines used")
+        self.assertContains(response, "no more offers")
+        self.assertEqual(response.context["declined_count"], 2)
+        self.assertIsNone(response.context["accepted_offer"])
+        self.assertFalse(response.context["can_offer"])
+
+    def test_decline_message_records_the_asking_price_percentage(self):
+        self.set_asking_price("100.00")
+        offer = self.make_offer("20.00")
+
+        self.decline(offer)
+
+        message = Message.objects.get(conversation=self.conversation)
+        self.assertIn("Offer declined", message.body)
+        self.assertIn("20% of the asking price", message.body)
+
+    def test_accept_message_records_the_asking_price_percentage(self):
+        self.set_asking_price("100.00")
+        offer = self.make_offer("40.00")
+        self.client.force_login(self.farmer)
+
+        self.client.post(self.respond_url(offer), {"action": "accept"})
+
+        message = Message.objects.get(conversation=self.conversation)
+        self.assertIn("Offer accepted", message.body)
+        self.assertIn("40% of the asking price", message.body)
+
+    def test_a_decision_notifies_the_buyer_through_the_chat_path(self):
+        offer = self.make_offer("8.00")
+        self.client.force_login(self.farmer)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(self.respond_url(offer), {"action": "decline"})
+
+        notification = Notification.objects.get(recipient=self.buyer)
+        self.assertEqual(notification.kind, Notification.Kind.MESSAGE)
+        self.assertEqual(notification.conversation, self.conversation)
+        self.assertEqual(
+            NotificationDelivery.objects.filter(
+                dedupe_key=f"chat:{self.conversation.pk}"
+            ).count(),
+            1,
+        )
+
+    @override_settings(MARKETPLACE_RATE_LIMITS_ENABLED=True, OFFER_RATE=(1, 60))
+    def test_offer_rate_limit_returns_429_with_retry_after(self):
+        self.client.force_login(self.buyer)
+        self.client.post(self.create_url, {"unit_price": "8.00"})
+
+        response = self.client.post(self.create_url, {"unit_price": "9.00"})
+
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response["Retry-After"], "60")
+        self.assertEqual(Offer.objects.count(), 1)
+
+    def test_thread_context_flags_follow_the_negotiation(self):
+        self.client.force_login(self.buyer)
+        response = self.client.get(self.thread_url)
+        self.assertIsNone(response.context["latest_offer"])
+        self.assertIsNone(response.context["accepted_offer"])
+        self.assertEqual(response.context["declined_count"], 0)
+        self.assertEqual(response.context["max_declines"], 2)
+        self.assertTrue(response.context["can_offer"])
+        self.assertFalse(response.context["can_respond"])
+
+        offer = self.make_offer("8.00")
+        response = self.client.get(self.thread_url)
+        self.assertEqual(response.context["latest_offer"].pk, offer.pk)
+        self.assertFalse(response.context["can_offer"])
+        self.assertFalse(response.context["can_respond"])
+
+        self.client.force_login(self.farmer)
+        response = self.client.get(self.thread_url)
+        self.assertTrue(response.context["can_respond"])
+        self.assertFalse(response.context["can_offer"])
+
+
+class RecordingLayer:
+    """Async channel-layer stand-in that records group_send calls."""
+
+    def __init__(self):
+        self.calls = []
+
+    async def group_send(self, group, event):
+        self.calls.append((group, event))
+
+
+class OfferBroadcastTests(TestCase):
+    def test_decision_broadcasts_a_message_frame(self):
+        farmer = create_farmer("farmer")
+        buyer = create_buyer("buyer")
+        listing = create_listing(farmer)
+        conversation = create_conversation(listing, buyer)
+        offer = Offer.objects.create(
+            conversation=conversation,
+            buyer=buyer,
+            unit_price=Decimal("8.00"),
+            unit="kg",
+            listing_price=listing.price,
+        )
+        layer = RecordingLayer()
+        self.client.force_login(farmer)
+
+        with mock.patch("chat.views.get_channel_layer", return_value=layer):
+            self.client.post(
+                reverse(
+                    "chat_offer_respond",
+                    args=[conversation.public_id, offer.public_id],
+                ),
+                {"action": "accept"},
+            )
+
+        self.assertEqual(len(layer.calls), 1)
+        group, event = layer.calls[0]
+        self.assertEqual(group, f"chat_{conversation.pk}")
+        self.assertEqual(event["type"], "chat.message")
+        self.assertEqual(event["payload"]["type"], "message")
+        self.assertIn("Offer accepted", event["payload"]["body"])
+
+
 @override_settings(
     CHANNEL_LAYERS={"default": {"BACKEND": "channels.layers.InMemoryChannelLayer"}}
 )
@@ -456,15 +958,20 @@ class ChatConsumerTests(TransactionTestCase):
         buyer_ws, connected = await self.connect_as(self.buyer)
         self.assertTrue(connected)
 
-        for index in range(5):
-            await buyer_ws.send_json_to({"body": f"m{index}"})
-            payload = await buyer_ws.receive_json_from()
-            self.assertEqual(payload["type"], "message")
+        # Five saves and their notifications can take longer than the real
+        # five-second window on a slow database, which would turn this into a
+        # test of machine speed instead of the limiter's rule. A one-hour
+        # window keeps all six messages inside the window under test.
+        with mock.patch("chat.consumers.RATE_LIMIT_WINDOW", 3600.0):
+            for index in range(5):
+                await buyer_ws.send_json_to({"body": f"m{index}"})
+                payload = await buyer_ws.receive_json_from()
+                self.assertEqual(payload["type"], "message")
 
-        await buyer_ws.send_json_to({"body": "one too many"})
-        payload = await buyer_ws.receive_json_from()
-        self.assertEqual(payload["type"], "error")
-        self.assertEqual(payload["code"], "rate_limited")
+            await buyer_ws.send_json_to({"body": "one too many"})
+            payload = await buyer_ws.receive_json_from()
+            self.assertEqual(payload["type"], "error")
+            self.assertEqual(payload["code"], "rate_limited")
 
         count = await database_sync_to_async(Message.objects.count)()
         self.assertEqual(count, 5)
