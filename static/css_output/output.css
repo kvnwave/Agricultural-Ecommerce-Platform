@@ -1933,6 +1933,44 @@
 .delivery-block:has(input[name="delivery"]:checked) .delivery-note, .market-block:has(input[name="direct_to_market"]:checked) .market-note {
   display: block;
 }
+.market-choice {
+  display: flex;
+  width: 100%;
+  align-items: baseline;
+  gap: 0.5rem;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: 0.75rem;
+  cursor: pointer;
+}
+.market-choice:hover {
+  background-color: var(--color-paper);
+}
+.market-choice:has(input:checked) {
+  border-color: var(--color-leaf);
+  background-color: var(--color-paper);
+}
+.market-choice:has(input:focus-visible) {
+  outline: 2px solid var(--color-leaf);
+  outline-offset: 2px;
+}
+.market-choice input {
+  accent-color: var(--color-leaf);
+}
+.market-choice-name {
+  min-width: 0;
+  flex: 1;
+  font-size: 0.875rem;
+  color: var(--color-ink);
+}
+.market-choice-distance {
+  flex-shrink: 0;
+  font-size: 0.75rem;
+  color: var(--color-mute);
+}
+.market-note-error {
+  border-color: #dc2626;
+}
 #listing-form select, .form-select {
   appearance: none;
   -webkit-appearance: none;

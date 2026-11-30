@@ -66,6 +66,7 @@ cp .env.example .env             # then set SECRET_KEY and DEBUG=True
 python manage.py migrate
 python manage.py createcachetable
 python manage.py import_psgc
+python manage.py import_public_markets
 python manage.py createsuperuser
 ```
 
@@ -93,6 +94,24 @@ forbids autocomplete in its usage policy.
   (last updated 2026-09-08), which republishes the PSA PSGC release. Its
   header comment records the version and licence; the form carries the
   "Philippine Statistics Authority (PSGC)" attribution.
+
+The "Direct to market" panel reads a second committed snapshot instead of
+calling a geocoder from the browser:
+
+- Public markets live in `PublicMarket`, loaded from
+  `listings/data/public_markets.csv.gz` by
+  `python manage.py import_public_markets`. Run it after `migrate`; it is
+  idempotent and safe to rerun. The data is every `amenity=marketplace`
+  element inside the Philippines from OpenStreetMap (c) OpenStreetMap
+  contributors, ODbL.
+- The panel anchors on the typed Location, resolved against the PSGC table,
+  and shows the nearest markets within 25 km (widening once to 50 km). No
+  browser geolocation and no live Overpass call, so the answer is immediate
+  and does not depend on a third party being up.
+- To refresh the snapshot deliberately, run
+  `python manage.py import_public_markets --fetch --save`; it takes a couple of
+  minutes against Overpass and rewrites the committed CSV. Do not run it during
+  a deploy.
 - Matching is in `listings/locations.py`: prefix, substring, and one-edit typo
   tolerance over whole words, plus a space-stripped comparison so
   "marketview" matches "Market View". Every query token must match the name
@@ -327,7 +346,7 @@ Removal is permanent, including the stored photos.
 1. Set `DEBUG=False`, a unique `SECRET_KEY`, `ALLOWED_HOSTS`, and `CSRF_TRUSTED_ORIGINS`. If the app sits behind a proxy that terminates TLS, set `TRUST_X_FORWARDED_PROTO=True` and make the proxy **replace** `X-Forwarded-Proto` with its own scheme; a forwarded client value would let plain HTTP bypass the HTTPS redirect. Leave it off when the app is exposed directly.
 2. Configure `EMAIL_HOST`, `DEFAULT_FROM_EMAIL`, and credentials. allauth sends verification links, so signup fails without working SMTP.
 3. Point `DATABASE_URL` at the Supabase transaction pooler (port 6543) and `DIRECT_URL` at the **Session pooler** string (port 5432). The free tier has no IPv4 add-on and the direct connection is IPv6-only, so the session pooler is the only option that works from an IPv4 host. The web process only ever uses `DATABASE_URL`.
-4. Run migrations on the direct connection: `python manage.py migrate --settings=config.settings_direct`.
+4. Run migrations on the direct connection: `python manage.py migrate --settings=config.settings_direct`. Then load the committed snapshots on the same direct connection: `python manage.py import_psgc --settings=config.settings_direct` and `python manage.py import_public_markets --settings=config.settings_direct`. Both are idempotent; without them the Location autocomplete and the "Direct to market" panel render their empty states.
 5. Create the shared cache table on the direct connection: `python manage.py createcachetable --settings=config.settings_direct`. allauth's login throttles use it.
 6. Configure `SUPABASE_S3_*` so uploads persist. The app filesystem is disposable.
 7. Change the default `example.com` row in **Admin → Sites** to your domain.

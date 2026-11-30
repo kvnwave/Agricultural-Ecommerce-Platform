@@ -30,6 +30,7 @@ from config.tests import flash_stack_state
 
 from .category_data import iter_categories
 from .forms import ListingForm
+from .management.commands import import_public_markets as import_markets
 from .models import (
     Category,
     Listing,
@@ -37,6 +38,7 @@ from .models import (
     ListingImage,
     ListingLike,
     PhilippinePlace,
+    PublicMarket,
 )
 from .templatetags.listing_filters import age_since
 from .views import LISTINGS_PER_PAGE, SEARCH_QUERY_MAX_LENGTH
@@ -2381,6 +2383,408 @@ class LocationSuggestionTests(TestCase):
 
         self.assertTrue(labels)
         self.assertLessEqual(len(labels[0]), 255)
+
+
+class NearbyMarketsTests(TestCase):
+    """The listing form's "Direct to market" panel reads local market data.
+
+    The anchor is the typed Location (a ``PhilippinePlace`` row), and the
+    markets come from the committed Overpass snapshot rather than a live
+    browser call, which used to take about 30 seconds and could fail.
+    """
+
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.farmer = create_farmer("market-farmer")
+        self.client.force_login(self.farmer)
+        self.url = reverse("nearby_markets")
+        self.lucena = PhilippinePlace.objects.create(
+            psgc_code="045624000",
+            level=PhilippinePlace.Level.MUNICIPALITY,
+            name="Lucena City",
+            province_name="Quezon",
+            region_name="CALABARZON",
+            latitude=Decimal("13.933300"),
+            longitude=Decimal("121.616700"),
+        )
+        self.make_market("Lucena Public Market", "13.943300", "121.626700")
+        self.make_market("Talipapa sa Bayan", "13.923300", "121.616700")
+        self.make_market("Far Market", "14.233300", "121.616700")
+        self.make_market("Distant Market", "14.533300", "121.616700")
+
+    def make_market(self, name, latitude, longitude, osm_id=None):
+        return PublicMarket.objects.create(
+            osm_type=PublicMarket.OsmType.NODE,
+            osm_id=osm_id or PublicMarket.objects.count() + 1,
+            name=name,
+            latitude=Decimal(latitude),
+            longitude=Decimal(longitude),
+        )
+
+    def markets(self, query="Lucena City, Quezon"):
+        response = self.client.get(self.url, {"location": query})
+
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
+    def test_anonymous_visitors_are_sent_to_login(self):
+        self.client.logout()
+
+        response = self.client.get(self.url, {"location": "Lucena City"})
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("account_login"), response.url)
+
+    def test_only_get_is_allowed(self):
+        response = self.client.post(self.url, {"location": "Lucena City"})
+
+        self.assertEqual(response.status_code, 405)
+
+    def test_markets_within_the_radius_are_nearest_first(self):
+        payload = self.markets()
+
+        self.assertEqual(payload["radius_km"], 25)
+        self.assertEqual(payload["location"]["label"], "Lucena City, Quezon")
+        self.assertEqual(
+            [market["name"] for market in payload["markets"]],
+            ["Talipapa sa Bayan", "Lucena Public Market"],
+        )
+        self.assertTrue(all(market["id"] for market in payload["markets"]))
+        distances = [market["distance_km"] for market in payload["markets"]]
+        self.assertEqual(distances, sorted(distances))
+        self.assertAlmostEqual(distances[0], 1.1, delta=0.1)
+
+    def test_polygon_markets_without_a_top_level_position_still_import(self):
+        # Ways carry their point in ``center``; reading only lat/lon gave the
+        # old panel "NaN km" for most markets.
+        row = import_markets.element_to_row(
+            {
+                "type": "way",
+                "id": 123,
+                "center": {"lat": 13.94, "lon": 121.62},
+                "tags": {"name": "  Lucena   Grand Terminal Market "},
+            }
+        )
+
+        self.assertEqual(row["name"], "Lucena Grand Terminal Market")
+        self.assertEqual(row["osm_type"], "way")
+        self.assertEqual(float(row["latitude"]), 13.94)
+
+    def test_unnamed_and_positionless_elements_are_skipped(self):
+        self.assertIsNone(
+            import_markets.element_to_row(
+                {"type": "way", "id": 1, "center": {"lat": 1, "lon": 2}}
+            )
+        )
+        self.assertIsNone(
+            import_markets.element_to_row(
+                {"type": "node", "id": 2, "tags": {"name": "Nowhere"}}
+            )
+        )
+
+    def test_radius_widens_once_when_nothing_is_close(self):
+        PublicMarket.objects.filter(name__in=["Talipapa sa Bayan", "Lucena Public Market"]).delete()
+
+        payload = self.markets()
+
+        self.assertEqual(payload["radius_km"], 50)
+        self.assertEqual(
+            [market["name"] for market in payload["markets"]],
+            ["Far Market"],
+        )
+
+    def test_no_markets_within_the_wide_radius_is_an_empty_list(self):
+        PublicMarket.objects.exclude(name="Distant Market").delete()
+
+        payload = self.markets()
+
+        self.assertEqual(payload["radius_km"], 50)
+        self.assertEqual(payload["markets"], [])
+
+    def test_an_empty_market_table_is_supported(self):
+        PublicMarket.objects.all().delete()
+
+        payload = self.markets()
+
+        self.assertEqual(payload["markets"], [])
+        self.assertIsNotNone(payload["location"])
+
+    def test_a_missing_location_returns_no_anchor(self):
+        payload = self.markets(query="")
+
+        self.assertIsNone(payload["location"])
+        self.assertEqual(payload["markets"], [])
+
+    def test_an_unrecognised_location_returns_no_anchor(self):
+        payload = self.markets(query="Atlantis")
+
+        self.assertIsNone(payload["location"])
+        self.assertEqual(payload["markets"], [])
+
+    def test_a_place_without_coordinates_cannot_anchor_the_lookup(self):
+        PhilippinePlace.objects.create(
+            psgc_code="999999001",
+            level=PhilippinePlace.Level.MUNICIPALITY,
+            name="Atlantis",
+            province_name="Nowhere",
+        )
+
+        payload = self.markets(query="Atlantis")
+
+        self.assertIsNone(payload["location"])
+
+    def test_the_stored_location_label_wins_over_similar_places(self):
+        # A barangay's label is what the autocomplete writes into the field.
+        PhilippinePlace.objects.create(
+            psgc_code="045624035",
+            level=PhilippinePlace.Level.BARANGAY,
+            name="Market View",
+            city_name="Lucena City",
+            province_name="Quezon",
+            region_name="CALABARZON",
+            latitude=Decimal("13.937300"),
+            longitude=Decimal("121.617000"),
+        )
+
+        payload = self.markets(query="Market View, Lucena City, Quezon")
+
+        self.assertEqual(
+            payload["location"]["label"],
+            "Market View, Lucena City, Quezon",
+        )
+
+    @override_settings(
+        MARKETPLACE_RATE_LIMITS_ENABLED=True,
+        LOCATION_SUGGEST_RATE=(1, 60),
+    )
+    def test_lookup_is_throttled_per_client(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        first = self.client.get(self.url, {"location": "Lucena City"})
+        second = self.client.get(self.url, {"location": "Lucena City"})
+
+        self.client.force_login(create_farmer("market-other"))
+        other = self.client.get(self.url, {"location": "Lucena City"})
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 429)
+        self.assertIn("Retry-After", second)
+        self.assertEqual(other.status_code, 200)
+
+    def test_import_command_is_idempotent(self):
+        snapshot = Path(tempfile.mkdtemp()) / "markets.csv"
+        snapshot.write_text(
+            "name,osm_type,osm_id,latitude,longitude,city_name,province_name\n"
+            "Lucena Public Market,node,900,13.943300,121.626700,Lucena City,Quezon\n",
+            encoding="utf-8",
+        )
+        out = StringIO()
+
+        call_command("import_public_markets", path=str(snapshot), stdout=out)
+        call_command("import_public_markets", path=str(snapshot), stdout=out)
+
+        market = PublicMarket.objects.get(osm_type="node", osm_id=900)
+        self.assertEqual(market.name, "Lucena Public Market")
+        self.assertEqual(
+            PublicMarket.objects.filter(osm_id=900).count(),
+            1,
+        )
+        shutil.rmtree(snapshot.parent, ignore_errors=True)
+
+    def test_the_form_no_longer_asks_the_browser_for_markets(self):
+        response = self.client.get(reverse("listing_create"))
+        html = response.content.decode()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "market-status")
+        self.assertContains(response, "market-retry")
+        self.assertNotIn("navigator.geolocation", html)
+        self.assertNotIn("overpass-api.de", html)
+        self.assertIn(reverse("nearby_markets"), html)
+
+
+class MarketSelectionTests(TestCase):
+    """Direct to market names at least one market, and the detail page lists them."""
+
+    def setUp(self):
+        self.farmer = create_farmer("market-choice-farmer")
+        self.category = Category.objects.create(name="Choice Produce")
+        self.market = PublicMarket.objects.create(
+            osm_type=PublicMarket.OsmType.WAY,
+            osm_id=7001,
+            name="Lucena Public Market",
+            latitude=Decimal("13.937300"),
+            longitude=Decimal("121.617000"),
+        )
+        self.other_market = PublicMarket.objects.create(
+            osm_type=PublicMarket.OsmType.NODE,
+            osm_id=7002,
+            name="Talipapa sa Bayan",
+            latitude=Decimal("13.943300"),
+            longitude=Decimal("121.626700"),
+        )
+
+    def form_data(self, **overrides):
+        data = {
+            "title": "Market tomatoes",
+            "category": self.category.pk,
+            "condition": Listing.Condition.FRESH,
+            "description": "Picked this morning.",
+            "price": "120.00",
+            "unit": Listing.Unit.KILOGRAM,
+            "stock_quantity": "25",
+            # Draft keeps photo uploads out of the validation tests; photo
+            # handling has its own suite.
+            "status": Listing.Status.DRAFT,
+            "meetup_location": "Lucena City, Quezon",
+        }
+        data.update(overrides)
+        return data
+
+    def make_listing(self, markets=(), **overrides):
+        data = {
+            "farmer": self.farmer,
+            "category": self.category,
+            "title": "Market tomatoes",
+            "description": "Picked this morning.",
+            "price": Decimal("120.00"),
+            "stock_quantity": Decimal("25"),
+            "meetup_location": "Lucena City, Quezon",
+        }
+        data.update(overrides)
+        listing = Listing.objects.create(**data)
+        listing.markets.set(markets)
+        return listing
+
+    def test_direct_to_market_requires_a_choice(self):
+        form = ListingForm(data=self.form_data(direct_to_market="on"))
+
+        self.assertFalse(form.is_valid())
+        self.assertEqual(
+            form.errors["markets"],
+            ["Pick at least one market or turn off Direct to market."],
+        )
+
+    def test_several_markets_can_be_chosen(self):
+        form = ListingForm(
+            data=self.form_data(
+                direct_to_market="on",
+                markets=[self.market.pk, self.other_market.pk],
+            ),
+            instance=Listing(farmer=self.farmer),
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+        listing = form.save()
+        self.assertCountEqual(
+            listing.markets.values_list("pk", flat=True),
+            [self.market.pk, self.other_market.pk],
+        )
+
+    def test_turning_the_toggle_off_clears_every_market(self):
+        listing = self.make_listing(
+            markets=[self.market, self.other_market],
+            direct_to_market=True,
+        )
+        form = ListingForm(
+            data=self.form_data(markets=[self.market.pk, self.other_market.pk]),
+            instance=listing,
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+        form.save()
+        listing.refresh_from_db()
+        self.assertFalse(listing.direct_to_market)
+        self.assertFalse(listing.markets.exists())
+
+    def test_turning_the_toggle_off_without_a_market_is_valid(self):
+        form = ListingForm(
+            data=self.form_data(),
+            instance=Listing(farmer=self.farmer),
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+
+    def test_detail_lists_every_market(self):
+        listing = self.make_listing(
+            markets=[self.market, self.other_market],
+            direct_to_market=True,
+        )
+
+        response = self.client.get(
+            reverse("listing_detail", args=[listing.public_id])
+        )
+
+        self.assertContains(
+            response,
+            "Direct to market — Lucena Public Market, Talipapa sa Bayan",
+        )
+
+    def test_a_legacy_listing_keeps_the_bare_label(self):
+        listing = self.make_listing(direct_to_market=True)
+
+        response = self.client.get(
+            reverse("listing_detail", args=[listing.public_id])
+        )
+
+        self.assertContains(response, "Direct to market")
+        self.assertNotContains(response, "Direct to market —")
+
+    def test_removing_a_market_removes_only_that_membership(self):
+        listing = self.make_listing(
+            markets=[self.market, self.other_market],
+            direct_to_market=True,
+        )
+
+        self.market.delete()
+        listing.refresh_from_db()
+
+        self.assertEqual(
+            list(listing.markets.values_list("pk", flat=True)),
+            [self.other_market.pk],
+        )
+        self.assertTrue(listing.direct_to_market)
+
+    def test_the_panel_renders_saved_markets_checked(self):
+        listing = self.make_listing(
+            markets=[self.market, self.other_market],
+            direct_to_market=True,
+        )
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(
+            reverse("listing_update", args=[listing.public_id])
+        )
+
+        self.assertContains(
+            response,
+            f'data-selected-markets="{self.market.pk},{self.other_market.pk}"',
+        )
+        self.assertContains(
+            response,
+            f'value="{self.market.pk}" checked',
+        )
+        self.assertContains(response, self.other_market.name)
+
+    def test_a_rejected_post_keeps_the_ticked_markets(self):
+        form = ListingForm(
+            data=self.form_data(
+                direct_to_market="on",
+                markets=[self.other_market.pk],
+                # Active needs a photo, so this POST is rejected.
+                status=Listing.Status.ACTIVE,
+            ),
+            instance=Listing(farmer=self.farmer),
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertEqual(
+            form.selected_market_ids,
+            [str(self.other_market.pk)],
+        )
 
 
 class ListingLikeViewTests(TestCase):

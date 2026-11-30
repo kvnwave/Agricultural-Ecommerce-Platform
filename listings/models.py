@@ -204,6 +204,52 @@ class PhilippinePlace(models.Model):
         return self.label
 
 
+class PublicMarket(models.Model):
+    """One public market from OpenStreetMap, shown for "Direct to market".
+
+    A committed Overpass snapshot (``listings/data/public_markets.csv.gz``)
+    loaded by ``python manage.py import_public_markets``. The listing form
+    resolves the typed Location to a ``PhilippinePlace`` and then reads the
+    nearest rows here, so no request waits on a third-party API.
+
+    Data (c) OpenStreetMap contributors, available under the ODbL.
+    """
+
+    class OsmType(models.TextChoices):
+        NODE = "node", "Node"
+        WAY = "way", "Way"
+        RELATION = "relation", "Relation"
+
+    osm_type = models.CharField(max_length=8, choices=OsmType.choices)
+    osm_id = models.BigIntegerField()
+    name = models.CharField(max_length=120)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6)
+    city_name = models.CharField(max_length=120, blank=True)
+    province_name = models.CharField(max_length=120, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = "public market"
+        verbose_name_plural = "public markets"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["osm_type", "osm_id"],
+                name="unique_public_market_element",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["latitude", "longitude"],
+                name="public_market_location_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
 class ListingQuerySet(models.QuerySet):
     """Reusable listing filters and bulk-safe status transitions."""
 
@@ -326,6 +372,16 @@ class Listing(models.Model):
     # for every listing. The UI no longer reads or writes it.
     meetup = models.BooleanField(default=False)
     direct_to_market = models.BooleanField(default=False)
+    # The public markets this produce is taken to. Blank at the database level
+    # because rows saved before the choice existed (and memberships whose
+    # snapshot market disappeared) must stay valid; ListingForm requires at
+    # least one whenever direct_to_market is on.
+    markets = models.ManyToManyField(
+        PublicMarket,
+        blank=True,
+        related_name="listings",
+        help_text="Public markets this produce is taken to.",
+    )
     delivery = models.BooleanField(default=False)
     # The listing's one location. The column keeps its original name because
     # it already holds this text; the UI labels it "Location".

@@ -94,7 +94,7 @@ def _place_score(tokens, place):
     return total // len(tokens)
 
 
-def _candidates(tokens):
+def _candidates(tokens, require_coordinates=False):
     """Rows worth scoring, newest lookup capped by ``CANDIDATE_LIMIT``."""
 
     filters = Q()
@@ -114,12 +114,15 @@ def _candidates(tokens):
         default=Value(len(PhilippinePlace.LEVEL_PRIORITY)),
         output_field=IntegerField(),
     )
+    rows = PhilippinePlace.objects.filter(filters)
+    if require_coordinates:
+        # The nearby-markets lookup measures distance from the place, so a row
+        # without a centroid cannot anchor it.
+        rows = rows.filter(latitude__isnull=False, longitude__isnull=False)
     # Broader areas enter the window first so a truncated scan still contains
     # the cities and provinces a farmer is most likely to mean.
     return list(
-        PhilippinePlace.objects.filter(filters)
-        .order_by(priority, "name")
-        .only(
+        rows.order_by(priority, "name").only(
             "psgc_code",
             "name",
             "name_compact",
@@ -127,6 +130,8 @@ def _candidates(tokens):
             "city_name",
             "province_name",
             "region_name",
+            "latitude",
+            "longitude",
         )[:CANDIDATE_LIMIT]
     )
 
@@ -138,6 +143,51 @@ def _serialize(place):
         "parent": place.parent_label,
         "kind": place.level,
     }
+
+
+def resolve_location(value):
+    """Return the place a typed location value means, or ``None``.
+
+    The listing form stores ``PhilippinePlace.label`` ("Market View, Lucena
+    City, Quezon"), so an exact label wins without scoring. Anything else goes
+    through the same prefix, compact, and typo ranking as the suggestion list,
+    restricted to places that carry a centroid, because the caller measures
+    distance from it.
+    """
+
+    text = " ".join((value or "").split())[:LABEL_MAX_LENGTH]
+    tokens = tokenize(text)
+    if not tokens:
+        return None
+
+    candidates = _candidates(tokens, require_coordinates=True)
+    if not candidates:
+        return None
+
+    key = compact(text)
+    for place in candidates:
+        if compact(place.label) == key:
+            return place
+
+    scored = []
+    for place in candidates:
+        place_score = _place_score(tokens, place)
+        if place_score:
+            scored.append((place_score, place))
+    if not scored:
+        return None
+
+    leading_key = compact(tokens[0])
+    scored.sort(
+        key=lambda item: (
+            -item[0],
+            0 if item[1].name_compact.startswith(leading_key) else 1,
+            item[1].level_priority,
+            len(item[1].label),
+            item[1].label,
+        )
+    )
+    return scored[0][1]
 
 
 def suggest_locations(query):
@@ -175,4 +225,9 @@ def suggest_locations(query):
     return results
 
 
-__all__ = ["suggest_locations", "SUGGESTION_LIMIT", "LABEL_MAX_LENGTH"]
+__all__ = [
+    "resolve_location",
+    "suggest_locations",
+    "SUGGESTION_LIMIT",
+    "LABEL_MAX_LENGTH",
+]
