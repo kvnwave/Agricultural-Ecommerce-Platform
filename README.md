@@ -10,7 +10,7 @@ A Django marketplace for agricultural products. Farmers post produce listings. B
 
 | Feature | State |
 | --- | --- |
-| Email and Google login, buyer/farmer roles, profile photo | Done |
+| Email and Google login, buyer/farmer roles, profile (display name, photo, preferences) | Done |
 | Farmer listings (create, edit, delete, up to 5 photos) | Done |
 | Browse, search, filter, like listings | Done |
 | Sold-out status with restock note | Done |
@@ -176,7 +176,7 @@ Social signup goes through `/accounts/social/<provider>/start/<role>/` so the us
 | `/listings/<uuid>/edit/` | Edit an owned listing |
 | `/listings/<uuid>/delete/` | Delete an owned listing |
 | `/listings/<uuid>/like/` | Save or remove a saved listing (POST) |
-| `/accounts/` | Profile, display name, photo upload, farmer upgrade |
+| `/accounts/` | Profile: display name, photo, email/Google-avatar preferences, two-factor enrollment, farmer upgrade |
 | `/accounts/become-farmer/` | Switch a buyer account to selling (POST) |
 | `/chat/` | Inbox of the signed-in user's conversations |
 | `/chat/<uuid>/` | One conversation with its last 50 messages |
@@ -184,6 +184,12 @@ Social signup goes through `/accounts/social/<provider>/start/<role>/` so the us
 | `/chat/<uuid>/history/` | Message JSON for the browser script (`before`/`after` cursor) |
 | `/notifications/` | Your notifications (login required) |
 | `/control-panel/` | Django admin (staff; path configurable) |
+
+Signed-in users manage their profile at `/accounts/`: display name, photo,
+email-notification preference, whether the Google photo is used when no photo
+is uploaded, optional two-factor enrollment, and the buyer-to-farmer upgrade.
+`sms_notifications` is stored on the profile and visible in the admin, but no
+SMS sender exists yet, so SMS delivery stays deferred.
 
 Browse filters: `q`, `category`, `condition`, `pricing` (`free` or `paid`), `page`.
 `q` is split into words (all must match) across title, description, category,
