@@ -14,7 +14,7 @@
     </div>
 
     {% if listings %}
-      <ul class="mt-6 grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3">
+      <ul class="mt-6 grid auto-rows-fr grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3">
         {% for listing in listings %}
           <li class="h-full">
             <article class="group flex h-full flex-col rounded-2xl bg-paper p-3 shadow-sm transition-shadow hover:shadow-md">
@@ -73,7 +73,7 @@
                     </a>
                   </h2>
                   <span class="shrink-0 self-start rounded-full bg-leaf/15 px-2 py-0.5 text-xs font-bold text-leaf-deep ring-1 ring-leaf/20 sm:self-auto">
-                    {% if listing.is_free %}Free{% else %}₱{{ listing.price|floatformat:2 }}{% endif %}
+                    {% if listing.is_free %}Free{% else %}₱{{ listing.price|floatformat:2 }} / {{ listing.unit }}{% endif %}
                   </span>
                 </div>
 

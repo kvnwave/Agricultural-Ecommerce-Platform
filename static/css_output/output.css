@@ -456,6 +456,9 @@
   .max-h-\[60vh\] {
     max-height: 60vh;
   }
+  .min-h-8 {
+    min-height: calc(var(--spacing) * 8);
+  }
   .min-h-screen {
     min-height: 100vh;
   }
@@ -543,6 +546,9 @@
   }
   .list-none {
     list-style-type: none;
+  }
+  .auto-rows-fr {
+    grid-auto-rows: minmax(0, 1fr);
   }
   .grid-cols-1 {
     grid-template-columns: repeat(1, minmax(0, 1fr));
@@ -1285,6 +1291,9 @@
       -webkit-box-orient: vertical;
       -webkit-line-clamp: 1;
     }
+    .sm\:min-h-4 {
+      min-height: calc(var(--spacing) * 4);
+    }
     .sm\:flex-1 {
       flex: 1;
     }
@@ -1818,7 +1827,7 @@
     }
   }
 }
-#listing-form input[name="is_free"], #listing-form input[name="bulk_order"], #listing-form input[name="meetup"], #listing-form input[name="direct_to_market"], #listing-form input[name="delivery"], #listing-form input[name="remove_images"], #listing-form label[for="id_images"] input[type="file"] {
+#listing-form input[name="is_free"], #listing-form input[name="bulk_order"], #listing-form input[name="direct_to_market"], #listing-form input[name="delivery"], #listing-form input[name="remove_images"], #listing-form label[for="id_images"] input[type="file"] {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -1867,12 +1876,6 @@
 .switch:has(input:focus-visible) .switch-track {
   outline: 2px solid var(--color-leaf);
   outline-offset: 2px;
-}
-.meetup-details {
-  display: none;
-}
-.meetup-block:has(input[name="meetup"]:checked) .meetup-details {
-  display: block;
 }
 .delivery-note, .market-note {
   display: none;

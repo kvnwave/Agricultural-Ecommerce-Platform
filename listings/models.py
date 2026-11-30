@@ -215,9 +215,13 @@ class Listing(models.Model):
         default=False,
         help_text="Accept orders larger than the listed stock.",
     )
+    # Legacy flag kept for rows created before the form collected a location
+    # for every listing. The UI no longer reads or writes it.
     meetup = models.BooleanField(default=False)
     direct_to_market = models.BooleanField(default=False)
     delivery = models.BooleanField(default=False)
+    # The listing's one location. The column keeps its original name because
+    # it already holds this text; the UI labels it "Location".
     meetup_location = models.CharField(max_length=255, blank=True)
     meetup_notes = models.TextField(blank=True)
     status = models.CharField(
@@ -324,8 +328,11 @@ class Listing(models.Model):
             errors["price"] = "Free listings cannot have a price."
         if not self.is_free and self.price is None:
             errors["price"] = "Set a price or mark the listing as free."
-        if self.meetup and not (self.meetup_location or "").strip():
-            errors["meetup_location"] = "Add the meet-up location."
+        # Every listing states where buyers can get the produce, so a card
+        # always has a location to show. Drafts are not exempt: the location
+        # is core listing information, not a publishing extra.
+        if not (self.meetup_location or "").strip():
+            errors["meetup_location"] = "Add the listing location."
         if (
             self.status == self.Status.ACTIVE
             and self.stock_quantity == 0

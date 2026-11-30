@@ -52,6 +52,16 @@
             <p class="mt-1 text-sm text-mute">
               {{ listing.category.name }} · {{ listing.get_condition_display }}
             </p>
+            <p class="mt-1 flex items-start gap-1 text-sm text-mute">
+              <svg aria-hidden="true" class="mt-0.5 h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/>
+                <circle cx="12" cy="10" r="3"/>
+              </svg>
+              <span>
+                {% if listing.meetup_location %}{{ listing.meetup_location }}{% else %}Location not set{% endif %}
+                {% if listing.meetup_notes %}<span class="block text-xs">{{ listing.meetup_notes }}</span>{% endif %}
+              </span>
+            </p>
           </div>
 
           {% if listing.is_sold_out %}
@@ -91,19 +101,13 @@
 
         <h2 class="mt-6 text-h5 font-semibold text-ink">Deal methods</h2>
         <ul class="mt-2 space-y-1 text-sm text-ink/70">
-          {% if listing.meetup %}
-            <li>
-              Meet-up{% if listing.meetup_location %}: {{ listing.meetup_location }}{% endif %}
-              {% if listing.meetup_notes %}— {{ listing.meetup_notes }}{% endif %}
-            </li>
-          {% endif %}
           {% if listing.direct_to_market %}
             <li>Direct to market</li>
           {% endif %}
           {% if listing.delivery %}
             <li>Delivery</li>
           {% endif %}
-          {% if not listing.meetup and not listing.direct_to_market and not listing.delivery %}
+          {% if not listing.direct_to_market and not listing.delivery %}
             <li>Contact the farmer to arrange pickup.</li>
           {% endif %}
         </ul>

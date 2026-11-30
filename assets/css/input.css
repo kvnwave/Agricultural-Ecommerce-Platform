@@ -598,7 +598,6 @@
    stay in the tab order but are painted by their wrapper instead. */
 #listing-form input[name="is_free"],
 #listing-form input[name="bulk_order"],
-#listing-form input[name="meetup"],
 #listing-form input[name="direct_to_market"],
 #listing-form input[name="delivery"],
 #listing-form input[name="remove_images"],
@@ -623,7 +622,7 @@
   outline-offset: 2px;
 }
 
-/* On/off switches (bulk order, meet-up, direct to market, delivery) */
+/* On/off switches (bulk order, direct to market, delivery) */
 .switch {
   position: relative;
   display: inline-flex;
@@ -664,15 +663,6 @@
   outline-offset: 2px;
 }
 
-/* Meet-up details follow the meet-up switch */
-.meetup-details {
-  display: none;
-}
-
-.meetup-block:has(input[name="meetup"]:checked) .meetup-details {
-  display: block;
-}
-
 /* Notes revealed by the delivery and direct-to-market switches */
 .delivery-note,
 .market-note {
@@ -704,7 +694,7 @@
   color: var(--color-ink);
 }
 
-/* Meet-up location autocomplete dropdown */
+/* Listing location autocomplete dropdown */
 .location-suggestions {
   position: absolute;
   left: 0;

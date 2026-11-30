@@ -289,12 +289,14 @@ class ListingModelTests(TestCase):
     def test_free_listing_without_price_is_valid(self):
         self.make_listing(is_free=True, price=None).full_clean()
 
-    def test_meetup_requires_location(self):
-        with self.assertRaises(ValidationError):
-            self.make_listing(meetup=True, meetup_location="").full_clean()
+    def test_listing_requires_a_location(self):
+        with self.assertRaises(ValidationError) as exc:
+            self.make_listing(meetup_location="").full_clean()
 
-    def test_meetup_with_location_is_valid(self):
-        self.make_listing(meetup=True).full_clean()
+        self.assertIn("meetup_location", exc.exception.error_dict)
+
+    def test_listing_with_a_location_is_valid(self):
+        self.make_listing(meetup_location="Quezon City").full_clean()
 
     def test_negative_stock_is_rejected(self):
         with self.assertRaises(ValidationError):
@@ -807,6 +809,7 @@ class ListingFormTests(TestCase):
             "unit": Listing.Unit.KILOGRAM,
             "stock_quantity": "25",
             "status": Listing.Status.ACTIVE,
+            "meetup_location": "Quezon City",
         }
         data.update(overrides)
         return data
@@ -961,14 +964,25 @@ class ListingFormTests(TestCase):
         self.assertFalse(form.is_valid())
         self.assertIn("price", form.errors)
 
-    def test_meetup_requires_location(self):
+    def test_location_is_required(self):
         form = ListingForm(
-            data=self.valid_data(meetup="on", meetup_location=""),
+            data=self.valid_data(meetup_location=""),
             files={"images": [uploaded_image()]},
         )
 
         self.assertFalse(form.is_valid())
         self.assertIn("meetup_location", form.errors)
+        self.assertIn(
+            "Add the listing location.",
+            form.errors["meetup_location"],
+        )
+
+    def test_meetup_is_no_longer_a_form_field(self):
+        form = ListingForm()
+
+        self.assertNotIn("meetup", form.fields)
+        self.assertTrue(form.fields["meetup_location"].required)
+        self.assertEqual(form.fields["meetup_location"].label, "Location")
 
     def test_sold_out_listing_accepts_blank_restock_note(self):
         form = ListingForm(
@@ -1215,6 +1229,7 @@ class ListingViewTests(TestCase):
             "unit": Listing.Unit.KILOGRAM,
             "stock_quantity": "25",
             "status": Listing.Status.ACTIVE,
+            "meetup_location": "Quezon City",
         }
         data.update(overrides)
         return data
@@ -1362,7 +1377,6 @@ class ListingViewTests(TestCase):
             description="Invalid fields",
             price=None,
             is_free=False,
-            meetup=True,
             meetup_location="",
             status=Listing.Status.ACTIVE,
             stock_quantity=Decimal("0"),
@@ -1373,6 +1387,31 @@ class ListingViewTests(TestCase):
         self.assertIn("price", exc.exception.error_dict)
         self.assertIn("meetup_location", exc.exception.error_dict)
         self.assertIn("stock_quantity", exc.exception.error_dict)
+
+    def test_create_rejects_listing_without_location(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(
+            reverse("listing_create"),
+            {
+                **self.valid_data(meetup_location=""),
+                "images": uploaded_image("cover.png"),
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Add the listing location.")
+        self.assertFalse(Listing.objects.filter(title="Fresh tomatoes").exists())
+
+    def test_create_page_collects_location_without_a_meetup_toggle(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(reverse("listing_create"))
+
+        self.assertContains(response, "Notes for the buyer")
+        self.assertContains(response, 'name="meetup_location"')
+        self.assertNotContains(response, 'name="meetup"')
+        self.assertNotContains(response, "Meet-up")
 
     def test_create_rejects_listing_without_photo(self):
         self.client.force_login(self.farmer)
@@ -1650,7 +1689,6 @@ class ListingBrowseTests(TestCase):
         self.active = self.make_listing(
             "Active tomatoes",
             description="Leafy greens from the farm.",
-            meetup=True,
             meetup_location="Public market",
         )
         self.sold_out = self.make_listing(
@@ -1683,7 +1721,6 @@ class ListingBrowseTests(TestCase):
             "description": "Fresh from the farm.",
             "price": Decimal("100.00"),
             "stock_quantity": Decimal("10"),
-            "meetup": True,
             "meetup_location": "Public market",
         }
         data.update(overrides)
@@ -2005,6 +2042,49 @@ class ListingBrowseTests(TestCase):
         self.assertContains(response, second.thumbnail.url)
         # The cover is above the strip, so its thumbnail is never repeated.
         self.assertNotContains(response, cover.thumbnail.url)
+
+    def test_card_shows_a_placeholder_when_location_is_missing(self):
+        self.make_listing("No location squash", meetup_location="")
+
+        response = self.client.get(reverse("listings"))
+
+        self.assertContains(response, "No location squash")
+        self.assertContains(response, "Location not set")
+        # The price pill carries the unit so cards are comparable at a glance.
+        self.assertContains(response, "₱100.00 / kg")
+
+    def test_every_card_reserves_the_same_location_slot(self):
+        # One card with a location and one legacy card without it.
+        self.make_listing("No location squash", meetup_location="")
+
+        response = self.client.get(reverse("listings"))
+        html = response.content.decode()
+
+        slot = (
+            "min-h-8 min-w-0 items-start gap-1 text-xs text-mute "
+            "sm:min-h-4"
+        )
+        cards = html.count("group flex h-full flex-col rounded-2xl")
+        self.assertGreater(cards, 0)
+        # The fixed-height slot is what keeps cards in a row the same size,
+        # so every rendered card must carry it, not only those with a value.
+        self.assertEqual(html.count(slot), cards)
+        self.assertIn("grid auto-rows-fr grid-cols-2", html)
+
+    def test_detail_shows_location_without_any_deal_method(self):
+        listing = self.make_listing(
+            "Pickup tomatoes",
+            direct_to_market=False,
+            delivery=False,
+            meetup_location="Quezon City",
+        )
+
+        response = self.client.get(
+            reverse("listing_detail", args=[listing.public_id])
+        )
+
+        self.assertContains(response, "Quezon City")
+        self.assertContains(response, "Contact the farmer to arrange pickup.")
 
     def test_owner_detail_shows_edit_and_delete_links(self):
         self.client.force_login(self.farmer)
