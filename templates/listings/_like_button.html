@@ -5,6 +5,11 @@
   hx-post="{% url 'listing_like_toggle' listing.public_id %}"
   hx-target="this"
   hx-swap="outerHTML"
+  {# The fresh partial carries the new count, which the page script copies to the card footer. #}
+  data-listing-like
+  data-listing-id="{{ listing.public_id }}"
+  data-likes-total="{{ listing.likes_total }}"
+  data-liked="{% if is_liked %}1{% else %}0{% endif %}"
 >
   {% csrf_token %}
   {# Explicit state makes retries and double-clicks idempotent, not a flip. #}

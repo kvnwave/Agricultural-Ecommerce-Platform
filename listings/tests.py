@@ -1759,6 +1759,23 @@ class ListingBrowseTests(TestCase):
 
         self.assertContains(response, "♡ Save")
 
+    def test_browse_card_exposes_the_live_saves_hooks(self):
+        buyer = create_farmer("browse-saves-hook")
+        ListingLike.objects.create(user=buyer, listing=self.active)
+        self.client.force_login(buyer)
+
+        response = self.client.get(reverse("listings"))
+
+        self.assertContains(
+            response,
+            f'data-listing-saves="{self.active.public_id}"',
+        )
+        self.assertContains(
+            response,
+            f'data-listing-id="{self.active.public_id}"',
+        )
+        self.assertContains(response, 'data-likes-total="1"')
+
     def test_search_matches_title_description_and_category(self):
         cases = (
             ("tomatoes", self.active.title),
@@ -2282,6 +2299,24 @@ class ListingLikeViewTests(TestCase):
         self.assertContains(response, "sr-only")
         self.assertTrue(response.context["compact"])
 
+    def test_like_toggle_partial_reports_the_new_saves_total(self):
+        ListingLike.objects.create(user=self.buyer, listing=self.listing)
+        ListingLike.objects.create(user=self.other_buyer, listing=self.listing)
+        self.client.force_login(self.buyer)
+
+        response = self.client.post(
+            self.like_url(self.listing),
+            {"compact": "1", "liked": "1"},
+            headers={"HX-Request": "true"},
+        )
+
+        self.assertContains(response, 'data-likes-total="2"')
+        self.assertContains(response, 'data-liked="1"')
+        self.assertContains(
+            response,
+            f'data-listing-id="{self.listing.public_id}"',
+        )
+
     def test_like_toggle_rejects_get(self):
         self.client.force_login(self.buyer)
 
@@ -2347,6 +2382,31 @@ class ListingLikeViewTests(TestCase):
         response = self.client.get(reverse("liked_listings"))
 
         self.assertContains(response, "2 saves")
+
+    def test_liked_listings_fragment_renders_only_the_saved_grid(self):
+        ListingLike.objects.create(user=self.buyer, listing=self.listing)
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(
+            reverse("liked_listings"),
+            headers={"X-Saved-Fragment": "1"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "listings/_saved_results.html")
+        self.assertContains(response, self.listing.title)
+        self.assertNotContains(response, "<!doctype html>")
+
+    def test_liked_listings_fragment_shows_the_empty_state(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(
+            reverse("liked_listings"),
+            headers={"X-Saved-Fragment": "1"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "You have not saved any listings yet.")
 
     def test_liked_listings_paginates(self):
         ListingLike.objects.create(user=self.buyer, listing=self.listing)
