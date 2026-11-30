@@ -626,9 +626,17 @@ def liked_listings(request):
         request.GET.get("page")
     )
 
+    # After a save toggle the saved page refetches this block, so the grid,
+    # its pagination and the empty state stay server-rendered.
+    template = (
+        "listings/_saved_results.html"
+        if request.headers.get("X-Saved-Fragment") == "1"
+        else "listings/liked_listings.html"
+    )
+
     return render(
         request,
-        "listings/liked_listings.html",
+        template,
         {
             "page_obj": page_obj,
             "listings": page_obj.object_list,

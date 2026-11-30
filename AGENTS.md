@@ -153,6 +153,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `assets/css/input.css` | Tailwind source and theme tokens |
 | `static/css_output/output.css` | Built CSS; committed and CI-checked |
 | `static/js/htmx.min.js` | Vendored htmx |
+| `static/js/listing-likes.js` | Live card save counts and saved-grid refresh |
 | `.github/workflows/` | CI, CodeQL |
 | `requirements-future.txt` | Infrastructure packages not imported yet |
 
@@ -170,7 +171,8 @@ must live under `templates/` and extend `base.html`.
 | `listings/_listing_card.html` | Included by browse and saved pages | Expects `listing`; see "Browse and saved listing card" |
 | `listings/listing_detail.html` | `listing_detail` | Detail, photos, like button |
 | `listings/_like_button.html` | htmx response from `listing_like_toggle` | Expects `listing`, `is_liked`; `compact=True` renders the round card heart |
-| `listings/liked_listings.html` | `liked_listings` | Saved grid |
+| `listings/liked_listings.html` | `liked_listings` | Saved page shell; the grid lives in `_saved_results.html` |
+| `listings/_saved_results.html` | `liked_listings` and its fragment response | Saved grid, pagination and empty state; swapped in by `static/js/listing-likes.js` |
 | `listings/my_listings.html` | `my_listings` | Farmer dashboard |
 | `listings/listing_form.html` | `listing_create`, `listing_update` | Create/edit form |
 | `listings/listing_confirm_delete.html` | `listing_delete` | Delete confirmation |
@@ -460,9 +462,12 @@ Anatomy, top to bottom:
   `account_login` whose `next` is the listing detail page.
 - A footer row, separated by a `border-t`, with the seller avatar
   (`partials/avatar.html` with `avatar_class='h-6 w-6'`) and an "N saves"
-  count. The restock note is not body content: it lives in the cover's
-  sold-out strip, so every card's body and footer are identical whether or
-  not it has a note.
+  count. The count span is `data-listing-saves="<public_id>"` with
+  `aria-live="polite"`, so the like script can rewrite it from the htmx
+  response; the `<article>` carries `data-listing-card` for the same reason.
+  The restock note is not body content: it lives in the cover's sold-out
+  strip, so every card's body and footer are identical whether or not it has
+  a note.
 - No inquiry action. Chat starts from the detail page ("Message seller"),
   so a card stays a browse/save affordance and accidental taps never open a
   conversation.
@@ -575,12 +580,28 @@ back into the htmx response so the swapped markup keeps the card's round
 heart style; the detail page omits the field and gets the full pill. Both
 variants contain the `♥ Saved`/`♡ Save` strings the tests assert.
 
+The form also carries `data-listing-like`, `data-listing-id`,
+`data-likes-total`, and `data-liked`. The htmx swap replaces only the form, so
+`static/js/listing-likes.js` copies the response's `data-likes-total` into
+every `[data-listing-saves="<public_id>"]` on the page (the card footer), and
+into the card footer of other open tabs through a `BroadcastChannel`. Without
+the script the count updates on the next page load, as before.
+
 ### Saved listings — `/listings/liked/`
 
 Context: `page_obj`, `listings`. Listings include `category` and `farmer`
 select-related and `images` prefetched, and are annotated with
 `is_liked=Value(True)` and `likes_total`. Only `active` and `sold_out` are
 included, newest save first.
+
+A request carrying `X-Saved-Fragment: 1` renders
+`listings/_saved_results.html` instead of the full page: the same two-line
+template switch browse uses for `X-Listings-Fragment`. Both templates take
+the same context. `static/js/listing-likes.js` refetches the fragment after a
+toggle on the saved page, and after a save or removal broadcast from another
+tab, so membership, pagination and the empty state always come from the
+server. The saved page wraps it in `#saved-results` with `tabindex="-1"` so
+focus returns to the grid when the card that held it was replaced.
 
 ### Farmer dashboard — `/listings/mine/`
 
