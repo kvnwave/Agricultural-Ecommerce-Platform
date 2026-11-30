@@ -158,7 +158,7 @@
               </svg>
               <ul id="location-suggestions" class="location-suggestions hidden" role="listbox" aria-label="Location suggestions"></ul>
             </div>
-            <p class="mt-1 text-xs text-mute">Barangay or city where buyers can get the produce. Suggestions come from OpenStreetMap.</p>
+            <p class="mt-1 text-xs text-mute">Barangay, city, or municipality where buyers can get the produce. Location data: Philippine Statistics Authority (PSGC).</p>
             {% for error in form.meetup_location.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
           </div>
           <div>
@@ -322,7 +322,7 @@
         }
 
         function chooseSuggestion(item) {
-          locationInput.value = item.display_name;
+          locationInput.value = item.label;
           closeSuggestions();
           locationInput.focus();
         }
@@ -335,7 +335,17 @@
             button.type = 'button';
             button.setAttribute('role', 'option');
             button.id = 'location-suggestion-' + index;
-            button.textContent = item.display_name;
+            button.setAttribute('aria-label', item.label);
+            var place = document.createElement('span');
+            place.className = 'block text-sm font-medium';
+            place.textContent = item.name;
+            button.appendChild(place);
+            if (item.parent) {
+              var parent = document.createElement('span');
+              parent.className = 'block text-xs text-mute';
+              parent.textContent = item.parent;
+              button.appendChild(parent);
+            }
             button.addEventListener('click', function () {
               chooseSuggestion(item);
             });
@@ -353,15 +363,15 @@
             return;
           }
           locationTimer = setTimeout(function () {
-            var url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=ph&limit=5&accept-language=en&q='
-              + encodeURIComponent(query);
-            fetch(url)
+            var url = '{% url "location_suggestions" %}?q=' + encodeURIComponent(query);
+            fetch(url, { headers: { 'Accept': 'application/json' } })
               .then(function (response) {
-                if (!response.ok) throw new Error('nominatim ' + response.status);
+                if (!response.ok) throw new Error('locations ' + response.status);
                 return response.json();
               })
-              .then(function (results) {
+              .then(function (data) {
                 if (locationInput.value.trim() !== query) return;
+                var results = data.suggestions || [];
                 if (!results.length) {
                   closeSuggestions();
                   return;

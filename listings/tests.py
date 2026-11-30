@@ -35,6 +35,7 @@ from .models import (
     ListingCreationEvent,
     ListingImage,
     ListingLike,
+    PhilippinePlace,
 )
 from .templatetags.listing_filters import age_since
 from .views import LISTINGS_PER_PAGE, SEARCH_QUERY_MAX_LENGTH
@@ -2148,6 +2149,177 @@ class ListingBrowseTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 404)
+
+
+class LocationSuggestionTests(TestCase):
+    """The listing form's Location field searches the PSA PSGC list.
+
+    The regression case is Lucena: "Market View" is a barangay that is absent
+    from OpenStreetMap, so the form used to answer "Marketview Lucena" with the
+    city alone.
+    """
+
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.farmer = create_farmer("location-farmer")
+        self.client.force_login(self.farmer)
+        self.url = reverse("location_suggestions")
+        self.market_view = PhilippinePlace.objects.create(
+            psgc_code="045624035",
+            level=PhilippinePlace.Level.BARANGAY,
+            name="Market View",
+            city_name="Lucena City",
+            province_name="Quezon",
+            region_name="CALABARZON",
+            zip_code="4301",
+        )
+        PhilippinePlace.objects.create(
+            psgc_code="045624000",
+            level=PhilippinePlace.Level.MUNICIPALITY,
+            name="Lucena City",
+            province_name="Quezon",
+            region_name="CALABARZON",
+        )
+        PhilippinePlace.objects.create(
+            psgc_code="045624020",
+            level=PhilippinePlace.Level.BARANGAY,
+            name="Ibabang Dupay",
+            city_name="Lucena City",
+            province_name="Quezon",
+            region_name="CALABARZON",
+        )
+        # PSGC names these "(Pob.)", not "(Poblacion)".
+        PhilippinePlace.objects.create(
+            psgc_code="045624004",
+            level=PhilippinePlace.Level.BARANGAY,
+            name="Barangay 4 (Pob.)",
+            city_name="Lucena City",
+            province_name="Quezon",
+            region_name="CALABARZON",
+        )
+        # Real rows that made "lucena" list New Lucena first.
+        PhilippinePlace.objects.create(
+            psgc_code="063022000",
+            level=PhilippinePlace.Level.MUNICIPALITY,
+            name="New Lucena",
+            province_name="Iloilo",
+            region_name="Western Visayas",
+        )
+        PhilippinePlace.objects.create(
+            psgc_code="063022001",
+            level=PhilippinePlace.Level.BARANGAY,
+            name="Poblacion",
+            city_name="New Lucena",
+            province_name="Iloilo",
+            region_name="Western Visayas",
+        )
+        PhilippinePlace.objects.create(
+            psgc_code="036916000",
+            level=PhilippinePlace.Level.MUNICIPALITY,
+            name="Tarlac City",
+            province_name="Tarlac",
+            region_name="Central Luzon",
+        )
+
+    def labels(self, query):
+        response = self.client.get(self.url, {"q": query})
+
+        self.assertEqual(response.status_code, 200)
+        return [item["label"] for item in response.json()["suggestions"]]
+
+    def test_marketview_lucena_finds_the_barangay(self):
+        labels = self.labels("marketview lucena")
+
+        self.assertEqual(labels[0], "Market View, Lucena City, Quezon")
+
+    def test_run_together_spelling_matches_a_spaced_name(self):
+        self.assertIn("Market View, Lucena City, Quezon", self.labels("marketview"))
+
+    def test_spaced_and_misspelled_spellings_still_match(self):
+        for query in ("market view lucena", "markettview lucena"):
+            with self.subTest(query=query):
+                self.assertIn(
+                    "Market View, Lucena City, Quezon",
+                    self.labels(query),
+                )
+
+    def test_a_parent_token_narrows_the_list(self):
+        self.assertNotIn(
+            "Market View, Lucena City, Quezon",
+            self.labels("marketview tarlac"),
+        )
+
+    def test_barangay_names_with_abbreviations_and_numbers_match(self):
+        for query in ("barangay 4 lucena", "ibabang dupay lucena", "ibabng dupay lucena"):
+            with self.subTest(query=query):
+                labels = self.labels(query)
+                self.assertTrue(labels, query)
+
+    def test_city_outranks_similarly_named_places(self):
+        labels = self.labels("lucena")
+
+        self.assertEqual(labels[0], "Lucena City, Quezon")
+        self.assertIn("New Lucena, Iloilo", labels)
+        self.assertLess(
+            labels.index("Lucena City, Quezon"),
+            labels.index("New Lucena, Iloilo"),
+        )
+
+    def test_suggestions_are_capped_and_need_two_characters(self):
+        self.assertEqual(self.labels("l"), [])
+        self.assertLessEqual(len(self.labels("lucena")), 8)
+
+    def test_anonymous_visitors_are_sent_to_login(self):
+        response = self.client.get(self.url, {"q": "lucena"})
+        self.client.logout()
+        anonymous = self.client.get(self.url, {"q": "lucena"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(anonymous.status_code, 302)
+        self.assertIn(reverse("account_login"), anonymous.url)
+
+    @override_settings(
+        MARKETPLACE_RATE_LIMITS_ENABLED=True,
+        LOCATION_SUGGEST_RATE=(1, 60),
+    )
+    def test_lookup_is_throttled_per_client(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        first = self.client.get(self.url, {"q": "lucena"})
+        second = self.client.get(self.url, {"q": "lucena"})
+
+        # Signed-in visitors are counted per account, not per address, so a
+        # different farmer is still served.
+        self.client.force_login(create_farmer("location-other"))
+        other = self.client.get(self.url, {"q": "lucena"})
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 429)
+        self.assertIn("Retry-After", second)
+        self.assertEqual(other.status_code, 200)
+
+    def test_an_empty_dataset_returns_no_suggestions(self):
+        PhilippinePlace.objects.all().delete()
+
+        self.assertEqual(self.labels("lucena"), [])
+
+    def test_label_fits_the_location_field(self):
+        PhilippinePlace.objects.create(
+            psgc_code="999999999",
+            level=PhilippinePlace.Level.BARANGAY,
+            name="N" * 120,
+            city_name="C" * 120,
+            province_name="P" * 120,
+            region_name="Region",
+        )
+
+        labels = self.labels("n" * 120)
+
+        self.assertTrue(labels)
+        self.assertLessEqual(len(labels[0]), 255)
 
 
 class ListingLikeViewTests(TestCase):

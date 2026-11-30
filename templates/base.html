@@ -16,6 +16,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}Agricultural Ecommerce Platform{% endblock %}</title>
   <link href="{% static 'css_output/output.css' %}" rel="stylesheet">
+  {# htmx injects an indicator <style> block on every page; the CSP has no #}
+  {# style-src, so that injection is refused. No page uses htmx indicators. #}
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false}'>
   <script src="{% static 'js/htmx.min.js' %}" defer></script>
   <script src="{% static 'js/listing-likes.js' %}" defer></script>
   {% block extra_head %}{% endblock %}
