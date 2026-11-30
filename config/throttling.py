@@ -11,6 +11,26 @@ from django.core.cache import cache
 security_logger = logging.getLogger("security")
 
 
+def client_address(request):
+    """The client's address, trusting ``X-Forwarded-For`` only behind a proxy.
+
+    Kept here rather than in one caller so the app-wide cap
+    (``config.ratelimit``) and the per-action throttles the views pass to
+    :func:`allow` resolve an anonymous identity the same way. Until
+    ``TRUST_X_FORWARDED_PROTO`` says a proxy has vetted the connection the
+    header is caller-controlled and is ignored; behind one, the last hop is
+    used, because the proxy appends the address it saw and every earlier
+    entry is still client-controlled.
+    """
+
+    remote = request.META.get("REMOTE_ADDR") or "unknown"
+    if not getattr(settings, "TRUST_X_FORWARDED_PROTO", False):
+        return remote
+    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
+    hops = [hop.strip() for hop in forwarded.split(",") if hop.strip()]
+    return hops[-1] if hops else remote
+
+
 def allow(scope, identity, *, limit, window):
     """Count one hit for ``identity`` in ``scope`` and report whether it is allowed.
 

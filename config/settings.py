@@ -451,13 +451,12 @@ SECURE_CSP = {
     "default-src": [CSP.SELF],
     "script-src": [CSP.SELF, CSP.NONCE],
     "img-src": csp_image_sources,
-    # The listing form's "direct to market" lookup calls Overpass from the
-    # browser. Location suggestions are same-origin (they come from the PSGC
-    # table), so no geocoder belongs in this list.
-    "connect-src": [
-        CSP.SELF,
-        "https://overpass-api.de",
-    ],
+    # Every connection a page makes is same-origin: the browse and saved
+    # fragments, the search and location suggestions, the nearby-markets
+    # lookup, and the chat socket (CSP3 matches 'self' to the same host's
+    # wss: endpoint). Markets come from this app's PublicMarket table, not a
+    # live Overpass call, so no third-party host belongs in this list.
+    "connect-src": [CSP.SELF],
     "object-src": [CSP.NONE],
     "base-uri": [CSP.SELF],
     "report-uri": ["/csp-report/"],

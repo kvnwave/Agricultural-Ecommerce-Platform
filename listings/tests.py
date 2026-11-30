@@ -1931,6 +1931,34 @@ class ListingBrowseTests(TestCase):
     @override_settings(
         MARKETPLACE_RATE_LIMITS_ENABLED=True,
         SEARCH_RATE=(1, 60),
+        TRUST_X_FORWARDED_PROTO=True,
+    )
+    def test_suggest_throttle_follows_the_address_behind_a_proxy(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        url = reverse("listing_suggestions")
+        # Behind a proxy every request arrives from the proxy's address, so
+        # REMOTE_ADDR alone would put every anonymous visitor in one bucket.
+        socket = {"REMOTE_ADDR": "10.0.0.1"}
+
+        first = self.client.get(
+            url, {"q": "mangoosten"}, HTTP_X_FORWARDED_FOR="203.0.113.1", **socket
+        )
+        second = self.client.get(
+            url, {"q": "mangoosten"}, HTTP_X_FORWARDED_FOR="203.0.113.1", **socket
+        )
+        other = self.client.get(
+            url, {"q": "mangoosten"}, HTTP_X_FORWARDED_FOR="203.0.113.2", **socket
+        )
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 429)
+        self.assertEqual(other.status_code, 200)
+
+    @override_settings(
+        MARKETPLACE_RATE_LIMITS_ENABLED=True,
+        SEARCH_RATE=(1, 60),
     )
     def test_typo_fallback_is_throttled_without_breaking_browse(self):
         from django.core.cache import cache

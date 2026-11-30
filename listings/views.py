@@ -28,7 +28,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods, require_POST
 
 from accounts.models import Profile, User
-from config.throttling import allow as allow_request
+from config.throttling import allow as allow_request, client_address
 
 from . import locations as places
 from . import search as fuzzy
@@ -59,15 +59,16 @@ MARKET_KM_PER_DEGREE = 111.0
 def client_identity(request):
     """Throttle key that also exists for anonymous visitors.
 
-    Signed-in users are counted per account; anonymous visitors per socket
-    address. ``X-Forwarded-For`` is deliberately ignored: the project does not
-    configure a trusted proxy, so that header is caller-controlled and would
-    let one client rotate its way around the limit.
+    Signed-in users are counted per account; anonymous visitors per client
+    address, resolved by the same helper the app-wide cap uses so both honour
+    ``TRUST_X_FORWARDED_PROTO``. Keying on ``REMOTE_ADDR`` alone put every
+    anonymous visitor behind one proxy into a single bucket, and one busy
+    client could then use up the search budget for all of them.
     """
 
     if request.user.is_authenticated:
         return f"user:{request.user.pk}"
-    return f"ip:{request.META.get('REMOTE_ADDR') or 'unknown'}"
+    return f"ip:{client_address(request)}"
 
 
 def search_allowed(request, scope):
