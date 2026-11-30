@@ -7,7 +7,7 @@ from django.db.models import Max
 
 from config.images import MAX_IMAGE_BYTES, scrub_image as _scrub_image
 
-from .models import Listing, ListingImage
+from .models import Listing, ListingImage, PublicMarket
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +97,7 @@ class ListingForm(forms.ModelForm):
         "meetup_location",
         "meetup_notes",
         "direct_to_market",
+        "markets",
         "delivery",
         "status",
         "status_note",
@@ -119,6 +120,7 @@ class ListingForm(forms.ModelForm):
             "meetup_location",
             "meetup_notes",
             "direct_to_market",
+            "markets",
             "delivery",
             "status",
             "status_note",
@@ -183,12 +185,63 @@ class ListingForm(forms.ModelForm):
             if name in placeholders:
                 widget.attrs.setdefault("placeholder", placeholders[name])
 
+    @property
+    def selected_market_ids(self):
+        """Market pks to keep checked: the POSTed ones, else the stored ones.
+
+        ``ModelForm`` does not copy a many-to-many selection onto the instance,
+        so a rejected POST would otherwise re-render the saved rows and lose
+        what the farmer had just ticked.
+        """
+
+        if self.is_bound:
+            # A real request binds a QueryDict, which keeps every checkbox;
+            # a plain dict (tests, direct construction) holds one value or a
+            # list, and neither has getlist.
+            if hasattr(self.data, "getlist"):
+                values = self.data.getlist("markets")
+            else:
+                value = self.data.get("markets")
+                if isinstance(value, (list, tuple)):
+                    values = value
+                else:
+                    values = [value] if value not in (None, "") else []
+            return [str(value) for value in values if str(value).isdigit()]
+        if self.instance.pk:
+            return [
+                str(pk)
+                for pk in self.instance.markets.values_list("pk", flat=True)
+            ]
+        return []
+
+    @property
+    def selected_markets(self):
+        """The markets to render as already-checked rows."""
+
+        ids = self.selected_market_ids
+        if not ids:
+            return []
+        return list(PublicMarket.objects.filter(pk__in=ids).order_by("name"))
+
     def clean_images(self):
         images = self.cleaned_data.get("images") or []
         return [_scrub_image(image) for image in images]
 
     def clean(self):
         cleaned_data = super().clean()
+
+        # A listing that goes direct to market names at least one market: a
+        # retailer reading it needs to know where the produce is. Turning the
+        # toggle off drops every market the POST still carries; save_m2m then
+        # clears the join rows.
+        if cleaned_data.get("direct_to_market"):
+            if not cleaned_data.get("markets"):
+                self.add_error(
+                    "markets",
+                    "Pick at least one market or turn off Direct to market.",
+                )
+        else:
+            cleaned_data["markets"] = []
 
         # A rejected upload is missing from cleaned_data, so counting here
         # would also add "Add at least one photo." The upload error is the

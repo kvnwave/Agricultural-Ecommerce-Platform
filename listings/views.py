@@ -1,3 +1,4 @@
+import math
 from datetime import timedelta
 from functools import wraps
 from urllib.parse import urlencode
@@ -32,7 +33,7 @@ from config.throttling import allow as allow_request
 from . import locations as places
 from . import search as fuzzy
 from .forms import ListingForm, photo_total_error
-from .models import Category, Listing, ListingLike
+from .models import Category, Listing, ListingLike, PublicMarket
 
 PUBLIC_LISTING_STATUSES = (Listing.Status.ACTIVE, Listing.Status.SOLD_OUT)
 LISTINGS_PER_PAGE = 24
@@ -45,6 +46,14 @@ FUZZY_CANDIDATE_LIMIT = 1000
 SEARCH_BANNER_COUNT = 3
 LOCATION_QUERY_MAX_LENGTH = 100
 LOCATION_MIN_QUERY_LENGTH = 2
+MARKET_QUERY_MAX_LENGTH = 255
+# Nearby markets are straight-line distances from the typed location. The
+# first radius covers a municipality; when a rural location has nothing mapped
+# that close, one wider pass answers instead of an empty panel.
+MARKET_RADIUS_KM = 25
+MARKET_WIDE_RADIUS_KM = 50
+MARKET_RESULT_LIMIT = 8
+MARKET_KM_PER_DEGREE = 111.0
 
 
 def client_identity(request):
@@ -426,6 +435,120 @@ def location_suggestions(request):
     )
 
 
+def _distance_km(lat1, lon1, lat2, lon2):
+    """Great-circle distance in kilometres between two WGS84 points."""
+
+    earth = 6371.0
+    d_lat = math.radians(lat2 - lat1)
+    d_lon = math.radians(lon2 - lon1)
+    a = (
+        math.sin(d_lat / 2) ** 2
+        + math.cos(math.radians(lat1))
+        * math.cos(math.radians(lat2))
+        * math.sin(d_lon / 2) ** 2
+    )
+    return earth * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+
+
+def _markets_near(latitude, longitude, radius_km):
+    """Closest public markets within ``radius_km``, nearest first."""
+
+    # A bounding box keeps the scan small and uses the lat/lon index; the
+    # haversine pass then drops the corners of the box and produces the sort.
+    lat_delta = radius_km / MARKET_KM_PER_DEGREE
+    lon_delta = radius_km / (
+        MARKET_KM_PER_DEGREE * max(math.cos(math.radians(latitude)), 0.01)
+    )
+    candidates = PublicMarket.objects.filter(
+        latitude__gte=latitude - lat_delta,
+        latitude__lte=latitude + lat_delta,
+        longitude__gte=longitude - lon_delta,
+        longitude__lte=longitude + lon_delta,
+    )
+
+    found = []
+    for market in candidates:
+        distance = _distance_km(
+            latitude,
+            longitude,
+            float(market.latitude),
+            float(market.longitude),
+        )
+        if distance <= radius_km:
+            found.append((distance, market))
+    found.sort(key=lambda item: (round(item[0], 3), item[1].name))
+    return found[:MARKET_RESULT_LIMIT]
+
+
+@login_required
+@require_http_methods(["GET"])
+def nearby_markets(request):
+    """JSON public markets nearest the typed listing location.
+
+    The location field is required and already resolves against the PSA PSGC
+    list, so its row supplies the anchor. Markets come from this app's
+    ``PublicMarket`` table (a committed OpenStreetMap snapshot), never from a
+    live Overpass call: the same query used to take around 30 seconds from the
+    browser and could fail outright. Login-gated for the same reason as
+    ``location_suggestions`` -- only a farmer reaches the form, so this cannot
+    become an open proxy.
+    """
+
+    query = (request.GET.get("location") or "").strip()[
+        :MARKET_QUERY_MAX_LENGTH
+    ]
+    payload = {
+        "query": query,
+        "location": None,
+        "radius_km": MARKET_RADIUS_KM,
+        "markets": [],
+    }
+    if len(query) < LOCATION_MIN_QUERY_LENGTH:
+        return JsonResponse(payload)
+
+    limit, window = settings.LOCATION_SUGGEST_RATE
+    if not allow_request(
+        "location-markets",
+        client_identity(request),
+        limit=limit,
+        window=window,
+    ):
+        payload["detail"] = "Too many lookups. Try again in a minute."
+        response = JsonResponse(payload, status=429)
+        response["Retry-After"] = str(window)
+        return response
+
+    place = places.resolve_location(query)
+    if place is None or place.latitude is None or place.longitude is None:
+        return JsonResponse(payload)
+
+    latitude = float(place.latitude)
+    longitude = float(place.longitude)
+    radius = MARKET_RADIUS_KM
+    found = _markets_near(latitude, longitude, radius)
+    if not found:
+        radius = MARKET_WIDE_RADIUS_KM
+        found = _markets_near(latitude, longitude, radius)
+
+    payload["location"] = {
+        "label": place.label,
+        "latitude": latitude,
+        "longitude": longitude,
+    }
+    payload["radius_km"] = radius
+    payload["markets"] = [
+        {
+            "id": market.pk,
+            "name": market.name,
+            "distance_km": round(distance, 1),
+            "latitude": float(market.latitude),
+            "longitude": float(market.longitude),
+        }
+        for distance, market in found
+    ]
+    return JsonResponse(payload)
+
+
 def category_index(request):
     """Public index of parent categories with their subcategories."""
 
@@ -505,7 +628,7 @@ def listing_detail(request, public_id):
         with_likes_total(
             Listing.objects.select_related(
                 "category", "farmer__profile"
-            ).prefetch_related("images")
+            ).prefetch_related("images", "markets")
         ),
         public_id=public_id,
     )

@@ -102,7 +102,7 @@
         <h2 class="mt-6 text-h5 font-semibold text-ink">Deal methods</h2>
         <ul class="mt-2 space-y-1 text-sm text-ink/70">
           {% if listing.direct_to_market %}
-            <li>Direct to market</li>
+            <li>Direct to market{% if listing.markets.all %} — {% for market in listing.markets.all %}{{ market.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</li>
           {% endif %}
           {% if listing.delivery %}
             <li>Delivery</li>

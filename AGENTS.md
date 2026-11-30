@@ -81,6 +81,7 @@ cp .env.example .env      # then set SECRET_KEY and DEBUG=True
 python manage.py migrate
 python manage.py createcachetable
 python manage.py import_psgc
+python manage.py import_public_markets
 python manage.py createsuperuser
 ```
 
@@ -148,9 +149,11 @@ Use `python manage.py createsuperuser` for staff access.
 | `accounts/` | Custom user, profile, signup, username policy, role upgrade, allauth adapters |
 | `listings/` | Categories, listings, images, likes, views, forms, admin, demo-data command |
 | `listings/category_data.py` | Frozen two-level category taxonomy seeded by data migration |
-| `listings/locations.py` | Fuzzy PSGC place lookup behind the listing form's Location field |
+| `listings/locations.py` | Fuzzy PSGC place lookup and `resolve_location` behind the listing form's Location field |
 | `listings/data/psgc_places.csv.gz` | PSA PSGC 3Q 2026 places, loaded by `import_psgc` |
+| `listings/data/public_markets.csv.gz` | OpenStreetMap public markets, loaded by `import_public_markets` |
 | `listings/management/commands/import_psgc.py` | Idempotent PSGC loader for `PhilippinePlace` |
+| `listings/management/commands/import_public_markets.py` | Idempotent market snapshot loader; `--fetch --save` refreshes it from Overpass |
 | `chat/` | Conversations, messages, WebSocket consumer, inbox and thread views |
 | `notifications/` | In-app notifications, email outbox, and delivery command |
 | `templates/` | Base shell, marketplace pages, account pages, allauth shells |
@@ -351,6 +354,7 @@ one-off notice.
 | `/listings/` | `listings` | any (use GET) | Public | `listings/listings.html` |
 | `/listings/<uuid>/` | `listing_detail` | any (use GET) | Public; owner can preview non-public | `listings/listing_detail.html` |
 | `/listings/locations/` | `location_suggestions` | GET | Signed in | JSON (`q`; PSGC place suggestions for the listing form) |
+| `/listings/markets/` | `nearby_markets` | GET | Signed in | JSON (`location`; nearest `PublicMarket` rows for the listing form) |
 | `/listings/<uuid>/like/` | `listing_like_toggle` | POST | Signed in | `listings/_like_button.html` for htmx, otherwise redirect |
 | `/listings/liked/` | `liked_listings` | any (use GET) | Signed in | `listings/liked_listings.html` |
 | `/listings/mine/` | `my_listings` | any (use GET) | Farmer | `listings/my_listings.html` |
@@ -549,7 +553,7 @@ Useful values:
 {{ listing.status_note }}
 {{ listing.description|linebreaks }}
 {{ listing.meetup_location }} / {{ listing.meetup_notes }}
-{{ listing.direct_to_market }} / {{ listing.delivery }}
+{{ listing.direct_to_market }} / {{ listing.markets.all }} / {{ listing.delivery }}
 {# listing.meetup is legacy and no longer rendered by any page. #}
 {{ listing.farmer.profile.public_name }}
 {{ listing.likes_total }}
@@ -700,9 +704,15 @@ PSA PSGC list in `listings/locations.py`: regions, provinces,
 cities/municipalities, and all 42,036 barangays, matched with the same
 prefix/substring/typo ranking as browse search plus a space-stripped
 comparison so "marketview" finds "Market View". Toggling
-`direct_to_market` reveals nearby public markets via browser geolocation and
-the Overpass API, with a graceful note and retry when location is denied;
-toggling `delivery` reveals an explanatory note. Both reveals are CSS-only.
+`direct_to_market` reveals nearby public markets: the typed Location is
+resolved to a `PhilippinePlace` centroid and the panel fetches
+`nearby_markets`, which reads the local `PublicMarket` table (a committed
+OpenStreetMap snapshot) within 25 km, widening once to 50 km. Each row is a
+checkbox that submits `markets`; at least one is required and the names are
+shown on the detail page as "Direct to market — <market>, <market>". There is no
+browser geolocation, no live Overpass call, and no cache to miss; a place
+with no mapped market gets an honest empty note and a Try again button.
+Toggling `delivery` reveals an explanatory note. Both reveals are CSS-only.
 Selects use an on-theme custom chevron
 (`appearance: none` plus a mute SVG arrow in `input.css`) instead of native
 browser chrome.
@@ -722,7 +732,8 @@ browser chrome.
 | `bulk_order` | checkbox | Accept larger orders than listed stock |
 | `meetup_location` | text | Required on every save, drafts included; max 255 characters; label "Location"; autocompletes PSA PSGC barangays, cities/municipalities, and provinces |
 | `meetup_notes` | textarea | Optional; label "Notes for the buyer"; rendered at 2 rows |
-| `direct_to_market` | checkbox | Optional |
+| `direct_to_market` | checkbox | Optional. Requires at least one market: "Pick at least one market or turn off Direct to market." |
+| `markets` | checkbox rows from `nearby_markets` (`PublicMarket` pks) | One or more required when `direct_to_market` is checked; all cleared when it is unchecked |
 | `delivery` | checkbox | Optional |
 | `status` | `draft`, `active`, `sold_out`, `archived` | Required, defaults to `active` |
 | `status_note` | text | Max 255 characters; restock note. Cleared when the listing leaves sold-out |
@@ -1032,7 +1043,8 @@ Django 6.1's `{% querystring %}` preserves current filters while replacing
 | `meetup` | boolean | Legacy: rows created before the location rule. Not read or written by the UI |
 | `meetup_location` | char(255) | The listing's one location. Required by `clean()` and `ListingForm` for every status; blank allowed at the database level for legacy rows |
 | `meetup_notes` | text | Optional notes shown with the location |
-| `direct_to_market` | boolean | |
+| `direct_to_market` | boolean | Requires `market` in the form; legacy true rows stay valid |
+| `markets` | M2M `PublicMarket` | The markets the produce goes to; a removed snapshot market loses only that membership |
 | `delivery` | boolean | |
 | `status` | `draft`, `active`, `sold_out`, `archived` | Use `get_status_display` |
 | `status_note` | char(255) | Restock note |
@@ -1105,6 +1117,36 @@ stays free text.
 | `latitude`, `longitude` | decimal, nullable | WGS84 centroid from the source |
 | `zip_code` | char(4) | Postal code where the source has one |
 
+### PublicMarket
+
+Public markets for the listing form's "Direct to market" panel, taken from
+OpenStreetMap (`amenity=marketplace` inside the Philippines) through the
+Overpass API. Loaded from `listings/data/public_markets.csv.gz` by
+`python manage.py import_public_markets`, which is idempotent on
+`(osm_type, osm_id)`; `--fetch --save` refreshes the committed snapshot from
+Overpass. That fetch is a maintainer action, never part of a deploy or a
+request. Data (c) OpenStreetMap contributors, ODbL.
+
+The endpoint resolves the typed Location to a `PhilippinePlace` centroid and
+reads the nearest rows here, so no request waits on a third party. Ways and
+relations carry their point in `center`, which is why the old browser code
+reported `NaN km` for most markets. The table being empty is a supported
+state: the panel shows "No public markets mapped within 50 km."
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `osm_type`, `osm_id` | char(8), bigint | Unique together; identifies the OSM element |
+| `name` | char(120) | `tags.name`, whitespace-collapsed; unnamed elements are skipped |
+| `latitude`, `longitude` | decimal(9,6) | Top-level `lat`/`lon`, else `center` |
+| `city_name`, `province_name` | char(120), blank | `addr:city`/`addr:province` when tagged |
+| `updated_at` | datetime | Set on import |
+
+`listings/locations.py:resolve_location` returns the `PhilippinePlace` a typed
+value means: an exact `label` match first (the autocomplete writes that
+string), then the suggestion ranking restricted to rows with coordinates.
+Radii are straight-line (`_distance_km`), which ignores water and terrain —
+the same limitation the old GPS version had.
+
 ### ListingImage
 
 `listing`, `image`, `thumbnail`, `position` (small integer), `alt_text`
@@ -1165,9 +1207,11 @@ update, sends it, and records the outcome; three failed attempts mark it
   (`input.css`). The listing form ("List an item" sheet) uses the same
   tokens; its toggles, pills, and photo previews are styled by component
   rules in `input.css` under the `#listing-form` scope. The enforced CSP
-  allows `connect-src` to Overpass for the form's nearby-markets lookup;
-  location suggestions are same-origin from the PSGC table, so no geocoder
-  belongs in that list. Keep the Overpass entry if the policy changes.
+  still allows `connect-src` to Overpass for the form's nearby-markets
+  lookup, although the browser no longer calls it: markets now come from the
+  local `PublicMarket` table. That allowance is kept deliberately and
+  removing it is a separate decision; location suggestions and nearby
+  markets are both same-origin, so no geocoder belongs in that list.
 - Below 640px, `input.css` shrinks `h1`/`h2`, pads `body`, and pads
   `.container`. `.data-table` cells shrink below 768px.
 - Any class not already in `output.css` renders unstyled until you rebuild.

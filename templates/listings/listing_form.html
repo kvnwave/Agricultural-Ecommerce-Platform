@@ -197,9 +197,23 @@
             </label>
             {% for error in form.direct_to_market.errors %}<p class="text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
 
-            <div class="market-note mt-3 rounded-xl border border-mist bg-mist/40 px-4 py-3">
+            <div class="market-note mt-3 rounded-xl border border-mist bg-mist/40 px-4 py-3"
+                 data-selected-markets="{{ form.selected_market_ids|join:',' }}">
               <p class="market-status text-sm text-ink" role="status">Finding markets near you…</p>
-              <ul class="market-list mt-2 space-y-1.5"></ul>
+              <ul class="market-list mt-2 space-y-1.5">
+                {# Saved markets render server-side so they survive a failed POST and a market that is no longer within 50 km. #}
+                {% for market in form.selected_markets %}
+                  <li>
+                    <label class="market-choice">
+                      <input type="checkbox" name="markets" value="{{ market.pk }}" checked>
+                      <span class="market-choice-name">{{ market.name }}</span>
+                      <span class="market-choice-distance"></span>
+                    </label>
+                  </li>
+                {% endfor %}
+              </ul>
+              <p class="market-error mt-2 hidden text-sm text-red-600" role="alert"></p>
+              {% for error in form.markets.errors %}<p class="mt-2 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
               <button type="button" class="market-retry mt-2 hidden rounded-full border border-leaf/60 px-3 py-1 text-xs font-medium text-ink hover:bg-leaf/10">Try again</button>
             </div>
           </div>
@@ -329,6 +343,9 @@
           locationInput.value = item.label;
           closeSuggestions();
           locationInput.focus();
+          // The nearby-markets panel listens for a committed location change;
+          // setting .value in script does not fire ``input`` on its own.
+          locationInput.dispatchEvent(new Event('change'));
         }
 
         function renderSuggestions(items) {
@@ -427,17 +444,25 @@
       var marketStatus = document.querySelector('.market-status');
       var marketListEl = document.querySelector('.market-list');
       var marketRetry = document.querySelector('.market-retry');
-      var marketsCache = null;
+      var marketNote = document.querySelector('.market-note');
+      var marketError = document.querySelector('.market-error');
+      var marketsTimer = null;
+      var marketsController = null;
+      var MARKET_TIMEOUT_MS = 8000;
+      var MARKET_REQUIRED_MESSAGE = 'Pick at least one market or turn off Direct to market.';
+      // Saved markets render server-side as checked rows; this list keeps them
+      // checked when the nearby results arrive and stops duplicate rows.
+      var savedMarkets = marketNote && marketNote.getAttribute('data-selected-markets')
+        ? marketNote.getAttribute('data-selected-markets').split(',')
+        : [];
 
       if (marketToggle && marketStatus && marketListEl && marketRetry) {
-        function distanceKm(lat1, lon1, lat2, lon2) {
-          var earth = 6371;
-          var dLat = (lat2 - lat1) * Math.PI / 180;
-          var dLon = (lon2 - lon1) * Math.PI / 180;
-          var a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
-            + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180)
-            * Math.sin(dLon / 2) * Math.sin(dLon / 2);
-          return earth * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        function clearMarketError() {
+          if (marketNote) marketNote.classList.remove('market-note-error');
+          if (marketError) {
+            marketError.textContent = '';
+            marketError.classList.add('hidden');
+          }
         }
 
         function showMarketError(message) {
@@ -446,83 +471,169 @@
           marketRetry.classList.remove('hidden');
         }
 
-        function renderMarkets(elements, lat, lon) {
-          var unique = [];
-          var seen = {};
-          elements.forEach(function (element) {
-            var name = element.tags && element.tags.name ? element.tags.name.trim() : '';
-            var key = name.toLowerCase();
-            if (!name || seen[key]) return;
-            seen[key] = true;
-            unique.push({ name: name, lat: element.lat, lon: element.lon });
-          });
-          unique.sort(function (a, b) {
-            return distanceKm(lat, lon, a.lat, a.lon) - distanceKm(lat, lon, b.lat, b.lon);
-          });
-          if (!unique.length) {
-            showMarketError('No public markets found within 25 km.');
-            return;
-          }
+        function makeMarketRow(market, checked) {
+          var item = document.createElement('li');
+          var label = document.createElement('label');
+          label.className = 'market-choice';
+          var radio = document.createElement('input');
+          radio.type = 'checkbox';
+          radio.name = 'markets';
+          radio.value = market.id;
+          radio.checked = checked;
+          radio.addEventListener('change', clearMarketError);
+          var name = document.createElement('span');
+          name.className = 'market-choice-name';
+          name.textContent = market.name;
+          var distance = document.createElement('span');
+          distance.className = 'market-choice-distance';
+          distance.textContent = market.distance_km == null
+            ? ''
+            : Number(market.distance_km).toFixed(1) + ' km';
+          label.appendChild(radio);
+          label.appendChild(name);
+          label.appendChild(distance);
+          item.appendChild(label);
+          return item;
+        }
+
+        function renderMarkets(markets) {
           marketRetry.classList.add('hidden');
           marketStatus.textContent = 'Markets near you';
-          marketListEl.textContent = '';
-          unique.slice(0, 8).forEach(function (market) {
-            var item = document.createElement('li');
-            item.className = 'flex items-baseline justify-between gap-3';
-            var name = document.createElement('span');
-            name.textContent = market.name;
-            var distance = document.createElement('span');
-            distance.className = 'shrink-0 text-xs text-mute';
-            distance.textContent = distanceKm(lat, lon, market.lat, market.lon).toFixed(1) + ' km';
-            item.appendChild(name);
-            item.appendChild(distance);
-            marketListEl.appendChild(item);
+          // Server-rendered saved rows stay exactly where they are: they are
+          // the choices that must survive a market outside the nearby list.
+          var shown = {};
+          Array.prototype.forEach.call(
+            marketListEl.querySelectorAll('input[name="markets"]'),
+            function (input) {
+              shown[input.value] = true;
+              input.checked = savedMarkets.indexOf(input.value) !== -1;
+            }
+          );
+          markets.slice(0, 8).forEach(function (market) {
+            if (shown[String(market.id)]) {
+              var existing = marketListEl.querySelector('input[name="markets"][value="' + market.id + '"]');
+              if (existing && existing.parentElement) {
+                var distance = existing.parentElement.querySelector('.market-choice-distance');
+                if (distance && market.distance_km != null) {
+                  distance.textContent = Number(market.distance_km).toFixed(1) + ' km';
+                }
+              }
+              return;
+            }
+            marketListEl.appendChild(makeMarketRow(
+              market,
+              savedMarkets.indexOf(String(market.id)) !== -1
+            ));
           });
+        }
+
+        function cancelMarkets() {
+          clearTimeout(marketsTimer);
+          if (marketsController) {
+            marketsController.abort();
+            marketsController = null;
+          }
         }
 
         function loadMarkets() {
+          var value = locationInput ? locationInput.value.trim() : '';
+          cancelMarkets();
           marketRetry.classList.add('hidden');
-          marketStatus.textContent = 'Finding markets near you…';
           marketListEl.textContent = '';
-          if (marketsCache) {
-            renderMarkets(marketsCache.elements, marketsCache.lat, marketsCache.lon);
+          if (!value) {
+            marketStatus.textContent = 'Add your location to see markets near you.';
             return;
           }
-          if (!navigator.geolocation) {
-            showMarketError('Your browser does not support location services.');
-            return;
-          }
-          navigator.geolocation.getCurrentPosition(function (position) {
-            var lat = position.coords.latitude;
-            var lon = position.coords.longitude;
-            var query = '[out:json][timeout:15];(node["amenity"="marketplace"](around:25000,'
-              + lat + ',' + lon + ');way["amenity"="marketplace"](around:25000,'
-              + lat + ',' + lon + '););out center 30;';
-            fetch('https://overpass-api.de/api/interpreter', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-              body: 'data=' + encodeURIComponent(query)
+
+          marketStatus.textContent = 'Finding markets near you…';
+          var controller = new AbortController();
+          marketsController = controller;
+          var timer = setTimeout(function () {
+            if (marketsController === controller) controller.abort();
+          }, MARKET_TIMEOUT_MS);
+          var url = '{% url "nearby_markets" %}?location=' + encodeURIComponent(value);
+
+          fetch(url, {
+            headers: { 'Accept': 'application/json' },
+            signal: controller.signal
+          })
+            .then(function (response) {
+              if (!response.ok) throw new Error('markets ' + response.status);
+              return response.json();
             })
-              .then(function (response) {
-                if (!response.ok) throw new Error('overpass ' + response.status);
-                return response.json();
-              })
-              .then(function (data) {
-                marketsCache = { elements: data.elements || [], lat: lat, lon: lon };
-                renderMarkets(marketsCache.elements, lat, lon);
-              })
-              .catch(function () {
-                showMarketError("Couldn't load nearby markets right now.");
-              });
-          }, function () {
-            showMarketError('Allow location access to see markets near you.');
-          }, { timeout: 10000, maximumAge: 300000 });
+            .then(function (data) {
+              clearTimeout(timer);
+              if (marketsController !== controller) return;
+              marketsController = null;
+              if (locationInput && locationInput.value.trim() !== value) return;
+              if (!data.location) {
+                showMarketError("We don't recognise that location yet. Pick one from the list.");
+                return;
+              }
+              var markets = data.markets || [];
+              if (!markets.length) {
+                if (savedMarkets.length) {
+                  marketStatus.textContent = 'Saved markets';
+                } else {
+                  showMarketError('No public markets mapped within ' + (data.radius_km || 50) + ' km.');
+                }
+                return;
+              }
+              renderMarkets(markets);
+            })
+            .catch(function () {
+              clearTimeout(timer);
+              if (marketsController !== controller) return;
+              marketsController = null;
+              showMarketError("Couldn't load nearby markets right now.");
+            });
         }
 
         marketToggle.addEventListener('change', function () {
-          if (marketToggle.checked) loadMarkets();
+          if (marketToggle.checked) {
+            loadMarkets();
+          } else {
+            cancelMarkets();
+            clearMarketError();
+            marketRetry.classList.add('hidden');
+            marketStatus.textContent = 'Finding markets near you…';
+            marketListEl.textContent = '';
+          }
         });
         marketRetry.addEventListener('click', loadMarkets);
+
+        if (locationInput) {
+          // A committed location (typed and blurred, or picked from the
+          // autocomplete) refreshes the list; typing only refreshes after a
+          // pause, so one cluster of keystrokes is one request.
+          locationInput.addEventListener('change', function () {
+            if (marketToggle.checked) loadMarkets();
+          });
+          locationInput.addEventListener('input', function () {
+            if (!marketToggle.checked) return;
+            clearTimeout(marketsTimer);
+            marketsTimer = setTimeout(loadMarkets, 400);
+          });
+        }
+
+        // The server rule is the real gate; this only saves a round trip and
+        // points the farmer at the choice instead of a page of form errors.
+        form.addEventListener('submit', function (event) {
+          if (!marketToggle.checked) return;
+          if (marketListEl.querySelector('input[name="markets"]:checked')) return;
+          event.preventDefault();
+          if (marketError) {
+            marketError.textContent = MARKET_REQUIRED_MESSAGE;
+            marketError.classList.remove('hidden');
+          }
+          if (marketNote) {
+            marketNote.classList.add('market-note-error');
+            marketNote.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+          marketToggle.focus();
+        });
+
+        if (marketToggle.checked) loadMarkets();
       }
     })();
   </script>
