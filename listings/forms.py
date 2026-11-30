@@ -94,7 +94,6 @@ class ListingForm(forms.ModelForm):
         "unit",
         "stock_quantity",
         "bulk_order",
-        "meetup",
         "meetup_location",
         "meetup_notes",
         "direct_to_market",
@@ -117,7 +116,6 @@ class ListingForm(forms.ModelForm):
             "unit",
             "stock_quantity",
             "bulk_order",
-            "meetup",
             "meetup_location",
             "meetup_notes",
             "direct_to_market",
@@ -137,6 +135,14 @@ class ListingForm(forms.ModelForm):
         # Choices live on the widget instance, so pass them to the new one.
         condition = self.fields["condition"]
         condition.widget = forms.RadioSelect(choices=condition.choices)
+
+        # The model column predates the rule, so it is blank at the database
+        # level to keep legacy rows valid; every form submission must fill it.
+        location = self.fields["meetup_location"]
+        location.required = True
+        location.label = "Location"
+        location.help_text = "Barangay or city where buyers can get the produce."
+        self.fields["meetup_notes"].label = "Notes for the buyer"
 
         field_class = (
             "w-full rounded-xl border border-mist bg-paper px-3.5 py-2.5 "

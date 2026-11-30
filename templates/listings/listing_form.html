@@ -147,6 +147,28 @@
         </section>
 
         <section class="space-y-4 px-5 py-6">
+          <h2 class="text-sm font-semibold">Location</h2>
+          <div>
+            <label for="{{ form.meetup_location.id_for_label }}" class="mb-1.5 block text-sm font-medium">Location</label>
+            <div class="relative">
+              {{ form.meetup_location }}
+              <svg aria-hidden="true" class="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"/>
+                <path d="m21 21-4.3-4.3"/>
+              </svg>
+              <ul id="location-suggestions" class="location-suggestions hidden" role="listbox" aria-label="Location suggestions"></ul>
+            </div>
+            <p class="mt-1 text-xs text-mute">Barangay or city where buyers can get the produce. Suggestions come from OpenStreetMap.</p>
+            {% for error in form.meetup_location.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
+          </div>
+          <div>
+            <label for="{{ form.meetup_notes.id_for_label }}" class="mb-1.5 block text-sm font-medium text-mute">Notes for the buyer</label>
+            {{ form.meetup_notes }}
+            {% for error in form.meetup_notes.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
+          </div>
+        </section>
+
+        <section class="space-y-4 px-5 py-6">
           <h2 class="text-sm font-semibold">Deal Method</h2>
 
           <label for="{{ form.bulk_order.id_for_label }}" class="flex cursor-pointer items-center justify-between gap-4">
@@ -160,38 +182,6 @@
             </span>
           </label>
           {% for error in form.bulk_order.errors %}<p class="text-sm text-red-600">{{ error }}</p>{% endfor %}
-
-          <div class="meetup-block">
-            <label for="{{ form.meetup.id_for_label }}" class="flex cursor-pointer items-center justify-between gap-4">
-              <span class="text-sm font-medium">Meet-up</span>
-              <span class="switch shrink-0">
-                {{ form.meetup }}
-                <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
-              </span>
-            </label>
-            {% for error in form.meetup.errors %}<p class="text-sm text-red-600">{{ error }}</p>{% endfor %}
-
-            <div class="meetup-details mt-3 space-y-3">
-              <div>
-                <label for="{{ form.meetup_location.id_for_label }}" class="mb-1.5 block text-sm font-medium">Meet-up location</label>
-                <div class="relative">
-                  {{ form.meetup_location }}
-                  <svg aria-hidden="true" class="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="11" cy="11" r="8"/>
-                    <path d="m21 21-4.3-4.3"/>
-                  </svg>
-                  <ul id="location-suggestions" class="location-suggestions hidden" role="listbox" aria-label="Location suggestions"></ul>
-                </div>
-                <p class="mt-1 text-xs text-mute">Location suggestions are queried from OpenStreetMap.</p>
-                {% for error in form.meetup_location.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
-              </div>
-              <div>
-                <label for="{{ form.meetup_notes.id_for_label }}" class="mb-1.5 block text-sm font-medium text-mute">Add notes</label>
-                {{ form.meetup_notes }}
-                {% for error in form.meetup_notes.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
-              </div>
-            </div>
-          </div>
 
           <div class="market-block">
             <label for="{{ form.direct_to_market.id_for_label }}" class="flex cursor-pointer items-center justify-between gap-4">

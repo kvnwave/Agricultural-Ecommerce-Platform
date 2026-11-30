@@ -430,7 +430,7 @@ Anatomy, top to bottom:
   card design until a per-card menu exists. Both cover actions use the same
   32px circle so the stack reads even. The save heart lives on the
   image (the standard save placement on marketplace cards) so it is always
-  at the same spot regardless of whether the listing has a location.
+  at the same spot above the card body.
 - A full-width banner across the bottom of the cover for a sold-out listing:
   a `Sold out` label with the restock `status_note` alongside it in the same
   strip. The strip spans the cover rather than sitting in the top-left
@@ -438,15 +438,18 @@ Anatomy, top to bottom:
   timestamp and the heart there is no room for a note, so the strip wraps
   the note onto its own line there and shows both on one line from `sm` up.
 - A single-line title (`truncate`, medium weight) with the bold `text-xs`
-  price pill (`Free` when `is_free`). The card is mobile-first: on phones the
+  price pill (`Free` when `is_free`, otherwise `₱{{ price|floatformat:2 }} /
+  {{ listing.unit }}`). The card is mobile-first: on phones the
   title takes the full card width and the price sits on the line below it, and
   from `sm` up they share one row (`items-center`, price right-aligned). A
   side-by-side title at the two-column phone width left the title room for
   only eight or so characters.
-- The meet-up location below the title with a pin icon, clamped to two lines
-  on phones (`line-clamp-2`, because touch has no hover) and one line from
-  `sm` (`line-clamp-1`), with the full text in a `title` tooltip for pointer
-  devices.
+- The listing location below the title with a pin icon, always rendered in
+  a fixed-height slot (`min-h-8` on phones, `sm:min-h-4`) so a card without
+  one keeps the same height as its neighbours. The text is clamped to two
+  lines on phones (`line-clamp-2`, because touch has no hover) and one line
+  from `sm` (`line-clamp-1`), with the full text in a `title` tooltip for
+  pointer devices. A legacy row with no location reads "Location not set".
 - The category and condition pills in a `flex-nowrap overflow-x-auto` row, so
   they stay on one line and scroll sideways instead of wrapping.
 - The like button: `_like_button.html` with `compact=True` when
@@ -465,12 +468,12 @@ Anatomy, top to bottom:
   conversation.
 
 Cards in a grid row share one height: the `<li>` and `<article>` are
-`h-full` and the content wrapper is `flex flex-1 flex-col`, so the box
-borders stay equal. The content flows naturally from the top — the footer
-sits directly under the info in the body's `gap-2` flow (no `mt-auto`), and a listing
-without a location leaves the leftover space at the card's bottom below the
-footer, the standard marketplace pattern. Pinning the footer instead would
-put an empty gap between the title and the footer on those cards.
+`h-full`, the content wrapper is `flex flex-1 flex-col`, and each card grid
+uses `auto-rows-fr`. The body has no variable-height rows — the location slot
+is always present (`min-h-8` phones, `sm:min-h-4` from `sm` up), the title is
+one clamped line, and the chip row never wraps — so the footer sits directly
+under the info in the body's `gap-2` flow (no `mt-auto`) on every card and the
+footers line up across a row.
 
 Template comments in these files must stay single-line (`{# ... #}`): Django
 only honours a one-line tag, so a wrapped comment renders as visible text
@@ -500,8 +503,9 @@ Useful values:
 {{ listing.bulk_order }}
 {{ listing.status_note }}
 {{ listing.description|linebreaks }}
-{{ listing.meetup }} / {{ listing.meetup_location }} / {{ listing.meetup_notes }}
+{{ listing.meetup_location }} / {{ listing.meetup_notes }}
 {{ listing.direct_to_market }} / {{ listing.delivery }}
+{# listing.meetup is legacy and no longer rendered by any page. #}
 {{ listing.farmer.profile.public_name }}
 {{ listing.likes_total }}
 ```
@@ -622,19 +626,20 @@ The form must use:
 `{{ form.as_p }}` renders non-field errors. If you render fields manually,
 also render `form.non_field_errors`. The current template renders the fields
 manually: `condition` as radio pills, `is_free` as a For Sale / For Free
-segmented toggle, and `bulk_order`, `meetup`, `direct_to_market`, and
-`delivery` as on/off switches styled in CSS. It renders `non_field_errors` and
+segmented toggle, and `bulk_order`, `direct_to_market`, and `delivery` as
+on/off switches styled in CSS. Location and "Notes for the buyer" are their
+own always-visible section; there is no meet-up toggle. It renders `non_field_errors` and
 per-field errors, a `Clear details` reset button, and the `remove_images`
 checkboxes as trash buttons overlaid on the existing photo thumbnails. The
 card is full-width (no `max-w` cap). The Status section (`status`,
 `status_note`) is hidden on create and shown only when editing; the fields
 stay in the DOM so the POST contract is unchanged and `status` keeps its
-`active` default. The meet-up location input has a client-side Nominatim
+`active` default. The location input has a client-side Nominatim
 (OpenStreetMap) autocomplete limited to the Philippines. Toggling
 `direct_to_market` reveals nearby public markets via browser geolocation and
 the Overpass API, with a graceful note and retry when location is denied;
-toggling `delivery` reveals an explanatory note. Both reveals are CSS-only,
-matching the meet-up reveal. Selects use an on-theme custom chevron
+toggling `delivery` reveals an explanatory note. Both reveals are CSS-only.
+Selects use an on-theme custom chevron
 (`appearance: none` plus a mute SVG arrow in `input.css`) instead of native
 browser chrome.
 
@@ -651,9 +656,8 @@ browser chrome.
 | `unit` | `kg`, `g`, `sack`, `piece`, `bunch`, `crate`, `tray`, `box`, `liter`, `dozen` | Required, defaults to `kg` |
 | `stock_quantity` | decimal | At least `0`, defaults to `1`; `active` needs stock greater than 0; `sold_out` clears it to 0 |
 | `bulk_order` | checkbox | Accept larger orders than listed stock |
-| `meetup` | checkbox | Requires `meetup_location` when checked |
-| `meetup_location` | text | Max 255 characters; required when `meetup` is checked; browser autocompletes real PH places via Nominatim |
-| `meetup_notes` | textarea | Optional; rendered at 2 rows |
+| `meetup_location` | text | Required on every save, drafts included; max 255 characters; label "Location"; browser autocompletes real PH places via Nominatim |
+| `meetup_notes` | textarea | Optional; label "Notes for the buyer"; rendered at 2 rows |
 | `direct_to_market` | checkbox | Optional |
 | `delivery` | checkbox | Optional |
 | `status` | `draft`, `active`, `sold_out`, `archived` | Required, defaults to `active` |
@@ -668,7 +672,7 @@ Validation messages:
 - `Each photo must be smaller than 5 MB.`
 - `Free listings cannot have a price.`
 - `Set a price or mark the listing as free.`
-- `Add the meet-up location.`
+- `Add the listing location.`
 
 Photo rules:
 
@@ -961,9 +965,9 @@ Django 6.1's `{% querystring %}` preserves current filters while replacing
 | `unit` | `kg`, `g`, `sack`, `piece`, `bunch`, `crate`, `tray`, `box`, `liter`, `dozen` | Use `get_unit_display` |
 | `stock_quantity` | decimal(10,2) | Never negative; default `1`; active requires stock, sold-out clears it |
 | `bulk_order` | boolean | |
-| `meetup` | boolean | |
-| `meetup_location` | char(255) | Required when `meetup` is true |
-| `meetup_notes` | text | |
+| `meetup` | boolean | Legacy: rows created before the location rule. Not read or written by the UI |
+| `meetup_location` | char(255) | The listing's one location. Required by `clean()` and `ListingForm` for every status; blank allowed at the database level for legacy rows |
+| `meetup_notes` | text | Optional notes shown with the location |
 | `direct_to_market` | boolean | |
 | `delivery` | boolean | |
 | `status` | `draft`, `active`, `sold_out`, `archived` | Use `get_status_display` |
