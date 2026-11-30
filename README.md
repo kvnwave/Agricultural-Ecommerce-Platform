@@ -10,27 +10,37 @@ A Django marketplace for agricultural products. Farmers post produce listings. B
 
 | Feature | State |
 | --- | --- |
-| Email and Google login, buyer/farmer roles, profile photo | Done |
-| Farmer listings (create, edit, delete, up to 5 photos) | Done |
-| Browse, search, filter, like listings | Done |
+| Email login with mandatory verification, optional Google login, buyer/farmer roles | Done |
+| Profile: display name, photo, notification and Google-avatar preferences | Done |
+| Username change with a 7-day cooldown and full history | Done |
+| Two-factor authentication (TOTP + recovery codes; required for staff) | Done |
+| Farmer listings: create, edit, delete, up to 5 photos, draft/active/sold-out/archived | Done |
+| Browse, instant search with autocomplete and typo tolerance, filters, saved listings | Done |
+| Two-level category taxonomy (271 categories) with category pages | Done |
 | Sold-out status with restock note | Done |
+| Buyer/farmer chat over WebSocket | Done |
+| Notifications: in-app + email outbox | Done; SMS deferred |
+| Rate limiting, CSP, and security-event logging | Done |
 | Marketplace frontend templates | Done |
-| Buyer/farmer chat | Done |
-| Notifications (in-app + email outbox) | Backend done; SMS deferred |
+| Analytics | Deliberately absent |
 
 Chat is a live WebSocket conversation between a buyer and a listing's farmer.
 A new message creates an in-app notification for the recipient and queues at
 most one email per conversation per 10 minutes. `chat/notify.py` only writes
 rows; a management command drains the email outbox, so SMTP latency never
-delays the WebSocket broadcast.
+delays the WebSocket broadcast. The outbox needs a scheduler; until one runs
+`send_notification_emails`, in-app notifications still work and email rows stay
+`pending`. SMS notifications are a stored profile preference with no sender yet.
+
+Analytics was removed from the project and is intentionally not planned.
 
 ## Stack
 
-- Django 6.1, django-allauth (email + Google login)
+- Django 6.1.3, django-allauth 65.22 (email + Google login, TOTP two-factor)
 - SQLite for local development, Supabase Postgres for production
 - Supabase Storage (S3 protocol, via django-storages) for uploaded photos
 - Tailwind CSS v4 (npm CLI) and htmx for the server-rendered pages
-- Django Channels for chat WebSockets, served by Daphne in development
+- Django Channels 4.3 with Daphne for chat WebSockets, served by the same ASGI process as HTTP
 - Django templates: every page is server-rendered, including the marketplace,
   account, and allauth pages
 
@@ -133,7 +143,11 @@ Optional:
 | `CSRF_TRUSTED_ORIGINS` | Public HTTPS origins, needed in production. |
 | `DJANGO_ADMIN_PATH` | Admin URL path. Defaults to `control-panel/`. |
 | `TRUST_X_FORWARDED_PROTO` | Trust the proxy's `X-Forwarded-Proto`. Enable only when the proxy overwrites it. |
-| `DAPHNE_BIND` | Interface the `Procfile` web process listens on. Defaults to `127.0.0.1`; set `0.0.0.0` only when the platform routes traffic into the container. | Supabase Storage. Without these, uploads go to `media/`. |
+| `DAPHNE_BIND` | Interface the `Procfile` web process listens on. Defaults to `127.0.0.1`; set `0.0.0.0` only when the platform routes traffic into the container. |
+| `SUPABASE_S3_ENDPOINT`, `SUPABASE_S3_ACCESS_KEY`, `SUPABASE_S3_SECRET_KEY`, `SUPABASE_BUCKET`, `SUPABASE_S3_REGION` | Supabase Storage. Without these, uploads go to `media/`. |
+| `SUPABASE_S3_QUERYSTRING_AUTH`, `SUPABASE_S3_CUSTOM_DOMAIN` | Signed URLs for a private bucket, and an optional custom storage domain. |
+| `MFA_TOTP_ISSUER` | Name shown in authenticator apps. |
+| `STAFF_MFA_REQUIRED` | Defaults to `True`. Set `False` only as a documented break-glass measure. |
 | `REDIS_URL` | Chat channel layer, e.g. `redis://127.0.0.1:6379/0`. Leave empty for the in-memory layer; required when running more than one process. With `DEBUG=True`, an unreachable Redis falls back to memory and logs a warning; production always uses the configured Redis so a broken layer is visible instead of silently splitting workers. |
 
 ### Email
@@ -164,10 +178,27 @@ https://<your-domain>/accounts/google/login/callback/
 
 Social signup goes through `/accounts/social/<provider>/start/<role>/` so the user picks buyer or farmer first.
 
+## Security
+
+- allauth throttles login, signup, password reset, and email confirmation through
+  the shared database cache, so the limits hold across workers.
+- `config.ratelimit.RequestRateLimitMiddleware` caps every request at 600/min per
+  signed-in account and 240/min per anonymous address. Static files, media, and
+  `/healthz/` are exempt.
+- Search, likes, listing creation, and profile uploads have their own lower
+  action limits on top of the app-wide cap.
+- Blocked requests and failed sign-ins are written to the `security` logger for
+  the platform log drain to alert on.
+- The CSP is enforced by `SECURE_CSP`; violations are posted to `/csp-report/`.
+  Inline scripts use the per-request `csp_nonce`.
+- Staff accounts must enroll a TOTP authenticator before using the site.
+
 ## Main Routes
 
 | Route | Purpose |
 | --- | --- |
+| `/categories/` | Category index (parent categories and subcategories) |
+| `/categories/<public_id>/<slug>/` | One category and its public listings |
 | `/listings/` | Browse and search listings |
 | `/listings/<uuid>/` | Listing detail |
 | `/listings/liked/` | Saved listings |
@@ -176,14 +207,24 @@ Social signup goes through `/accounts/social/<provider>/start/<role>/` so the us
 | `/listings/<uuid>/edit/` | Edit an owned listing |
 | `/listings/<uuid>/delete/` | Delete an owned listing |
 | `/listings/<uuid>/like/` | Save or remove a saved listing (POST) |
-| `/accounts/` | Profile, display name, photo upload, farmer upgrade |
+| `/accounts/` | Profile: display name, photo, email/Google-avatar preferences, two-factor enrollment, farmer upgrade |
 | `/accounts/become-farmer/` | Switch a buyer account to selling (POST) |
+| `/accounts/username/` | Change username (first change immediate, then 7-day cooldown) |
+| `/accounts/social/<provider>/start/<role>/` | Start Google signup as a buyer or farmer |
+| `/accounts/2fa/` | Enroll or manage two-factor authentication |
 | `/chat/` | Inbox of the signed-in user's conversations |
 | `/chat/<uuid>/` | One conversation with its last 50 messages |
 | `/chat/start/<listing-uuid>/` | Start or reopen a conversation about a listing (POST, buyers) |
 | `/chat/<uuid>/history/` | Message JSON for the browser script (`before`/`after` cursor) |
 | `/notifications/` | Your notifications (login required) |
+| `/healthz/` | Dependency-free liveness check |
 | `/control-panel/` | Django admin (staff; path configurable) |
+
+Signed-in users manage their profile at `/accounts/`: display name, photo,
+email-notification preference, whether the Google photo is used when no photo
+is uploaded, optional two-factor enrollment, and the buyer-to-farmer upgrade.
+`sms_notifications` is stored on the profile and visible in the admin, but no
+SMS sender exists yet, so SMS delivery stays deferred.
 
 Browse filters: `q`, `category`, `condition`, `pricing` (`free` or `paid`), `page`.
 `q` is split into words (all must match) across title, description, category,
@@ -244,8 +285,8 @@ for a visual change.
 python manage.py test --settings=config.settings_test
 ```
 
-The suite covers models, forms, permissions, search, and every rendered
-template.
+The suite runs 381 tests covering models, forms, permissions, search, chat,
+notifications, rate limiting, and every rendered template.
 
 CI runs that suite, checks for missing migrations, runs `check --deploy` with a production-like environment, verifies `collectstatic`, and audits `requirements.txt` with `pip-audit`. Dependabot and CodeQL are configured in `.github/`.
 
@@ -269,6 +310,7 @@ Removal is permanent, including the stored photos.
 10. Set the proxy request body limit to at least 30 MB (nginx: `client_max_body_size 30m;`). Django spools oversized bodies to disk before form validation, so the proxy should reject them first.
 11. CSP is enforced by `SECURE_CSP`; violations are posted to `/csp-report/`. Inline scripts use the per-request `csp_nonce`. Review the reports before adding external sources, and check allauth's email-management pages if you change `script-src`.
 12. Set `DJANGO_ADMIN_PATH` to a deployment-specific value and restrict that path at the proxy (IP allowlist or VPN). Django’s admin login is outside allauth’s rate limits, so the proxy is the throttle.
+13. Schedule `python manage.py send_notification_emails` every 1–2 minutes (Render Cron Job or equivalent). Without it, in-app notifications still work but email deliveries stay `pending`.
 
 ## Supabase Notes
 

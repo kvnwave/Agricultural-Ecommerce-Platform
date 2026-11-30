@@ -34,7 +34,7 @@ def profile_view(request):
         form = ProfileForm(request.POST, request.FILES, instance=profile)
         if form.is_valid():
             form.save()
-            messages.success(request, "Your profile photo was updated.")
+            messages.success(request, "Your profile was updated.")
             return redirect("profile")
     else:
         form = ProfileForm(instance=profile)
