@@ -444,12 +444,12 @@ Anatomy, top to bottom:
   from `sm` up they share one row (`items-center`, price right-aligned). A
   side-by-side title at the two-column phone width left the title room for
   only eight or so characters.
-- The listing location below the title with a pin icon, always rendered in
-  a fixed-height slot (`min-h-8` on phones, `sm:min-h-4`) so a card without
-  one keeps the same height as its neighbours. The text is clamped to two
-  lines on phones (`line-clamp-2`, because touch has no hover) and one line
-  from `sm` (`line-clamp-1`), with the full text in a `title` tooltip for
-  pointer devices. A legacy row with no location reads "Location not set".
+- The listing location below the title with a pin icon, always rendered as
+  one line in a fixed-height slot (`min-h-4`) so every card in a row keeps
+  the same height. The text is `truncate`d with the full value in a `title`
+  tooltip for pointer devices. A legacy row with no location reads
+  "Location not set" in lighter grey (`text-mute/60`) italic, and its pin is
+  `text-mute/40`, so a missing location is distinguishable at a glance.
 - The category and condition pills in a `flex-nowrap overflow-x-auto` row, so
   they stay on one line and scroll sideways instead of wrapping.
 - The like button: `_like_button.html` with `compact=True` when

@@ -58,7 +58,7 @@
                 <circle cx="12" cy="10" r="3"/>
               </svg>
               <span>
-                {% if listing.meetup_location %}{{ listing.meetup_location }}{% else %}Location not set{% endif %}
+                {% if listing.meetup_location %}{{ listing.meetup_location }}{% else %}<span class="text-mute/60 italic">Location not set</span>{% endif %}
                 {% if listing.meetup_notes %}<span class="block text-xs">{{ listing.meetup_notes }}</span>{% endif %}
               </span>
             </p>

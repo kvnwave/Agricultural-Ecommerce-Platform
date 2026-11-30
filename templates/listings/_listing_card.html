@@ -86,16 +86,16 @@
         </span>
       </div>
 
-      {# Row 2: location — always rendered in a fixed slot (2 lines phones, 1 line up) so every card in a row keeps the same height #}
-      <p class="flex min-h-8 min-w-0 items-start gap-1 text-xs text-mute sm:min-h-4">
-        <svg aria-hidden="true" class="mt-px h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      {# Row 2: location — one line in a fixed slot so every card in a row keeps the same height #}
+      <p class="flex min-h-4 min-w-0 items-center gap-1 text-xs text-mute">
+        <svg aria-hidden="true" class="h-3 w-3 shrink-0{% if not listing.meetup_location %} text-mute/40{% endif %}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/>
           <circle cx="12" cy="10" r="3"/>
         </svg>
         {% if listing.meetup_location %}
-          <span class="line-clamp-2 sm:line-clamp-1" title="{{ listing.meetup_location }}">{{ listing.meetup_location }}</span>
+          <span class="min-w-0 truncate" title="{{ listing.meetup_location }}">{{ listing.meetup_location }}</span>
         {% else %}
-          <span class="truncate">Location not set</span>
+          <span class="min-w-0 truncate text-mute/60 italic">Location not set</span>
         {% endif %}
       </p>
 
