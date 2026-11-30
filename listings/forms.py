@@ -3,6 +3,7 @@ from decimal import Decimal
 
 from django import forms
 from django.db import transaction
+from django.db.models import Max
 
 from config.images import MAX_IMAGE_BYTES, scrub_image as _scrub_image
 
@@ -72,7 +73,10 @@ class ListingForm(forms.ModelForm):
     images = MultipleImageField(
         required=False,
         widget=MultipleFileInput(attrs={"accept": "image/*"}),
-        help_text=f"Add up to {Listing.MAX_IMAGES} photos. The first is the cover.",
+        help_text=(
+            f"Add up to {Listing.MAX_IMAGES} photos. The earliest photo still "
+            "on the listing is the cover."
+        ),
     )
     remove_images = forms.ModelMultipleChoiceField(
         queryset=ListingImage.objects.none(),
@@ -225,10 +229,12 @@ class ListingForm(forms.ModelForm):
 
             created_images = []
             try:
-                position = max(
-                    (image.position for image in listing.images.all()),
-                    default=-1,
-                ) + 1
+                # One aggregate, not every stored photo loaded to read a
+                # single position number.
+                highest = listing.images.aggregate(
+                    highest=Max("position")
+                )["highest"]
+                position = 0 if highest is None else highest + 1
                 for offset, image in enumerate(
                     self.cleaned_data.get("images") or []
                 ):
@@ -258,10 +264,16 @@ class ListingForm(forms.ModelForm):
             # upload filename.
             if not image_file or not image_file._committed:
                 continue
-            try:
-                image_file.storage.delete(image_file.name)
-            except Exception:
-                logger.exception(
-                    "Could not remove uploaded listing photo %s",
-                    image_file.name,
-                )
+            files = [image_file]
+            if listing_image.thumbnail:
+                files.append(listing_image.thumbnail)
+            for stored in files:
+                if not stored._committed:
+                    continue
+                try:
+                    stored.storage.delete(stored.name)
+                except Exception:
+                    logger.exception(
+                        "Could not remove uploaded listing photo %s",
+                        stored.name,
+                    )

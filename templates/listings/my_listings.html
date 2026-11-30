@@ -25,7 +25,7 @@
                   {% with cover=listing.cover_image %}
                     {% if cover %}
                       <img
-                        src="{{ cover.image.url }}"
+                        src="{% if cover.thumbnail %}{{ cover.thumbnail.url }}{% else %}{{ cover.image.url }}{% endif %}"
                         alt="{{ cover.alt_text|default:listing.title }}"
                         class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                       >
@@ -83,7 +83,7 @@
                     {{ listing.category.name }}
                   </span>
                   <span class="shrink-0 whitespace-nowrap rounded-full border border-mist bg-mist px-2.5 py-0.5 text-[11px] font-medium text-mute">
-                    {% if listing.is_sold_out %}Sold out{% else %}Stock {{ listing.stock_quantity }} {{ listing.get_unit_display }}{% endif %}
+                    {% if listing.is_sold_out %}Sold out{% else %}Stock {{ listing.stock_quantity|floatformat:"-2" }} {{ listing.get_unit_display }}{% endif %}
                   </span>
                   <span class="shrink-0 whitespace-nowrap rounded-full border border-mist bg-mist px-2.5 py-0.5 text-[11px] font-medium text-mute">
                     {{ listing.likes_total }} saves

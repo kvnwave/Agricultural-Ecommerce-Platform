@@ -1,3 +1,4 @@
+import logging
 import secrets
 import uuid
 from decimal import Decimal
@@ -12,6 +13,8 @@ from django.dispatch import receiver
 from django.utils import timezone
 from django.utils.text import slugify
 
+
+logger = logging.getLogger(__name__)
 
 CATEGORY_ID_BYTES = 6
 
@@ -245,6 +248,11 @@ class Listing(models.Model):
                 fields=["status", "-created_at"],
                 name="listing_status_created_idx",
             ),
+            # The farmer dashboard lists one seller's listings newest first.
+            models.Index(
+                fields=["farmer", "-created_at"],
+                name="listing_farmer_created_idx",
+            ),
         ]
         constraints = [
             models.CheckConstraint(
@@ -415,6 +423,13 @@ class ListingImage(models.Model):
         related_name="images",
     )
     image = models.ImageField(upload_to=listing_image_upload_path)
+    # Card-sized copy built from the scrubbed upload. Rows stored before
+    # thumbnails existed leave this empty and templates fall back to `image`.
+    thumbnail = models.ImageField(
+        upload_to=listing_image_upload_path,
+        blank=True,
+        editable=False,
+    )
     position = models.PositiveSmallIntegerField(default=0)
     alt_text = models.CharField(max_length=200, blank=True)
 
@@ -435,19 +450,48 @@ class ListingImage(models.Model):
                 f"A listing can have at most {self.listing.MAX_IMAGES} photos."
             )
 
+    def save(self, *args, **kwargs):
+        if self.image and not self.thumbnail:
+            self._build_thumbnail()
+        super().save(*args, **kwargs)
+
+    def _build_thumbnail(self):
+        """Store the card copy; a failure leaves the full photo in use."""
+
+        from config.images import make_thumbnail
+
+        try:
+            self.image.seek(0)
+            try:
+                data = self.image.read()
+            finally:
+                self.image.seek(0)
+            self.thumbnail = make_thumbnail(data)
+        except Exception:
+            logger.exception(
+                "Could not build a thumbnail for listing photo %s",
+                self.image.name,
+            )
+
     def __str__(self):
         return f"{self.listing.title} photo {self.position}"
 
 
 @receiver(post_delete, sender=ListingImage)
 def delete_listing_image_file(sender, instance, **kwargs):
-    """Remove the stored object only after the row deletion commits."""
+    """Remove the stored objects only after the row deletion commits."""
 
-    name = instance.image.name
-    if not name:
-        return
     storage = instance.image.storage
-    transaction.on_commit(lambda: storage.delete(name), robust=True)
+    names = [instance.image.name]
+    if instance.thumbnail:
+        names.append(instance.thumbnail.name)
+    for name in names:
+        if not name:
+            continue
+        transaction.on_commit(
+            lambda name=name: storage.delete(name),
+            robust=True,
+        )
 
 
 class ListingLike(models.Model):
