@@ -470,8 +470,8 @@
 
         function showMarketError(message) {
           marketStatus.textContent = message;
-          // Keep the server-rendered saved markets: a lookup failure must not
-          // drop a selection the farmer already made.
+          // Keep the server-rendered saved markets and any tick: a lookup
+          // failure must not drop a selection the farmer already made.
           pruneMarketRows();
           marketRetry.classList.remove('hidden');
         }
@@ -485,16 +485,34 @@
           );
         }
 
+        function markKeptRow(item) {
+          // A tick that is not part of the current results: keep it (the
+          // farmer chose it and nothing else can restore it) but mark it, so
+          // the list never presents it as a nearby option.
+          var label = item.querySelector('.market-choice');
+          if (label) label.classList.add('market-choice-kept');
+          var distance = item.querySelector('.market-choice-distance');
+          if (distance) distance.textContent = 'picked earlier';
+        }
+
         function pruneMarketRows() {
-          // Saved rows stay; rows fetched for a previous location go, so the
-          // list never mixes two places.
+          // Saved rows stay, ticked rows stay, and unticked rows fetched for a
+          // previous location go. A tick survives a refresh that then fails or
+          // returns a different set; it is marked instead of dropped.
           Array.prototype.forEach.call(
             marketListEl.querySelectorAll('li'),
             function (item) {
               var input = item.querySelector('input[name="markets"]');
-              if (!input || savedMarkets.indexOf(input.value) === -1) {
+              if (!input) {
                 item.remove();
+                return;
               }
+              if (savedMarkets.indexOf(input.value) !== -1) return;
+              if (!input.checked) {
+                item.remove();
+                return;
+              }
+              markKeptRow(item);
             }
           );
         }
@@ -542,9 +560,13 @@
             if (shown[String(market.id)]) {
               var existing = marketListEl.querySelector('input[name="markets"][value="' + market.id + '"]');
               if (existing && existing.parentElement) {
+                // It is a nearby option again, so it is no longer a kept tick.
+                existing.parentElement.classList.remove('market-choice-kept');
                 var distance = existing.parentElement.querySelector('.market-choice-distance');
-                if (distance && market.distance_km != null) {
-                  distance.textContent = Number(market.distance_km).toFixed(1) + ' km';
+                if (distance) {
+                  distance.textContent = market.distance_km == null
+                    ? ''
+                    : Number(market.distance_km).toFixed(1) + ' km';
                 }
               }
               return;
