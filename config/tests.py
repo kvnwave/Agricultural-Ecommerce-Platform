@@ -678,6 +678,30 @@ class ContentSecurityPolicyTests(TestCase):
 
         self.assertEqual(response.status_code, 204)
 
+    def test_connect_src_allows_only_the_app_origin(self):
+        response = self.client.get(reverse("account_login"))
+
+        policy = response.headers["Content-Security-Policy"]
+
+        # Search, market, and chat traffic is all same-origin. The old entry
+        # for the browser-side Overpass call the form no longer makes would
+        # leave a third-party host open to exfiltration.
+        self.assertIn("connect-src 'self'", policy)
+        self.assertNotIn("overpass-api.de", policy)
+
+    def test_csp_report_cannot_forge_extra_log_lines(self):
+        with self.assertLogs("config.csp", level="WARNING") as logs:
+            self.client.post(
+                reverse("csp_report"),
+                data='{"csp-report": {"blocked-uri": "a\\nsecurity forged"}}',
+                content_type="application/csp-report",
+            )
+
+        self.assertEqual(len(logs.output), 1)
+        # The newline is escaped in the record, so the report stays on one line.
+        self.assertNotIn("\n", logs.output[0])
+        self.assertIn("security forged", logs.output[0])
+
     def test_max_image_pixels_is_bounded(self):
         from PIL import Image
 

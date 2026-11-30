@@ -405,6 +405,12 @@ def chat_offer_respond(request, public_id, offer_public_id):
             last_message_at=message.created_at,
             farmer_last_read_at=message.created_at,
         )
+        # Read the decline count back from the locked row so the confirmation
+        # matches the panel: the decline that uses the last slot leaves the
+        # buyer no further offer to send.
+        declines_used = locked.offers.filter(
+            status=Offer.Status.DECLINED
+        ).count()
         transaction.on_commit(
             lambda: notify_new_message(message.pk)
         )
@@ -415,6 +421,12 @@ def chat_offer_respond(request, public_id, offer_public_id):
         messages.success(
             request,
             f"Offer accepted. The agreed price is ₱{offer.unit_price:.2f} / {offer.unit}.",
+        )
+    elif declines_used >= conversation.MAX_DECLINED_OFFERS:
+        messages.info(
+            request,
+            "Offer declined. That was the buyer's last offer in this "
+            "conversation.",
         )
     else:
         messages.info(request, "Offer declined. The buyer can send another one.")
