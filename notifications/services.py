@@ -12,7 +12,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.contrib.sites.models import Site
 from django.core.mail import send_mail
-from django.db import transaction
+from django.db import connections, transaction
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
@@ -67,6 +67,23 @@ def email_is_recent(dedupe_key):
     ).exists()
 
 
+def _lock_conversation(conversation):
+    """Serialize the coalescing decision for one thread where the DB can.
+
+    SQLite has no row locks, so the tests only prove the behaviour stays the
+    same; Postgres serializes the recent-email check and the insert here, which
+    is what makes "one email per conversation per 10 minutes" hold under two
+    near-simultaneous messages.
+    """
+
+    connection = connections[conversation._state.db]
+    if not connection.features.has_select_for_update:
+        return
+    type(conversation).objects.using(connection.alias).select_for_update().only(
+        "pk"
+    ).get(pk=conversation.pk)
+
+
 def notify_new_message(message_id):
     """Create the recipient's in-app notification and queue any email."""
 
@@ -100,6 +117,7 @@ def notify_new_message(message_id):
     title = title[: Notification._meta.get_field("title").max_length]
 
     with transaction.atomic():
+        _lock_conversation(conversation)
         notification = Notification.objects.create(
             recipient=recipient,
             actor=sender,
@@ -155,6 +173,7 @@ def notify_new_offer(offer_id):
     body = body[: Notification._meta.get_field("body").max_length]
 
     with transaction.atomic():
+        _lock_conversation(conversation)
         notification = Notification.objects.create(
             recipient=recipient,
             actor=offer.buyer,

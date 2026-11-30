@@ -1594,6 +1594,13 @@ class ListingViewTests(TestCase):
         self.assertContains(response, self.listing.title)
         self.assertNotContains(response, other_listing.title)
 
+    def test_my_listings_does_not_render_template_comments(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(reverse("my_listings"))
+
+        self.assertNotContains(response, "{#")
+
     def test_my_listings_shows_restock_note(self):
         self.listing.status = Listing.Status.SOLD_OUT
         self.listing.status_note = "Back in stock Friday."
@@ -1891,6 +1898,17 @@ class ListingBrowseTests(TestCase):
         self.assertEqual(capped.status_code, 200)
         self.assertLessEqual(len(capped.json()["suggestions"]), 8)
         self.assertEqual(empty.json()["suggestions"], [])
+
+    def test_search_suggestions_do_not_repeat_a_title(self):
+        self.make_listing("Duplicate squash")
+        self.make_listing("Duplicate squash")
+
+        response = self.client.get(
+            reverse("listing_suggestions"), {"q": "duplicate squash"}
+        )
+
+        labels = [item["label"] for item in response.json()["suggestions"]]
+        self.assertEqual(labels.count("Duplicate squash"), 1)
 
     def test_search_falls_back_to_close_spellings(self):
         response = self.client.get(reverse("listings"), {"q": "tomatos"})
@@ -2912,6 +2930,24 @@ class ListingLikeViewTests(TestCase):
         )
         detail = self.client.get(self.detail_url(self.listing))
         self.assertContains(detail, "♥ Saved")
+
+    def test_like_toggle_is_idempotent_for_the_same_state(self):
+        self.client.force_login(self.buyer)
+        url = self.like_url(self.listing)
+        data = {"liked": "1", "next": self.detail_url(self.listing)}
+
+        first = self.client.post(url, data)
+        second = self.client.post(url, data)
+
+        self.assertRedirects(first, self.detail_url(self.listing))
+        self.assertRedirects(second, self.detail_url(self.listing))
+        self.assertEqual(
+            ListingLike.objects.filter(
+                user=self.buyer,
+                listing=self.listing,
+            ).count(),
+            1,
+        )
 
     def test_second_toggle_removes_like(self):
         ListingLike.objects.create(user=self.buyer, listing=self.listing)

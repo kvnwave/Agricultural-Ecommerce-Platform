@@ -360,18 +360,22 @@ def listing_suggestions(request):
                 }
             )
 
+        # Newest first so the slice stays bounded by the listing index. A
+        # DISTINCT over every public title would do unbounded work before the
+        # limit, which is the wrong shape for a keystroke lookup.
         titles = (
             Listing.objects.public()
-            .order_by()
-            .values_list("title", flat=True)
-            .distinct()[:FUZZY_CANDIDATE_LIMIT]
+            .order_by("-created_at", "-id")
+            .values_list("title", flat=True)[:FUZZY_CANDIDATE_LIMIT]
         )
         title_matches = []
         prefix_titles = []
+        title_seen = set()
         for title in titles:
             key = fuzzy.normalize(title)
-            if key in seen:
+            if key in seen or key in title_seen:
                 continue
+            title_seen.add(key)
             score = fuzzy.score(tokens, title)
             if not score:
                 continue
@@ -746,8 +750,10 @@ def listing_like_toggle(request, public_id):
             self_save_blocked = True
         elif not (listing.is_public and listing.farmer.is_active):
             raise Http404("Listing is not available.")
-        elif not exists:
-            ListingLike.objects.create(user=request.user, listing=listing)
+        else:
+            # get_or_create retries the lookup after a unique violation, so a
+            # double submit cannot turn the second request into a 500.
+            ListingLike.objects.get_or_create(user=request.user, listing=listing)
     elif exists:
         ListingLike.objects.filter(
             user=request.user,

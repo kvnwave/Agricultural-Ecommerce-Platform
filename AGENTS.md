@@ -198,6 +198,7 @@ must live under `templates/` and extend `base.html`.
 | `chat/chat.html` | none | Retired placeholder; kept for history |
 | `notifications/notifications.html` | `notifications_view` | Paginated list; opening marks items read |
 | `notifications/email/new_message.txt` | Delivery command | Plain-text new-message email |
+| `notifications/email/new_offer.txt` | Delivery command | Plain-text new-offer email |
 | `home.html`, `bare.html` | Temporary menu | Not final design |
 
 ## Non-negotiable product decisions
@@ -308,7 +309,9 @@ Do not add a second header, navigation, or logout form. The navigation shows:
   to a conversation without starting a new inquiry. Notifications shows the
   user's unread count.
 - My listings and "Sell produce" only for signed-in farmers.
-- "Become a farmer", Saved, Profile, and Log out for signed-in buyers.
+- "Start selling", Saved, Profile, and Log out for signed-in buyers. "Start
+  selling" opens the profile page's upgrade section (`#start-selling`); the
+  header has no second "Become a farmer" link.
 - Log in and Sign up for anonymous visitors.
 
 ### Feedback and error display
@@ -352,6 +355,7 @@ one-off notice.
 | `/categories/<public_id>/<slug>/` | `category_detail` | GET | Public | `listings/category_detail.html` |
 | `/categories/<public_id>/` | `category_detail_bare` | GET | Public | Redirects to the canonical URL |
 | `/listings/` | `listings` | any (use GET) | Public | `listings/listings.html` |
+| `/listings/suggest/` | `listing_suggestions` | GET | Public | JSON (`q`; category and listing-title autocomplete) |
 | `/listings/<uuid>/` | `listing_detail` | any (use GET) | Public; owner can preview non-public | `listings/listing_detail.html` |
 | `/listings/locations/` | `location_suggestions` | GET | Signed in | JSON (`q`; PSGC place suggestions for the listing form) |
 | `/listings/markets/` | `nearby_markets` | GET | Signed in | JSON (`location`; nearest `PublicMarket` rows for the listing form) |
@@ -369,6 +373,8 @@ one-off notice.
 | `/chat/start/<listing-uuid>/` | `chat_start` | POST | Buyer, not the owner | Redirects to `chat_thread` |
 | `/chat/<uuid>/` | `chat_thread` | GET | Participant | `chat/thread.html` |
 | `/chat/<uuid>/history/` | `chat_history` | GET | Participant | JSON (`before`/`after` cursor) |
+| `/chat/<uuid>/offer/` | `chat_offer_create` | POST | Buyer participant | Redirects to `chat_thread` |
+| `/chat/<uuid>/offer/<offer-uuid>/respond/` | `chat_offer_respond` | POST | Farmer participant | Redirects to `chat_thread` |
 | `/notifications/` | `notifications` | GET | Signed in | `notifications/notifications.html` |
 | `/control-panel/` | `admin:index` | GET | Staff | Django admin; path configurable |
 
@@ -400,6 +406,8 @@ Context:
 | `selected_category` | string | Submitted category slug |
 | `selected_condition` | string | Submitted condition value |
 | `selected_pricing` | string | Submitted pricing value |
+| `category_banners` | list | Up to three categories matching the search, linked above the results |
+| `fuzzy_applied` | boolean | True when the typo fallback produced the results |
 
 Use `{% url 'listing_detail' listing.public_id %}` for cards,
 `{% url 'liked_listings' %}` for saved, and `{% url 'my_listings' %}` for the
@@ -499,8 +507,9 @@ Anatomy, top to bottom:
 - The category and condition pills in a `flex-nowrap overflow-x-auto` row, so
   they stay on one line and scroll sideways instead of wrapping.
 - The like button: `_like_button.html` with `compact=True` when
-  `user.is_authenticated`; the compact variant is a 36px round heart on a
-  white circle (`bg-paper shadow-sm`) whose label is `sr-only`. The form sends
+  `user.is_authenticated`; the compact variant is a 32px dark round heart
+  (`bg-black/30`, the same as the three-dot button) whose label is `sr-only`.
+  The form sends
   the desired state in a hidden `liked` field (`1`/`0`), so retries are
   idempotent. Anonymous visitors get an equivalent round heart link to
   `account_login` whose `next` is the listing detail page.
@@ -519,7 +528,7 @@ Anatomy, top to bottom:
 Cards in a grid row share one height: the `<li>` and `<article>` are
 `h-full`, the content wrapper is `flex flex-1 flex-col`, and each card grid
 uses `auto-rows-fr`. The body has no variable-height rows — the location slot
-is always present (`min-h-8` phones, `sm:min-h-4` from `sm` up), the title is
+is always present (`min-h-4` at every width), the title is
 one clamped line, and the chip row never wraps — so the footer sits directly
 under the info in the body's `gap-2` flow (no `mt-auto`) on every card and the
 footers line up across a row.
@@ -536,7 +545,7 @@ Context:
 | --- | --- | --- |
 | `listing` | `Listing` | Includes `likes_total` and prefetched `images` |
 | `is_owner` | boolean | Signed-in user is `listing.farmer` |
-| `can_like` | boolean | Status is `active` or `sold_out` |
+| `can_like` | boolean | Status is `active` or `sold_out`, the farmer is active, and the viewer is not the owner |
 | `is_liked` | boolean | Signed-in user saved this listing; false for anonymous |
 
 Useful values:
@@ -615,9 +624,12 @@ Form:
 ```
 
 For htmx, keep `hx-post`, `hx-target="this"`, and `hx-swap="outerHTML"`. The
-normal form POST must still work without JavaScript.
+normal form POST must still work without JavaScript. Script-inserted results
+(the browse fragment and the saved grid) must call `htmx.process(container)`
+after replacing their markup, because htmx only initializes what it swapped
+itself.
 
-The card renders the same partial with `compact=True`: a 36px round heart
+The card renders the same partial with `compact=True`: a 32px dark round heart
 with an `sr-only` `♥ Saved`/`♡ Save` label, plus
 `<input type="hidden" name="compact" value="1">`. The view echoes `compact`
 back into the htmx response so the swapped markup keeps the card's round
@@ -716,6 +728,13 @@ Toggling `delivery` reveals an explanatory note. Both reveals are CSS-only.
 Selects use an on-theme custom chevron
 (`appearance: none` plus a mute SVG arrow in `input.css`) instead of native
 browser chrome.
+
+The create form keeps an on-device draft: `static/js/listing-draft.js` saves
+the text, select, radio and checkbox values to `localStorage` per user after a
+short pause (7-day expiry; photos and market rows are never stored). The next
+visit offers to restore it. The draft is cleared only after a successful
+create, via `data-clear-listing-draft` on the `my_listings` page the redirect
+lands on; a failed POST keeps it, and `Clear details` discards it.
 
 `ListingForm` fields, in display order:
 
@@ -888,6 +907,17 @@ mark means never opened and must count every message.
   It never sends email inline, so a slow SMTP server cannot delay the
   WebSocket broadcast.
 
+**Offers.** A buyer can propose a per-unit price inside the thread; the farmer
+accepts or declines. One pending offer per conversation
+(`chat_one_pending_offer_per_conversation`); a thread allows two declines
+(`Conversation.MAX_DECLINED_OFFERS`), after which the buyer can keep messaging
+but send no more offers. An offer below 30 % of the asking price is flagged to
+the farmer as unusually low. Both actions are `POST`, limited by `OFFER_RATE`,
+and write the decision as a chat message (which uses the normal notification
+and email path), so the transcript keeps the agreed price. Accepting does
+**not** change the listing's price or status: the `Offer` row (`unit_price`,
+`status`, `decided_at`, `decided_by`) is the audit record.
+
 ### Notifications — `/notifications/`
 
 Context: `page_obj` (24 per page), `notifications` (the current page, newest
@@ -901,8 +931,10 @@ matching the chat thread's "opening marks read" behavior. Other pages and
 other users' rows are untouched.
 
 New messages create one `Notification` per message for the recipient (never
-the sender), plus at most one queued email per conversation per 10 minutes.
-The email is rendered from `notifications/email/new_message.txt` and sent by
+the sender), plus at most one queued email per conversation per 10 minutes;
+new offers do the same with `dedupe_key="offer:<conversation_id>"`. The email
+is rendered from `notifications/email/new_message.txt` or
+`notifications/email/new_offer.txt` and sent by
 `python manage.py send_notification_emails`, which records `sent`, `failed`,
 and retry state on `NotificationDelivery`. A scheduler (Render Cron Job or
 equivalent) must run the command every 1–2 minutes; without it, in-app
@@ -938,7 +970,9 @@ Signup form (`accounts.forms.SignupForm`):
 | `email` | email | Required and unique; login identifier |
 | `password1`, `password2` | password | Standard Django validation |
 
-Field order: `role`, `username`, `email`, `password1`, `password2`.
+Rendered field order: `email`, `role`, `password1`, `password2`, `username`.
+The form's declared `field_order` is the order above the rendered page; the
+template decides what a visitor sees, and the tests do not depend on it.
 
 Social signup form (`accounts.forms.SocialSignupForm`): `role`, `username`,
 `email`, in that order; `username` is required here. It appears because
@@ -1172,7 +1206,7 @@ production. Both files are removed after a delete commits.
 | --- | --- | --- |
 | `recipient` | FK `User` | Cascades with the user; `related_name="notifications"` |
 | `actor` | FK `User`, nullable | Who caused it; `SET_NULL` |
-| `kind` | `message` | `Notification.Kind`; add choices with new events |
+| `kind` | `message`, `offer` | `Notification.Kind`; add choices with new events |
 | `conversation` | FK `chat.Conversation`, nullable | `SET_NULL` |
 | `listing` | FK `Listing`, nullable | `SET_NULL` |
 | `title`, `body`, `url` | char | Snapshots, safe after renames or deletions |
@@ -1286,7 +1320,7 @@ product behavior; do not weaken them to make a UI change pass:
 - Social signup start returns 404 when the provider has no credentials.
 - The signup page links Google through `social_signup_start` for each role.
 - Navigation shows "Sell produce" and "My listings" only for farmers; buyers
-  see "Become a farmer" instead.
+  see "Start selling" instead.
 
 ## Backend conventions
 
