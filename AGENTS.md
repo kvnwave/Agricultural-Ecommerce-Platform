@@ -158,6 +158,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `static/css_output/output.css` | Built CSS; committed and CI-checked |
 | `static/js/htmx.min.js` | Vendored htmx |
 | `static/js/listing-likes.js` | Live card save counts and saved-grid refresh |
+| `static/js/flash.js` | Notification dismissal, auto-hide, and popups for failed htmx requests |
 | `.github/workflows/` | CI, CodeQL |
 | `requirements-future.txt` | Infrastructure packages not imported yet |
 
@@ -181,6 +182,8 @@ must live under `templates/` and extend `base.html`.
 | `listings/listing_form.html` | `listing_create`, `listing_update` | Create/edit form |
 | `listings/listing_confirm_delete.html` | `listing_delete` | Delete confirmation |
 | `partials/pagination.html` | Browse, saved, dashboard | Expects `page_obj` |
+| `partials/flash.html` | `base.html` and `account/base_auth.html` | Level-aware message stack in one fixed top-center slot; every message is rendered server-side, plus the icon sprite `flash.js` also references |
+| `partials/form_errors.html` | Listing, profile, username forms | Top-of-form error summary; expects `form` |
 | `partials/avatar.html` | Profile and seller displays | Expects `avatar_user` or current `user`; `avatar_class` overrides the default `h-10 w-10` |
 | `accounts/accounts.html` | `profile_view` | Profile: display name, avatar, email-notification and Google-avatar preferences |
 | `accounts/username_change.html` | `username_change` | Username form and cooldown |
@@ -304,6 +307,38 @@ Do not add a second header, navigation, or logout form. The navigation shows:
 - My listings and "Sell produce" only for signed-in farmers.
 - "Become a farmer", Saved, Profile, and Log out for signed-in buyers.
 - Log in and Sign up for anonymous visitors.
+
+### Feedback and error display
+
+Every Django message from every view renders through
+`templates/partials/flash.html`, in both shells: `base.html` and the standalone
+`account/base_auth.html` that login, signup, password reset, social, and MFA
+pages extend. Do not add a second success or error banner to a template, and
+add `post` actions with `django.contrib.messages` rather than rendering a
+one-off notice.
+
+- The level decides the look and the live-region role: an `error` is red and
+  uses `role="alert"`, a `warning` is amber and uses `role="alert"`, and
+  `success`/`info` are leaf/paper and use `role="status"`. A message is never
+  styled as a success just because it is a message.
+- `.flash-stack` in `assets/css/input.css` fixes the stack to the top center of
+  the viewport (one rule, so the position is identical on every page); items
+  stack downward and carry the pointer events, so the header stays clickable
+  underneath. `static/js/flash.js` shows the close button and closes every
+  message on its own after 3 seconds; the button closes it immediately.
+- A form whose fields are rendered by hand includes
+  `partials/form_errors.html` at the top: non-field errors plus one linked
+  entry per field error. Every field error also stays directly below its own
+  control, with `role="alert"` on the paragraph.
+- A field with an error puts `field-error` on its wrapper (label, fieldset, or
+  `div`). The CSS in `input.css` strokes the control red and `flash.js` sets
+  `aria-invalid="true"`; the allauth pages keep using `.auth-field.has-error`,
+  which shares the same rules.
+- An htmx view can answer with `X-Flash-Message` and `X-Flash-Level` headers
+  instead of a stored message, because only a fragment is swapped. Failed htmx
+  requests, including a 429 from the action throttles, raise an error in the
+  same stack through `flash.js`; the app-wide 429 from `config.ratelimit` stays
+  plain text on purpose.
 
 ### Route summary
 

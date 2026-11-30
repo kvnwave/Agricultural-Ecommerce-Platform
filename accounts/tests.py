@@ -14,6 +14,11 @@ from allauth.socialaccount.models import SocialAccount, SocialLogin
 from django.conf import settings
 from django.contrib import admin
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import AnonymousUser
+from django.contrib.messages import constants as message_constants
+from django.contrib.messages.api import add_message
+from django.contrib.messages.storage.cookie import CookieStorage
+from django.template.loader import render_to_string
 from django.core import mail
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
@@ -23,6 +28,8 @@ from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
+
+from config.tests import flash_stack_state
 
 from . import usernames
 from .adapters import AccountAdapter, SocialAccountAdapter
@@ -1109,6 +1116,57 @@ class AvatarTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Choose an image smaller than 5 MB.")
 
+    def test_profile_view_summarises_a_submitted_error_and_strokes_the_field(self):
+        """A rejected avatar is visible at the top and on the field itself."""
+
+        self.client.force_login(self.user)
+        oversized = SimpleUploadedFile(
+            "huge.png",
+            image_bytes() + b"0" * (5 * 1024 * 1024),
+            content_type="image/png",
+        )
+
+        response = self.client.post(reverse("profile"), {"avatar": oversized})
+
+        self.assertEqual(response.status_code, 200)
+        body = response.content.decode()
+        self.assertIn("Choose an image smaller than 5 MB.", body)
+        self.assertIn("Please fix the highlighted fields.", body)
+        self.assertIn('href="#id_avatar"', body)
+        self.assertIn('<div class="field-error">', body)
+        # The summary comes before the form it describes.
+        self.assertLess(
+            body.index("Please fix the highlighted fields."),
+            body.index('id="id_avatar"'),
+        )
+
+    def test_profile_view_summarises_a_form_wide_error(self):
+        """Form-wide errors reach the summary; the request and page are real.
+
+        ProfileForm has no form-wide validation of its own, so a subclass
+        supplies the submitted error while the view and template stay real.
+        """
+
+        class FormWideErrorForm(ProfileForm):
+            def clean(self):
+                cleaned = super().clean()
+                self.add_error(None, "This profile change was refused.")
+                return cleaned
+
+        self.client.force_login(self.user)
+
+        with mock.patch("accounts.views.ProfileForm", FormWideErrorForm):
+            response = self.client.post(reverse("profile"), {})
+
+        self.assertEqual(response.status_code, 200)
+        body = response.content.decode()
+        self.assertIn("Please fix the highlighted fields.", body)
+        self.assertIn("<li>This profile change was refused.</li>", body)
+        self.assertLess(
+            body.index("This profile change was refused."),
+            body.index('id="id_display_name"'),
+        )
+
     def test_profile_view_rejects_non_image(self):
         self.client.force_login(self.user)
 
@@ -1434,3 +1492,99 @@ class TwoFactorTests(TestCase):
             response = self.client.get(reverse("listings"))
 
         self.assertEqual(response.status_code, 200)
+
+
+class AuthShellMessageTests(TestCase):
+    """Queued messages must show in the signed-out shell, not disappear."""
+
+    def render_shell(self, level, text):
+        request = RequestFactory().get(reverse("account_login"))
+        request.user = AnonymousUser()
+        setattr(request, "_messages", CookieStorage(request))
+        add_message(request, level, text)
+        return render_to_string("account/base_auth.html", request=request)
+
+    def test_auth_shell_renders_queued_messages_at_their_level(self):
+        html = self.render_shell(message_constants.ERROR, "Something went wrong.")
+
+        stacks, items = flash_stack_state(html)
+        self.assertEqual(stacks, 1)
+        self.assertEqual(
+            items,
+            [{"level": "error", "role": "alert", "inside_stack": True}],
+        )
+        self.assertIn("Something went wrong.", html)
+        self.assertIn('class="flash flash--error"', html)
+        self.assertIn("data-flash-dismiss", html)
+        self.assertIn('aria-label="Dismiss"', html)
+        # Icons come from the one sprite the script also references.
+        self.assertIn('id="flash-icon-error"', html)
+        self.assertIn('id="flash-icon-close"', html)
+        self.assertNotIn("data-flash-prototype", html)
+
+    def test_success_messages_use_the_polite_status_role(self):
+        html = self.render_shell(
+            message_constants.SUCCESS, "Your profile was updated."
+        )
+
+        stacks, items = flash_stack_state(html)
+        self.assertEqual(stacks, 1)
+        self.assertEqual(
+            items,
+            [{"level": "success", "role": "status", "inside_stack": True}],
+        )
+        self.assertIn('class="flash flash--success"', html)
+
+    def test_rebuilt_assets_are_requested_at_a_new_url(self):
+        """The stylesheet and script carry the file's mtime.
+
+        Without it a browser keeps the old stylesheet, and the inline
+        message card it styles wins over the fixed stack rules.
+        """
+
+        request = RequestFactory().get(reverse("account_login"))
+        request.user = AnonymousUser()
+
+        for template in ("account/base_auth.html", "base.html"):
+            html = render_to_string(template, request=request)
+            self.assertRegex(html, r"css_output/output\.css\?v=\d+")
+            self.assertRegex(html, r"js/flash\.js\?v=\d+")
+
+    def test_all_levels_render_without_javascript(self):
+        """Every queued message is server-rendered; the script only enhances."""
+
+        request = RequestFactory().get(reverse("account_login"))
+        request.user = AnonymousUser()
+        setattr(request, "_messages", CookieStorage(request))
+        add_message(request, message_constants.SUCCESS, "Saved change.")
+        add_message(request, message_constants.ERROR, "Refused change.")
+        add_message(request, message_constants.WARNING, "Careful choice.")
+
+        html = render_to_string("account/base_auth.html", request=request)
+
+        stacks, items = flash_stack_state(html)
+        self.assertEqual(stacks, 1)
+        self.assertEqual(
+            items,
+            [
+                {"level": "success", "role": "status", "inside_stack": True},
+                {"level": "error", "role": "alert", "inside_stack": True},
+                {"level": "warning", "role": "alert", "inside_stack": True},
+            ],
+        )
+        self.assertIn('class="flash flash--success"', html)
+        self.assertIn('class="flash flash--error"', html)
+        self.assertIn('class="flash flash--warning"', html)
+        self.assertEqual(html.count('role="alert"'), 2)
+        self.assertEqual(html.count('role="status"'), 1)
+        # Every item names its level for assistive technology.
+        self.assertIn("Success: </span>Saved change.", html)
+        self.assertIn("Error: </span>Refused change.", html)
+        self.assertIn("Warning: </span>Careful choice.", html)
+        # Three icons plus three hidden dismiss buttons, all server-rendered.
+        self.assertEqual(html.count('<span class="flash-icon" aria-hidden="true">'), 3)
+        self.assertEqual(html.count('aria-label="Dismiss"'), 3)
+        self.assertNotIn("data-flash-prototype", html)
+        # Nothing above depends on the script: the `js` class only exists once
+        # flash.js runs, and it is the only thing that reveals the buttons.
+        self.assertNotIn('class="js"', html)

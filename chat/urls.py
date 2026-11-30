@@ -7,4 +7,14 @@ urlpatterns = [
     path("start/<uuid:listing_public_id>/", views.chat_start, name="chat_start"),
     path("<uuid:public_id>/", views.chat_thread, name="chat_thread"),
     path("<uuid:public_id>/history/", views.chat_history, name="chat_history"),
+    path(
+        "<uuid:public_id>/offer/",
+        views.chat_offer_create,
+        name="chat_offer_create",
+    ),
+    path(
+        "<uuid:public_id>/offer/<uuid:offer_public_id>/respond/",
+        views.chat_offer_respond,
+        name="chat_offer_respond",
+    ),
 ]

@@ -535,6 +535,14 @@ def listing_detail(request, public_id):
             "can_like": listing.is_public
             and listing.farmer.is_active
             and not is_owner,
+            # Starting a conversation is a buyer action (chat_start enforces
+            # the same rule); keeping it apart from can_like means the Like
+            # gate can never hide the Message and Offer buttons.
+            "can_message": request.user.is_authenticated
+            and request.user.profile.role == Profile.Role.BUYER
+            and listing.is_public
+            and listing.farmer.is_active
+            and not is_owner,
             "is_liked": is_liked,
         },
     )
@@ -605,10 +613,13 @@ def listing_like_toggle(request, public_id):
     else:
         is_liked = not exists
 
+    self_save_blocked = False
     if is_liked:
         if listing.farmer_id == request.user.id:
             is_liked = exists
-            messages.error(request, "You cannot save your own listing.")
+            # The htmx response carries the message instead: only the like
+            # control is swapped, so no page renders a stored message there.
+            self_save_blocked = True
         elif not (listing.is_public and listing.farmer.is_active):
             raise Http404("Listing is not available.")
         elif not exists:
@@ -622,7 +633,7 @@ def listing_like_toggle(request, public_id):
     listing.likes_total = listing.likes.count()
 
     if request.headers.get("HX-Request") == "true":
-        return render(
+        response = render(
             request,
             "listings/_like_button.html",
             {
@@ -631,6 +642,15 @@ def listing_like_toggle(request, public_id):
                 "compact": request.POST.get("compact") == "1",
             },
         )
+        if self_save_blocked:
+            # static/js/flash.js shows this in the standard notification slot.
+            # The header value stays ASCII; responses encode headers as Latin-1.
+            response["X-Flash-Message"] = "You cannot save your own listing."
+            response["X-Flash-Level"] = "error"
+        return response
+
+    if self_save_blocked:
+        messages.error(request, "You cannot save your own listing.")
 
     return redirect(
         _safe_destination(

@@ -24,13 +24,14 @@
           <button type="reset" class="shrink-0 text-sm text-mute hover:text-ink">Clear details</button>
         </header>
 
-        {% if form.non_field_errors %}
-          <div class="px-5 py-4 text-sm text-red-600" role="alert">
-            {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+        {% if form.errors %}
+          <div class="px-5 py-4">
+            {% include 'partials/form_errors.html' with form=form %}
           </div>
         {% endif %}
 
         <section class="px-5 py-6">
+          <div{% if form.images.errors %} class="field-error"{% endif %}>
           <label for="{{ form.images.id_for_label }}"
                  class="block cursor-pointer rounded-xl border-2 border-dashed border-leaf/40 bg-leaf/10 px-4 py-8 text-center">
             <span aria-hidden="true" class="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-leaf/15 text-leaf">
@@ -44,11 +45,13 @@
             <span class="mt-2 block text-xs text-mute">(Up to 5 photos)</span>
             {{ form.images }}
           </label>
-          {% for error in form.images.errors %}<p class="mt-2 text-sm text-red-600">{{ error }}</p>{% endfor %}
+          </div>
+          {% for error in form.images.errors %}<p class="mt-2 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
 
           <ul id="photo-previews" class="mt-4 flex flex-wrap gap-3"></ul>
 
           {% if form.remove_images %}
+            <div{% if form.remove_images.errors %} class="field-error"{% endif %}>
             <ul class="mt-4 flex flex-wrap gap-3">
               {% for image in listing.images.all %}
                 {% for checkbox in form.remove_images %}
@@ -77,24 +80,25 @@
                 {% endfor %}
               {% endfor %}
             </ul>
-            {% for error in form.remove_images.errors %}<p class="mt-2 text-sm text-red-600">{{ error }}</p>{% endfor %}
+            </div>
+            {% for error in form.remove_images.errors %}<p class="mt-2 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
           {% endif %}
         </section>
 
         <section class="space-y-4 px-5 py-6">
-          <div>
+          <div{% if form.category.errors %} class="field-error"{% endif %}>
             <label for="{{ form.category.id_for_label }}" class="mb-1.5 block text-sm font-medium">Category</label>
             {{ form.category }}
-            {% for error in form.category.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
+            {% for error in form.category.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
           </div>
 
-          <div>
+          <div{% if form.title.errors %} class="field-error"{% endif %}>
             <label for="{{ form.title.id_for_label }}" class="mb-1.5 block text-sm font-medium">Listing title</label>
             {{ form.title }}
-            {% for error in form.title.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
+            {% for error in form.title.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
           </div>
 
-          <fieldset>
+          <fieldset{% if form.condition.errors %} class="field-error"{% endif %}>
             <legend class="text-sm font-medium">Condition</legend>
             <div class="mt-2 flex flex-wrap gap-2">
               {% for radio in form.condition %}
@@ -104,51 +108,51 @@
                 </label>
               {% endfor %}
             </div>
-            {% for error in form.condition.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
+            {% for error in form.condition.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
           </fieldset>
 
-          <div>
+          <div{% if form.description.errors %} class="field-error"{% endif %}>
             <label for="{{ form.description.id_for_label }}" class="mb-1.5 block text-sm font-medium">Description</label>
             {{ form.description }}
-            {% for error in form.description.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
+            {% for error in form.description.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
           </div>
         </section>
 
         <section class="space-y-4 px-5 py-6">
           <h2 class="text-sm font-semibold">Price</h2>
 
-          <div class="price-toggle relative grid grid-cols-2 gap-1 rounded-full border border-leaf/50 p-1">
+          <div class="price-toggle relative grid grid-cols-2 gap-1 rounded-full border border-leaf/50 p-1{% if form.is_free.errors %} field-error{% endif %}">
             <label for="{{ form.is_free.id_for_label }}" aria-hidden="true"
                    class="for-sale z-10 cursor-pointer rounded-full px-4 py-1.5 text-center text-sm font-medium text-ink">For Sale</label>
             <label for="{{ form.is_free.id_for_label }}"
                    class="for-free z-10 cursor-pointer rounded-full px-4 py-1.5 text-center text-sm font-medium text-ink">For Free</label>
             {{ form.is_free }}
           </div>
-          {% for error in form.is_free.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
+          {% for error in form.is_free.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
 
-          <div class="relative">
+          <div class="relative{% if form.price.errors %} field-error{% endif %}">
             <span aria-hidden="true" class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-mute">₱</span>
             {{ form.price }}
           </div>
-          {% for error in form.price.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
+          {% for error in form.price.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
 
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
+            <div{% if form.unit.errors %} class="field-error"{% endif %}>
               <label for="{{ form.unit.id_for_label }}" class="mb-1.5 block text-sm font-medium">Unit</label>
               {{ form.unit }}
-              {% for error in form.unit.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
+              {% for error in form.unit.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
             </div>
-            <div>
+            <div{% if form.stock_quantity.errors %} class="field-error"{% endif %}>
               <label for="{{ form.stock_quantity.id_for_label }}" class="mb-1.5 block text-sm font-medium">Stock quantity</label>
               {{ form.stock_quantity }}
-              {% for error in form.stock_quantity.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
+              {% for error in form.stock_quantity.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
             </div>
           </div>
         </section>
 
         <section class="space-y-4 px-5 py-6">
           <h2 class="text-sm font-semibold">Location</h2>
-          <div>
+          <div{% if form.meetup_location.errors %} class="field-error"{% endif %}>
             <label for="{{ form.meetup_location.id_for_label }}" class="mb-1.5 block text-sm font-medium">Location</label>
             <div class="relative">
               {{ form.meetup_location }}
@@ -159,19 +163,19 @@
               <ul id="location-suggestions" class="location-suggestions hidden" role="listbox" aria-label="Location suggestions"></ul>
             </div>
             <p class="mt-1 text-xs text-mute">Barangay, city, or municipality where buyers can get the produce. Location data: Philippine Statistics Authority (PSGC).</p>
-            {% for error in form.meetup_location.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
+            {% for error in form.meetup_location.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
           </div>
-          <div>
+          <div{% if form.meetup_notes.errors %} class="field-error"{% endif %}>
             <label for="{{ form.meetup_notes.id_for_label }}" class="mb-1.5 block text-sm font-medium text-mute">Notes for the buyer</label>
             {{ form.meetup_notes }}
-            {% for error in form.meetup_notes.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
+            {% for error in form.meetup_notes.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
           </div>
         </section>
 
         <section class="space-y-4 px-5 py-6">
           <h2 class="text-sm font-semibold">Deal Method</h2>
 
-          <label for="{{ form.bulk_order.id_for_label }}" class="flex cursor-pointer items-center justify-between gap-4">
+          <label for="{{ form.bulk_order.id_for_label }}" class="flex cursor-pointer items-center justify-between gap-4{% if form.bulk_order.errors %} field-error{% endif %}">
             <span>
               <span class="block text-sm font-medium">Bulk order</span>
               <span class="block text-xs text-mute">Accept larger orders of this produce</span>
@@ -181,17 +185,17 @@
               <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
             </span>
           </label>
-          {% for error in form.bulk_order.errors %}<p class="text-sm text-red-600">{{ error }}</p>{% endfor %}
+          {% for error in form.bulk_order.errors %}<p class="text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
 
           <div class="market-block">
-            <label for="{{ form.direct_to_market.id_for_label }}" class="flex cursor-pointer items-center justify-between gap-4">
+            <label for="{{ form.direct_to_market.id_for_label }}" class="flex cursor-pointer items-center justify-between gap-4{% if form.direct_to_market.errors %} field-error{% endif %}">
               <span class="text-sm font-medium">Direct to market</span>
               <span class="switch shrink-0">
                 {{ form.direct_to_market }}
                 <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
               </span>
             </label>
-            {% for error in form.direct_to_market.errors %}<p class="text-sm text-red-600">{{ error }}</p>{% endfor %}
+            {% for error in form.direct_to_market.errors %}<p class="text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
 
             <div class="market-note mt-3 rounded-xl border border-mist bg-mist/40 px-4 py-3">
               <p class="market-status text-sm text-ink" role="status">Finding markets near you…</p>
@@ -201,14 +205,14 @@
           </div>
 
           <div class="delivery-block">
-            <label for="{{ form.delivery.id_for_label }}" class="flex cursor-pointer items-center justify-between gap-4">
+            <label for="{{ form.delivery.id_for_label }}" class="flex cursor-pointer items-center justify-between gap-4{% if form.delivery.errors %} field-error{% endif %}">
               <span class="text-sm font-medium">Delivery</span>
               <span class="switch shrink-0">
                 {{ form.delivery }}
                 <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
               </span>
             </label>
-            {% for error in form.delivery.errors %}<p class="text-sm text-red-600">{{ error }}</p>{% endfor %}
+            {% for error in form.delivery.errors %}<p class="text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
 
             <p class="delivery-note mt-2 text-xs text-mute">Buyers can request delivery — you'll arrange the drop-off details after purchase.</p>
           </div>
@@ -218,15 +222,15 @@
         <section class="space-y-4 px-5 py-6{% if not is_edit %} hidden{% endif %}">
           <h2 class="text-sm font-semibold">Status</h2>
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
+            <div{% if form.status.errors %} class="field-error"{% endif %}>
               <label for="{{ form.status.id_for_label }}" class="mb-1.5 block text-sm font-medium">Listing status</label>
               {{ form.status }}
-              {% for error in form.status.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
+              {% for error in form.status.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
             </div>
-            <div>
+            <div{% if form.status_note.errors %} class="field-error"{% endif %}>
               <label for="{{ form.status_note.id_for_label }}" class="mb-1.5 block text-sm font-medium">Restock note</label>
               {{ form.status_note }}
-              {% for error in form.status_note.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
+              {% for error in form.status_note.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
             </div>
           </div>
         </section>

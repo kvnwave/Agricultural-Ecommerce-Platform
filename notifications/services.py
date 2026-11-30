@@ -26,6 +26,7 @@ EMAIL_COALESCE_WINDOW = timedelta(minutes=10)
 PREVIEW_LENGTH = 140
 MAX_DELIVERY_ATTEMPTS = 3
 EMAIL_TEMPLATE = "notifications/email/new_message.txt"
+OFFER_EMAIL_TEMPLATE = "notifications/email/new_offer.txt"
 
 
 def preview(body):
@@ -113,6 +114,61 @@ def notify_new_message(message_id):
     return notification
 
 
+def notify_new_offer(offer_id):
+    """Tell the seller a buyer proposed a price, with any fraud caution.
+
+    The caution is part of the notification body, so it reaches the farmer in
+    the bell list and the queued email before they open the thread. The offer
+    is only a proposal: nothing about the listing changes until it is accepted.
+    """
+
+    from chat.models import Offer
+
+    try:
+        offer = Offer.objects.select_related(
+            "buyer__profile",
+            "conversation__buyer__profile",
+            "conversation__farmer",
+            "conversation__listing",
+        ).get(pk=offer_id)
+    except Offer.DoesNotExist:
+        return None
+
+    conversation = offer.conversation
+    recipient = conversation.farmer
+    if recipient is None or not recipient.is_active:
+        return None
+
+    buyer_name = offer.buyer.profile.public_name
+    title = f"New offer from {buyer_name}"
+    if conversation.listing_title:
+        title = f"{title} about {conversation.listing_title}"
+    title = title[: Notification._meta.get_field("title").max_length]
+
+    body = f"₱{offer.unit_price:.2f} / {offer.unit}"
+    if offer.is_low_offer:
+        body = (
+            f"{body} — {offer.price_percent}% of your "
+            f"₱{offer.listing_price:.2f} asking price; "
+            "unusually low offers are often a scam."
+        )
+    body = body[: Notification._meta.get_field("body").max_length]
+
+    with transaction.atomic():
+        notification = Notification.objects.create(
+            recipient=recipient,
+            actor=offer.buyer,
+            kind=Notification.Kind.OFFER,
+            conversation=conversation,
+            listing=conversation.listing,
+            title=title,
+            body=body,
+            url=reverse("chat_thread", args=[conversation.public_id]),
+        )
+        queue_email(notification, f"offer:{conversation.pk}")
+    return notification
+
+
 def queue_email(notification, dedupe_key):
     """Queue one email unless the recipient opted out or one is already queued."""
 
@@ -134,8 +190,13 @@ def send_email(delivery):
 
     notification = delivery.notification
     recipient = notification.recipient
+    template = (
+        OFFER_EMAIL_TEMPLATE
+        if notification.kind == Notification.Kind.OFFER
+        else EMAIL_TEMPLATE
+    )
     body = render_to_string(
-        EMAIL_TEMPLATE,
+        template,
         {
             "notification": notification,
             "recipient": recipient,

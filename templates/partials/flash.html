@@ -1,0 +1,44 @@
+{% comment %}
+  Notification stack shared by every page: the marketplace shell (base.html)
+  and the signed-out auth shell (account/base_auth.html).
+
+  Every queued Django message is rendered here, server-side, one item per
+  message: the level picks the class and the live-region role, so an error
+  never looks like a success. The stack is fixed to the top center of the
+  viewport by `.flash-stack` in input.css, so a notification appears in the
+  same place on every page.
+
+  Without JavaScript all messages are visible and the dismiss buttons stay
+  hidden. `static/js/flash.js` only enhances: it adds the `js` class, wires
+  dismissal, hides success and info after a few seconds, and appends popups
+  for htmx responses into this same stack using the same classes. Icons live
+  in the sprite below so server items and scripted popups share one source.
+{% endcomment %}
+<svg class="flash-sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="flash-icon-success"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="flash-icon-error"><circle cx="12" cy="12" r="9"/><path d="M12 8v5"/><path d="M12 16.4h.01"/></symbol>
+  <symbol id="flash-icon-warning"><path d="M10.3 4.2 2.9 17a1.8 1.8 0 0 0 1.6 2.7h15a1.8 1.8 0 0 0 1.6-2.7L13.7 4.2a1.9 1.9 0 0 0-3.4 0Z"/><path d="M12 9v4"/><path d="M12 16.4h.01"/></symbol>
+  <symbol id="flash-icon-info"><circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 7.6h.01"/></symbol>
+  <symbol id="flash-icon-close"><path d="m6 6 12 12"/><path d="m18 6-12 12"/></symbol>
+</svg>
+
+{% if messages %}
+  <div id="flash-stack" class="flash-stack">
+    {% for message in messages %}
+      <div class="flash{% if message.level_tag == 'success' %} flash--success{% elif message.level_tag == 'error' %} flash--error{% elif message.level_tag == 'warning' %} flash--warning{% endif %}"
+           role="{% if message.level_tag == 'error' or message.level_tag == 'warning' %}alert{% else %}status{% endif %}"
+           data-flash
+           data-flash-level="{% if message.level_tag == 'success' %}success{% elif message.level_tag == 'error' %}error{% elif message.level_tag == 'warning' %}warning{% else %}info{% endif %}">
+        <span class="flash-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" focusable="false"><use href="#flash-icon-{% if message.level_tag == 'success' %}success{% elif message.level_tag == 'error' %}error{% elif message.level_tag == 'warning' %}warning{% else %}info{% endif %}"/></svg>
+        </span>
+        <p>
+          <span class="sr-only">{% if message.level_tag == 'success' %}Success{% elif message.level_tag == 'error' %}Error{% elif message.level_tag == 'warning' %}Warning{% else %}Information{% endif %}: </span>{{ message }}
+        </p>
+        <button type="button" class="flash-dismiss" data-flash-dismiss aria-label="Dismiss">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><use href="#flash-icon-close"/></svg>
+        </button>
+      </div>
+    {% endfor %}
+  </div>
+{% endif %}

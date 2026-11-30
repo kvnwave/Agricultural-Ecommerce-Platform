@@ -25,14 +25,8 @@
     {% else %}
       <form method="post" class="mt-6 space-y-4 rounded-2xl border border-mist bg-paper p-6 shadow-sm">
         {% csrf_token %}
-        {% if form.non_field_errors %}
-          <div class="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700" role="alert">
-            {% for error in form.non_field_errors %}
-              <p>{{ error }}</p>
-            {% endfor %}
-          </div>
-        {% endif %}
-        <div>
+        {% include 'partials/form_errors.html' with form=form %}
+        <div{% if form.username.errors %} class="field-error"{% endif %}>
           <label for="{{ form.username.id_for_label }}" class="block text-sm font-medium text-ink">
             {{ form.username.label }}
           </label>

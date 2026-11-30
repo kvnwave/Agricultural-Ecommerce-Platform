@@ -26,6 +26,7 @@ from django.utils import timezone
 from PIL import Image
 
 from accounts.models import Profile, User
+from config.tests import flash_stack_state
 
 from .category_data import iter_categories
 from .forms import ListingForm
@@ -1426,6 +1427,66 @@ class ListingViewTests(TestCase):
         self.assertContains(response, "Add at least one photo.")
         self.assertFalse(Listing.objects.filter(title="Fresh tomatoes").exists())
 
+    def test_invalid_create_marks_the_field_and_summarises_the_errors(self):
+        """A validation error is visible at the top and on the field itself."""
+
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(reverse("listing_create"), self.valid_data())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Please fix the highlighted fields.")
+        self.assertContains(response, 'href="#id_images"')
+        self.assertContains(response, '<div class="field-error">')
+
+    def test_limit_error_appears_as_an_error_notification(self):
+        """A queued error lands on the redirect target, styled as an error."""
+
+        self.create_listings(Listing.MAX_OPEN_LISTINGS - 1)
+        Listing.objects.filter(farmer=self.farmer).update(
+            created_at=timezone.now() - timedelta(days=2)
+        )
+        ListingCreationEvent.objects.filter(farmer=self.farmer).update(
+            created_at=timezone.now() - timedelta(days=2)
+        )
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(reverse("listing_create"), follow=True)
+
+        stacks, items = flash_stack_state(response.content.decode())
+        self.assertEqual(stacks, 1)
+        self.assertEqual(
+            items,
+            [{"level": "error", "role": "alert", "inside_stack": True}],
+        )
+        self.assertContains(response, 'class="flash flash--error"')
+        self.assertContains(response, "Archive or delete one")
+        self.assertContains(response, "data-flash-dismiss")
+        self.assertContains(response, 'aria-label="Dismiss"')
+
+    def test_create_success_is_announced_in_the_same_stack(self):
+        """A saved change reports success in the one notification stack."""
+
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(
+            reverse("listing_create"),
+            {
+                **self.valid_data(),
+                "images": uploaded_image("cover.png"),
+            },
+            follow=True,
+        )
+
+        stacks, items = flash_stack_state(response.content.decode())
+        self.assertEqual(stacks, 1)
+        self.assertEqual(
+            items,
+            [{"level": "success", "role": "status", "inside_stack": True}],
+        )
+        self.assertContains(response, 'class="flash flash--success"')
+        self.assertContains(response, "Your listing has been created.")
+
     def test_owner_can_update_listing(self):
         self.client.force_login(self.farmer)
 
@@ -2360,6 +2421,41 @@ class ListingLikeViewTests(TestCase):
 
     def detail_url(self, listing):
         return reverse("listing_detail", args=[listing.public_id])
+
+    def test_htmx_self_save_reports_the_error_on_the_response(self):
+        """Only the like control is swapped, so the refusal travels with it."""
+
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(
+            self.like_url(self.listing),
+            {"liked": "1", "next": self.detail_url(self.listing)},
+            headers={"HX-Request": "true"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response["X-Flash-Message"],
+            "You cannot save your own listing.",
+        )
+        self.assertEqual(response["X-Flash-Level"], "error")
+        self.assertFalse(
+            ListingLike.objects.filter(
+                user=self.farmer, listing=self.listing
+            ).exists()
+        )
+
+    def test_plain_self_save_still_queues_a_message(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(
+            self.like_url(self.listing),
+            {"liked": "1", "next": self.detail_url(self.listing)},
+            follow=True,
+        )
+
+        self.assertContains(response, "You cannot save your own listing.")
+        self.assertContains(response, 'class="flash flash--error"')
 
     def test_like_toggle_requires_login(self):
         response = self.client.post(self.like_url(self.listing))

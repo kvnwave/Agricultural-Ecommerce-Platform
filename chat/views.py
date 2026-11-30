@@ -1,19 +1,30 @@
+import logging
 from itertools import chain
 
+from asgiref.sync import async_to_sync
+from channels.layers import get_channel_layer
+from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
+from django.db import transaction
 from django.db.models import Count, F, Q
-from django.http import Http404, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from accounts.models import Profile
+from config.throttling import allow as allow_request
 from listings.models import Listing
 from listings.views import PUBLIC_LISTING_STATUSES
 
-from .models import Conversation
+from .forms import OfferForm
+from .models import Conversation, Message, Offer
+from .notify import notify_new_message, notify_new_offer
+
+logger = logging.getLogger(__name__)
 
 HISTORY_PAGE_SIZE = 50
 # A reconnect asks for everything after the newest message it already has. The
@@ -87,7 +98,12 @@ def chat_start(request, listing_public_id):
             "listing_title": listing.title,
         },
     )
-    return redirect("chat_thread", public_id=conversation.public_id)
+    thread_url = reverse("chat_thread", args=[conversation.public_id])
+    if request.POST.get("intent") == "offer":
+        # Opening the thread straight into the offer composer is the whole
+        # difference between the Message and Offer buttons.
+        return redirect(f"{thread_url}?offer=1")
+    return redirect(thread_url)
 
 
 @login_required
@@ -113,14 +129,47 @@ def chat_thread(request, public_id):
         **{conversation.read_field_for(request.user): timezone.now()}
     )
 
+    # The decline cap means a thread holds at most three offers, so one query
+    # covers the whole negotiation log and every panel counter.
+    offers = list(
+        conversation.offers.select_related("decided_by").order_by(
+            "-created_at", "-id"
+        )[:10]
+    )
+    latest_offer = offers[0] if offers else None
+    accepted_offer = next(
+        (offer for offer in offers if offer.status == Offer.Status.ACCEPTED),
+        None,
+    )
+    declined_count = sum(
+        1 for offer in offers if offer.status == Offer.Status.DECLINED
+    )
+    can_offer = conversation.can_offer(request.user, offers=offers)
+    can_respond = bool(
+        latest_offer
+        and latest_offer.status == Offer.Status.PENDING
+        and request.user.pk == conversation.farmer_id
+    )
+
     return render(
         request,
         "chat/thread.html",
         {
             "conversation": conversation,
-            "messages": messages,
+            # Not ``messages``: that name belongs to Django's flash messages,
+            # which base.html renders. Shadowing it hid every redirect error
+            # on the thread page, including the offer validation messages.
+            "thread_messages": messages,
             "other": conversation.other_party(request.user),
             "has_more": has_more,
+            "offers": offers,
+            "latest_offer": latest_offer,
+            "accepted_offer": accepted_offer,
+            "declined_count": declined_count,
+            "max_declines": Conversation.MAX_DECLINED_OFFERS,
+            "can_offer": can_offer,
+            "can_respond": can_respond,
+            "offer_low_threshold": int(Offer.LOW_OFFER_THRESHOLD * 100),
             "chat_config": {
                 "conversation_id": str(conversation.public_id),
                 "user_id": request.user.pk,
@@ -179,3 +228,194 @@ def chat_history(request, public_id):
             "has_more": has_more,
         }
     )
+
+
+def offer_blocked_message(conversation, offers):
+    """Explain why the buyer cannot send another offer right now."""
+
+    statuses = [offer.status for offer in offers]
+    if Offer.Status.ACCEPTED in statuses:
+        return "You already agreed on a price in this conversation."
+    if Offer.Status.PENDING in statuses:
+        return "Wait for the seller to respond to your current offer."
+    if statuses.count(Offer.Status.DECLINED) >= conversation.MAX_DECLINED_OFFERS:
+        return (
+            f"The seller declined {conversation.MAX_DECLINED_OFFERS} offers. "
+            "You can keep messaging, but no more offers."
+        )
+    return "This listing is not accepting offers."
+
+
+def offer_decision_body(offer, accepted):
+    """The chat message that records a decision in the transcript.
+
+    The asking-price percentage is part of the log for both outcomes, so the
+    thread shows what the agreed or refused price was compared with.
+    """
+
+    price = f"₱{offer.unit_price:.2f} / {offer.unit}"
+    if accepted:
+        body = f"Offer accepted: {price} is the agreed price."
+    else:
+        body = f"Offer declined: {price}."
+    if offer.listing_price is not None and offer.price_percent is not None:
+        body = f"{body} It was {offer.price_percent}% of the asking price."
+    return body
+
+
+def broadcast_message(conversation_pk, message):
+    """Push a decision message to open sockets; never fail the farmer's action.
+
+    The chat consumer uses the same ``{type: "message"}`` frame, so an open
+    thread shows the accepted or declined offer without a reload. A channel
+    layer outage must not undo the decision that was already saved.
+    """
+
+    layer = get_channel_layer()
+    if layer is None:
+        return
+    try:
+        async_to_sync(layer.group_send)(
+            f"chat_{conversation_pk}",
+            {
+                "type": "chat.message",
+                "payload": {
+                    "type": "message",
+                    "id": message.id,
+                    "sender_id": message.sender_id,
+                    "body": message.body,
+                    "created_at": message.created_at.isoformat(),
+                },
+            },
+        )
+    except Exception:
+        logger.exception("Could not broadcast chat message %s", message.pk)
+
+
+@login_required
+@require_POST
+def chat_offer_create(request, public_id):
+    """Send the buyer's per-unit price proposal on this conversation."""
+
+    conversation = get_object_or_404(
+        Conversation.objects.select_related("listing", "farmer"),
+        public_id=public_id,
+    )
+    # Non-buyers get the same 404 as a stranger so ids cannot be enumerated.
+    if request.user.pk != conversation.buyer_id:
+        raise Http404("Conversation not found.")
+
+    limit, window = settings.OFFER_RATE
+    if not allow_request(
+        "chat-offer",
+        request.user.pk,
+        limit=limit,
+        window=window,
+    ):
+        response = HttpResponse("Too many offers. Try again later.", status=429)
+        response["Retry-After"] = str(window)
+        return response
+
+    thread_url = reverse("chat_thread", args=[conversation.public_id])
+    form = OfferForm(request.POST)
+    if not form.is_valid():
+        messages.error(
+            request,
+            "Enter the price you want to offer, at least ₱0.01.",
+        )
+        return redirect(f"{thread_url}?offer=1")
+
+    with transaction.atomic():
+        # Lock the thread so a double submit cannot create two pending offers
+        # or slip past the decline cap.
+        locked = (
+            Conversation.objects.select_for_update()
+            .select_related("listing", "farmer")
+            .get(pk=conversation.pk)
+        )
+        offers = list(locked.offers.all())
+        if not locked.can_offer(request.user, offers=offers):
+            messages.error(request, offer_blocked_message(locked, offers))
+            return redirect(thread_url)
+
+        listing = locked.listing
+        offer = Offer.objects.create(
+            conversation=locked,
+            buyer=request.user,
+            unit_price=form.cleaned_data["unit_price"],
+            unit=listing.unit,
+            # Free listings have no asking price to compare against.
+            listing_price=None if listing.is_free else listing.price,
+        )
+        transaction.on_commit(lambda: notify_new_offer(offer.pk))
+
+    messages.success(request, "Your offer was sent to the seller.")
+    return redirect(thread_url)
+
+
+@login_required
+@require_POST
+def chat_offer_respond(request, public_id, offer_public_id):
+    """Accept or decline the buyer's pending offer. The farmer only."""
+
+    conversation = get_object_or_404(
+        Conversation.objects.select_related("listing", "buyer"),
+        public_id=public_id,
+    )
+    if request.user.pk != conversation.farmer_id:
+        raise Http404("Conversation not found.")
+
+    thread_url = reverse("chat_thread", args=[conversation.public_id])
+    action = request.POST.get("action")
+    if action not in {"accept", "decline"}:
+        messages.error(request, "Choose whether to accept or decline the offer.")
+        return redirect(thread_url)
+
+    accepted = action == "accept"
+    with transaction.atomic():
+        locked = (
+            Conversation.objects.select_for_update()
+            .select_related("listing", "buyer")
+            .get(pk=conversation.pk)
+        )
+        offer = locked.offers.filter(
+            public_id=offer_public_id,
+            status=Offer.Status.PENDING,
+        ).first()
+        if offer is None:
+            # A second click, a stale page, or someone else's offer id.
+            messages.error(request, "That offer is no longer pending.")
+            return redirect(thread_url)
+
+        offer.status = (
+            Offer.Status.ACCEPTED if accepted else Offer.Status.DECLINED
+        )
+        offer.decided_at = timezone.now()
+        offer.decided_by = request.user
+        offer.save(update_fields=["status", "decided_at", "decided_by"])
+
+        # Recording the decision as a message reuses the chat notification,
+        # email outbox, and live socket instead of adding a second pipeline.
+        message = Message.objects.create(
+            conversation=locked,
+            sender=request.user,
+            body=offer_decision_body(offer, accepted),
+        )
+        Conversation.objects.filter(pk=locked.pk).update(
+            last_message_at=message.created_at,
+            farmer_last_read_at=message.created_at,
+        )
+        transaction.on_commit(
+            lambda: notify_new_message(message.pk)
+        )
+
+    broadcast_message(conversation.pk, message)
+
+    if accepted:
+        messages.success(
+            request,
+            f"Offer accepted. The agreed price is ₱{offer.unit_price:.2f} / {offer.unit}.",
+        )
+    else:
+        messages.info(request, "Offer declined. The buyer can send another one.")
+    return redirect(thread_url)

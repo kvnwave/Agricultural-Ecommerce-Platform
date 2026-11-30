@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Conversation, Message
+from .models import Conversation, Message, Offer
 
 
 @admin.register(Conversation)
@@ -9,6 +9,36 @@ class ConversationAdmin(admin.ModelAdmin):
     list_select_related = ("buyer", "farmer")
     search_fields = ("listing_title", "buyer__email", "farmer__email")
     readonly_fields = tuple(field.name for field in Conversation._meta.fields)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(Offer)
+class OfferAdmin(admin.ModelAdmin):
+    """The read-only negotiation log, including each finalized price."""
+
+    list_display = (
+        "conversation",
+        "unit_price",
+        "unit",
+        "listing_price",
+        "status",
+        "buyer",
+        "created_at",
+        "decided_at",
+    )
+    list_filter = ("status",)
+    list_select_related = ("conversation", "buyer", "decided_by")
+    search_fields = (
+        "conversation__listing_title",
+        "buyer__email",
+        "conversation__farmer__email",
+    )
+    readonly_fields = tuple(field.name for field in Offer._meta.fields)
 
     def has_add_permission(self, request):
         return False
