@@ -448,6 +448,9 @@
       var marketError = document.querySelector('.market-error');
       var marketsTimer = null;
       var marketsController = null;
+      // Markets ticked before a refresh (typed location, retry) stay ticked
+      // when the same market comes back in the new result set.
+      var pendingChecked = [];
       var MARKET_TIMEOUT_MS = 8000;
       var MARKET_REQUIRED_MESSAGE = 'Pick at least one market or turn off Direct to market.';
       // Saved markets render server-side as checked rows; this list keeps them
@@ -467,8 +470,33 @@
 
         function showMarketError(message) {
           marketStatus.textContent = message;
-          marketListEl.textContent = '';
+          // Keep the server-rendered saved markets: a lookup failure must not
+          // drop a selection the farmer already made.
+          pruneMarketRows();
           marketRetry.classList.remove('hidden');
+        }
+
+        function checkedMarketIds() {
+          return Array.prototype.map.call(
+            marketListEl.querySelectorAll('input[name="markets"]:checked'),
+            function (input) {
+              return input.value;
+            }
+          );
+        }
+
+        function pruneMarketRows() {
+          // Saved rows stay; rows fetched for a previous location go, so the
+          // list never mixes two places.
+          Array.prototype.forEach.call(
+            marketListEl.querySelectorAll('li'),
+            function (item) {
+              var input = item.querySelector('input[name="markets"]');
+              if (!input || savedMarkets.indexOf(input.value) === -1) {
+                item.remove();
+              }
+            }
+          );
         }
 
         function makeMarketRow(market, checked) {
@@ -501,12 +529,13 @@
           marketStatus.textContent = 'Markets near you';
           // Server-rendered saved rows stay exactly where they are: they are
           // the choices that must survive a market outside the nearby list.
+          // Checked state is left alone, so a tick made before a refresh is
+          // not thrown away.
           var shown = {};
           Array.prototype.forEach.call(
             marketListEl.querySelectorAll('input[name="markets"]'),
             function (input) {
               shown[input.value] = true;
-              input.checked = savedMarkets.indexOf(input.value) !== -1;
             }
           );
           markets.slice(0, 8).forEach(function (market) {
@@ -522,7 +551,8 @@
             }
             marketListEl.appendChild(makeMarketRow(
               market,
-              savedMarkets.indexOf(String(market.id)) !== -1
+              savedMarkets.indexOf(String(market.id)) !== -1 ||
+                pendingChecked.indexOf(String(market.id)) !== -1
             ));
           });
         }
@@ -539,7 +569,8 @@
           var value = locationInput ? locationInput.value.trim() : '';
           cancelMarkets();
           marketRetry.classList.add('hidden');
-          marketListEl.textContent = '';
+          pendingChecked = checkedMarketIds();
+          pruneMarketRows();
           if (!value) {
             marketStatus.textContent = 'Add your location to see markets near you.';
             return;
@@ -597,7 +628,8 @@
             clearMarketError();
             marketRetry.classList.add('hidden');
             marketStatus.textContent = 'Finding markets near you…';
-            marketListEl.textContent = '';
+            // Rows stay in the DOM: the panel is hidden while the toggle is
+            // off, and turning it back on must not lose the saved selection.
           }
         });
         marketRetry.addEventListener('click', loadMarkets);
