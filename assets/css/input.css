@@ -705,6 +705,17 @@
   color: var(--color-mute);
 }
 
+/* A tick kept across a refresh: it is not part of the current nearby
+   results, so it is marked rather than shown as one of them. */
+.market-choice-kept {
+  border-style: dashed;
+  border-color: var(--color-mist);
+}
+
+.market-choice-kept .market-choice-distance {
+  font-style: italic;
+}
+
 .market-note-error {
   border-color: #dc2626;
 }

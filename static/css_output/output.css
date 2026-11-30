@@ -1968,6 +1968,13 @@
   font-size: 0.75rem;
   color: var(--color-mute);
 }
+.market-choice-kept {
+  border-style: dashed;
+  border-color: var(--color-mist);
+}
+.market-choice-kept .market-choice-distance {
+  font-style: italic;
+}
 .market-note-error {
   border-color: #dc2626;
 }
