@@ -596,9 +596,10 @@ class ContentSecurityPolicyTests(TestCase):
 
         self.assertIn("default-src 'self'", policy)
         self.assertIn("script-src 'self'", policy)
-        # ``data:`` is the two-factor enrollment QR rendered as an inline SVG.
+        # ``data:`` is the two-factor enrollment QR rendered as an inline SVG;
+        # ``blob:`` is the listing form's local photo previews.
         self.assertIn(
-            "img-src 'self' data: https://*.googleusercontent.com",
+            "img-src 'self' data: blob: https://*.googleusercontent.com",
             policy,
         )
         self.assertIn("object-src 'none'", policy)

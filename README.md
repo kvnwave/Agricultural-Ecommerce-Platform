@@ -16,6 +16,7 @@ A Django marketplace for agricultural products. Farmers post produce listings. B
 | Two-factor authentication (TOTP + recovery codes; required for staff) | Done |
 | Farmer listings: create, edit, delete, up to 5 photos, draft/active/sold-out/archived | Done |
 | Browse, instant search with autocomplete and typo tolerance, filters, saved listings | Done |
+| Listing location suggestions from the PSA PSGC barangay list, with fuzzy matching | Done |
 | Two-level category taxonomy (271 categories) with category pages | Done |
 | Sold-out status with restock note | Done |
 | Buyer/farmer chat over WebSocket | Done |
@@ -64,6 +65,7 @@ npm install
 cp .env.example .env             # then set SECRET_KEY and DEBUG=True
 python manage.py migrate
 python manage.py createcachetable
+python manage.py import_psgc
 python manage.py createsuperuser
 ```
 
@@ -72,6 +74,31 @@ Generate a secret key:
 ```bash
 python -c "from django.core.management.utils import get_random_secret_key as k; print(k())"
 ```
+
+### Listing location data
+
+The listing form's Location field suggests Philippine places instead of
+searching a public geocoder. The data is the PSA **PSGC 3Q 2026** hierarchy:
+17 regions, 84 provinces, 1,634 cities and municipalities, and 42,036
+barangays, with coordinates and postal codes. Public OSM-based geocoders do
+not carry barangays — Lucena City's "Market View" is not in OpenStreetMap at
+all — so "Marketview Lucena" used to return the city alone. Nominatim also
+forbids autocomplete in its usage policy.
+
+- The rows live in `PhilippinePlace`, loaded from the committed
+  `listings/data/psgc_places.csv.gz` by `python manage.py import_psgc`. Run it
+  after `migrate`; it is idempotent and safe to rerun.
+- The file was generated from the CC-BY-4.0 mirror
+  [open-admin-data/philippines-administrative-divisions](https://github.com/open-admin-data/philippines-administrative-divisions)
+  (last updated 2026-09-08), which republishes the PSA PSGC release. Its
+  header comment records the version and licence; the form carries the
+  "Philippine Statistics Authority (PSGC)" attribution.
+- Matching is in `listings/locations.py`: prefix, substring, and one-edit typo
+  tolerance over whole words, plus a space-stripped comparison so
+  "marketview" matches "Market View". Every query token must match the name
+  or a parent, so "marketview lucena" narrows instead of widening.
+- An empty table is supported: the endpoint returns no suggestions and the
+  field stays free text.
 
 ## Run
 

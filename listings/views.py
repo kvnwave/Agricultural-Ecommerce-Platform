@@ -29,6 +29,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from accounts.models import Profile, User
 from config.throttling import allow as allow_request
 
+from . import locations as places
 from . import search as fuzzy
 from .forms import ListingForm, photo_total_error
 from .models import Category, Listing, ListingLike
@@ -42,6 +43,8 @@ SUGGESTION_LIMIT = 8
 # nothing. Growing past this needs a trigram index, not a bigger window.
 FUZZY_CANDIDATE_LIMIT = 1000
 SEARCH_BANNER_COUNT = 3
+LOCATION_QUERY_MAX_LENGTH = 100
+LOCATION_MIN_QUERY_LENGTH = 2
 
 
 def client_identity(request):
@@ -381,6 +384,45 @@ def listing_suggestions(request):
 
     return JsonResponse(
         {"query": query, "suggestions": suggestions[:SUGGESTION_LIMIT]}
+    )
+
+
+@login_required
+@require_http_methods(["GET"])
+def location_suggestions(request):
+    """JSON place suggestions for the listing form's Location field.
+
+    Searches the PSA PSGC list (``listings/locations.py``) rather than a
+    public geocoder: those carry cities but not barangays -- Lucena's Market
+    View is missing from OpenStreetMap entirely -- and Nominatim's usage
+    policy forbids autocomplete. Login-gated because only a signed-in farmer
+    reaches the form, so this can never become an open proxy.
+    """
+
+    query = (request.GET.get("q") or "").strip()[:LOCATION_QUERY_MAX_LENGTH]
+    if len(query) < LOCATION_MIN_QUERY_LENGTH:
+        return JsonResponse({"query": query, "suggestions": []})
+
+    limit, window = settings.LOCATION_SUGGEST_RATE
+    if not allow_request(
+        "location-suggest",
+        client_identity(request),
+        limit=limit,
+        window=window,
+    ):
+        response = JsonResponse(
+            {
+                "query": query,
+                "suggestions": [],
+                "detail": "Too many lookups. Try again in a minute.",
+            },
+            status=429,
+        )
+        response["Retry-After"] = str(window)
+        return response
+
+    return JsonResponse(
+        {"query": query, "suggestions": places.suggest_locations(query)}
     )
 
 

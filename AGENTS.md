@@ -80,6 +80,7 @@ npm install
 cp .env.example .env      # then set SECRET_KEY and DEBUG=True
 python manage.py migrate
 python manage.py createcachetable
+python manage.py import_psgc
 python manage.py createsuperuser
 ```
 
@@ -147,6 +148,9 @@ Use `python manage.py createsuperuser` for staff access.
 | `accounts/` | Custom user, profile, signup, username policy, role upgrade, allauth adapters |
 | `listings/` | Categories, listings, images, likes, views, forms, admin, demo-data command |
 | `listings/category_data.py` | Frozen two-level category taxonomy seeded by data migration |
+| `listings/locations.py` | Fuzzy PSGC place lookup behind the listing form's Location field |
+| `listings/data/psgc_places.csv.gz` | PSA PSGC 3Q 2026 places, loaded by `import_psgc` |
+| `listings/management/commands/import_psgc.py` | Idempotent PSGC loader for `PhilippinePlace` |
 | `chat/` | Conversations, messages, WebSocket consumer, inbox and thread views |
 | `notifications/` | In-app notifications, email outbox, and delivery command |
 | `templates/` | Base shell, marketplace pages, account pages, allauth shells |
@@ -311,6 +315,7 @@ Do not add a second header, navigation, or logout form. The navigation shows:
 | `/categories/<public_id>/` | `category_detail_bare` | GET | Public | Redirects to the canonical URL |
 | `/listings/` | `listings` | any (use GET) | Public | `listings/listings.html` |
 | `/listings/<uuid>/` | `listing_detail` | any (use GET) | Public; owner can preview non-public | `listings/listing_detail.html` |
+| `/listings/locations/` | `location_suggestions` | GET | Signed in | JSON (`q`; PSGC place suggestions for the listing form) |
 | `/listings/<uuid>/like/` | `listing_like_toggle` | POST | Signed in | `listings/_like_button.html` for htmx, otherwise redirect |
 | `/listings/liked/` | `liked_listings` | any (use GET) | Signed in | `listings/liked_listings.html` |
 | `/listings/mine/` | `my_listings` | any (use GET) | Farmer | `listings/my_listings.html` |
@@ -655,8 +660,11 @@ checkboxes as trash buttons overlaid on the existing photo thumbnails. The
 card is full-width (no `max-w` cap). The Status section (`status`,
 `status_note`) is hidden on create and shown only when editing; the fields
 stay in the DOM so the POST contract is unchanged and `status` keeps its
-`active` default. The location input has a client-side Nominatim
-(OpenStreetMap) autocomplete limited to the Philippines. Toggling
+`active` default. The location input autocompletes Philippine places from the
+PSA PSGC list in `listings/locations.py`: regions, provinces,
+cities/municipalities, and all 42,036 barangays, matched with the same
+prefix/substring/typo ranking as browse search plus a space-stripped
+comparison so "marketview" finds "Market View". Toggling
 `direct_to_market` reveals nearby public markets via browser geolocation and
 the Overpass API, with a graceful note and retry when location is denied;
 toggling `delivery` reveals an explanatory note. Both reveals are CSS-only.
@@ -677,7 +685,7 @@ browser chrome.
 | `unit` | `kg`, `g`, `sack`, `piece`, `bunch`, `crate`, `tray`, `box`, `liter`, `dozen` | Required, defaults to `kg` |
 | `stock_quantity` | decimal | At least `0`, defaults to `1`; `active` needs stock greater than 0; `sold_out` clears it to 0 |
 | `bulk_order` | checkbox | Accept larger orders than listed stock |
-| `meetup_location` | text | Required on every save, drafts included; max 255 characters; label "Location"; browser autocompletes real PH places via Nominatim |
+| `meetup_location` | text | Required on every save, drafts included; max 255 characters; label "Location"; autocompletes PSA PSGC barangays, cities/municipalities, and provinces |
 | `meetup_notes` | textarea | Optional; label "Notes for the buyer"; rendered at 2 rows |
 | `direct_to_market` | checkbox | Optional |
 | `delivery` | checkbox | Optional |
@@ -1040,6 +1048,28 @@ deletes that leftover row once nothing points at it. A placeholder that still
 had listings or subcategories is left in place, because remapping those
 products is a product decision.
 
+### PhilippinePlace
+
+The PSA PSGC hierarchy behind the listing form's Location suggestions:
+regions, provinces, cities/municipalities, and barangays. Loaded from
+`listings/data/psgc_places.csv.gz` (PSGC 3Q 2026, from the CC-BY-4.0
+`open-admin-data/philippines-administrative-divisions` mirror) by
+`python manage.py import_psgc`, which is idempotent on `psgc_code`. Not a
+data migration: 43,771 rows belong in a command. The table being empty is a
+supported state — the endpoint answers with no suggestions and the field
+stays free text.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `psgc_code` | char(10), unique | Nine-digit correspondence code in the 3Q 2026 set |
+| `name` | char(120) | PSGC English name; a "City" keeps it in the name |
+| `name_normalized`, `name_compact` | char(120) | Derived on save; word and run-together forms |
+| `search_compact` | char(255) | Name plus parents, compacted: the SQL prefilter |
+| `level` | `region`, `province`, `municipality`, `barangay` | All level-3 units are `municipality`, because PSGC names only some of them "City" |
+| `city_name`, `province_name`, `region_name` | char(120) | Denormalized parents; `label` is `Market View, Lucena City, Quezon` |
+| `latitude`, `longitude` | decimal, nullable | WGS84 centroid from the source |
+| `zip_code` | char(4) | Postal code where the source has one |
+
 ### ListingImage
 
 `listing`, `image`, `thumbnail`, `position` (small integer), `alt_text`
@@ -1100,8 +1130,9 @@ update, sends it, and records the outcome; three failed attempts mark it
   (`input.css`). The listing form ("List an item" sheet) uses the same
   tokens; its toggles, pills, and photo previews are styled by component
   rules in `input.css` under the `#listing-form` scope. The enforced CSP
-  allows `connect-src` to Nominatim and Overpass for the form's geocoding and
-  nearby-markets lookups; keep those entries if the policy changes.
+  allows `connect-src` to Overpass for the form's nearby-markets lookup;
+  location suggestions are same-origin from the PSGC table, so no geocoder
+  belongs in that list. Keep the Overpass entry if the policy changes.
 - Below 640px, `input.css` shrinks `h1`/`h2`, pads `body`, and pads
   `.container`. `.data-table` cells shrink below 768px.
 - Any class not already in `output.css` renders unstyled until you rebuild.
@@ -1170,6 +1201,9 @@ product behavior; do not weaken them to make a UI change pass:
 - Allauth pages contain `Sign In`, `Signup`, and `Password Reset`.
 - The htmx like response uses `listings/_like_button.html` with `is_liked`.
 - Browse exposes `page_obj` with 24 items on page one.
+- `marketview lucena` returns `Market View, Lucena City, Quezon` first; the
+  location endpoint redirects anonymous visitors to login and 429s past
+  `LOCATION_SUGGEST_RATE`.
 - Social signup start returns 404 when the provider has no credentials.
 - The signup page links Google through `social_signup_start` for each role.
 - Navigation shows "Sell produce" and "My listings" only for farmers; buyers

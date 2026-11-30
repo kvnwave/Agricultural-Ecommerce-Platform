@@ -13,6 +13,8 @@ from django.dispatch import receiver
 from django.utils import timezone
 from django.utils.text import slugify
 
+from .search import compact, normalize
+
 
 logger = logging.getLogger(__name__)
 
@@ -95,6 +97,111 @@ class Category(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class PhilippinePlace(models.Model):
+    """One PSA PSGC place used to suggest listing locations.
+
+    Regions, provinces, cities/municipalities, and all 42,036 barangays. The
+    public OSM geocoders do not carry barangays like Lucena's Market View, so
+    the listing form searches this table instead. Loaded by
+    ``python manage.py import_psgc`` from the committed
+    ``listings/data/psgc_places.csv.gz``.
+    """
+
+    class Level(models.TextChoices):
+        REGION = "region", "Region"
+        PROVINCE = "province", "Province"
+        MUNICIPALITY = "municipality", "City or municipality"
+        BARANGAY = "barangay", "Barangay"
+
+    # Ranking prefers the broader unit when a query could mean either: typing
+    # "lucena" should offer the city before its barangays.
+    LEVEL_PRIORITY = {
+        Level.REGION: 0,
+        Level.PROVINCE: 1,
+        Level.MUNICIPALITY: 2,
+        Level.BARANGAY: 3,
+    }
+
+    # Nine-digit correspondence PSGC codes are the widest in the 3Q 2026 set;
+    # the ten-digit form also fits should the source switch to it.
+    psgc_code = models.CharField(max_length=10, unique=True)
+    name = models.CharField(max_length=120)
+    name_normalized = models.CharField(max_length=120, db_index=True)
+    name_compact = models.CharField(max_length=120, db_index=True)
+    # Name plus every parent, compacted: the database prefilter for a
+    # keystroke lookup, so a query can match a parent without a join.
+    search_compact = models.CharField(max_length=255, db_index=True)
+    level = models.CharField(max_length=12, choices=Level.choices)
+    city_name = models.CharField(max_length=120, blank=True)
+    province_name = models.CharField(max_length=120, blank=True)
+    region_name = models.CharField(max_length=120, blank=True)
+    latitude = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+    )
+    longitude = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+    )
+    zip_code = models.CharField(max_length=4, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = "Philippine place"
+        verbose_name_plural = "Philippine places"
+
+    @property
+    def level_priority(self):
+        return self.LEVEL_PRIORITY.get(self.level, len(self.LEVEL_PRIORITY))
+
+    @property
+    def parent_label(self):
+        """The part after the comma: "Lucena City, Quezon"."""
+
+        if self.level == self.Level.BARANGAY:
+            parts = [self.city_name, self.province_name or self.region_name]
+        elif self.level == self.Level.MUNICIPALITY:
+            parts = [self.province_name or self.region_name]
+        elif self.level == self.Level.PROVINCE:
+            parts = [self.region_name]
+        else:
+            parts = []
+        return ", ".join(part for part in parts if part)
+
+    @property
+    def label(self):
+        """What the location field stores: "Market View, Lucena City, Quezon"."""
+
+        parent = self.parent_label
+        return f"{self.name}, {parent}" if parent else self.name
+
+    def save(self, *args, **kwargs):
+        """Keep the search columns in step with the stored names."""
+
+        self.name_normalized = normalize(self.name)
+        self.name_compact = compact(self.name)
+        self.search_compact = compact(
+            " ".join(
+                part
+                for part in (
+                    self.city_name,
+                    self.province_name,
+                    self.region_name,
+                    self.name,
+                )
+                if part
+            )
+        )
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.label
 
 
 class ListingQuerySet(models.QuerySet):
