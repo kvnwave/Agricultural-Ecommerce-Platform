@@ -238,7 +238,12 @@ must live under `templates/` and extend `base.html`.
   other metadata.
 - The lowest `position` is the cover. New photos append after the highest
   existing position.
-- Photos are stored under `listings/<public_id>/<uuid>.<ext>`.
+- Each photo also stores a 400 px card copy (`ListingImage.thumbnail`) built
+  from the scrubbed upload. Cards and the form previews use it; the detail
+  page keeps the full photo. Rows stored before thumbnails existed have an
+  empty `thumbnail` and templates fall back to `image`.
+- Photos are stored under `listings/<public_id>/<uuid>.<ext>`; the thumbnail
+  gets its own random name in the same folder and is deleted with the photo.
 
 ### Likes and saved listings
 
@@ -411,7 +416,8 @@ An empty category renders `0 products` instead of hiding the page.
 Anatomy, top to bottom:
 
 - A landscape 4:3 (`aspect-[4/3]`) cover photo (or a "No photo yet"
-  placeholder), linked to the detail page.
+  placeholder), linked to the detail page and served from
+  `cover.thumbnail` with a fallback to `cover.image`.
 - A timestamp badge (`{{ listing.created_at|age_since }}`) in the top-left
   corner. `age_since` is a custom filter in
   `listings/templatetags/listing_filters.py` that reports one unit only —
@@ -1011,9 +1017,10 @@ products is a product decision.
 
 ### ListingImage
 
-`listing`, `image`, `position` (small integer), `alt_text` (optional, max 200).
-`image.url` is the display URL: local `/media/` in development, Supabase
-Storage in production.
+`listing`, `image`, `thumbnail`, `position` (small integer), `alt_text`
+(optional, max 200). `image.url` is the full display URL and `thumbnail.url`
+the card-sized copy: local `/media/` in development, Supabase Storage in
+production. Both files are removed after a delete commits.
 
 ### ListingLike
 

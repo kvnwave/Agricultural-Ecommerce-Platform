@@ -8,7 +8,7 @@
         {% with cover=listing.cover_image %}
           {% if cover %}
             <img
-              src="{{ cover.image.url }}"
+              src="{% if cover.thumbnail %}{{ cover.thumbnail.url }}{% else %}{{ cover.image.url }}{% endif %}"
               alt="{{ cover.alt_text|default:listing.title }}"
               class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
             >

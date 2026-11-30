@@ -22,16 +22,24 @@
           {% endif %}
         {% endwith %}
 
-        {% if listing.images.count > 1 %}
+        {% if listing.images.all|length > 1 %}
+          {# The cover is already above, so the strip starts with the second photo. #}
           <ul class="mt-3 flex flex-wrap gap-3">
             {% for image in listing.images.all %}
-              <li>
-                <img
-                  src="{{ image.image.url }}"
-                  alt="{{ image.alt_text|default:listing.title }}"
-                  class="h-20 w-20 rounded-xl border border-mist object-cover"
-                >
-              </li>
+              {% if not forloop.first %}
+                <li>
+                  <a href="{{ image.image.url }}" target="_blank" rel="noopener"
+                     title="View photo at full size"
+                     class="block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+                    <img
+                      src="{% if image.thumbnail %}{{ image.thumbnail.url }}{% else %}{{ image.image.url }}{% endif %}"
+                      alt="{{ image.alt_text|default:listing.title }}"
+                      class="h-20 w-20 rounded-xl border border-mist object-cover transition hover:border-leaf"
+                    >
+                    <span class="sr-only">View photo {{ forloop.counter }} at full size</span>
+                  </a>
+                </li>
+              {% endif %}
             {% endfor %}
           </ul>
         {% endif %}

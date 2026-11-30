@@ -37,9 +37,10 @@ class ListingAdmin(admin.ModelAdmin):
         "created_at",
     )
     list_filter = ("status", "is_free", "condition", "category", "bulk_order")
+    # Description stays out of admin search: an unbounded TextField forces an
+    # icontains scan across a join for a field nobody searches by here.
     search_fields = (
         "title",
-        "description",
         "farmer__username",
         "farmer__email",
         "category__name",
@@ -87,7 +88,6 @@ class ListingLikeAdmin(admin.ModelAdmin):
     list_display = ("user", "listing", "created_at")
     list_select_related = ("user", "listing")
     search_fields = ("user__email", "listing__title")
-    readonly_fields = ("user", "listing", "created_at")
 
     def has_add_permission(self, request):
         return False

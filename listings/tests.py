@@ -666,6 +666,7 @@ class ListingImageTests(TestCase):
             image.delete()
 
         self.assertFalse(storage.exists(name))
+        self.assertFalse(storage.exists(image.thumbnail.name))
 
     def test_deleting_listing_removes_cascaded_image_files(self):
         image = self.upload()
@@ -681,12 +682,13 @@ class ListingImageTests(TestCase):
         first = self.upload(filename="first.png")
         second = self.upload(filename="second.png")
         storage = first.image.storage
-        first_name = first.image.name
-        second_name = second.image.name
+        # Each photo owns the original and its card thumbnail.
+        first_files = [first.image.name, first.thumbnail.name]
+        second_files = [second.image.name, second.thumbnail.name]
         delete = storage.delete
 
         def delete_with_failure(name):
-            if name == first_name:
+            if name == first_files[0]:
                 raise OSError("Storage unavailable")
             delete(name)
 
@@ -700,11 +702,14 @@ class ListingImageTests(TestCase):
 
         self.assertEqual(
             mocked_delete.call_args_list,
-            [mock.call(first_name), mock.call(second_name)],
+            [mock.call(name) for name in (*first_files, *second_files)],
         )
         self.assertFalse(ListingImage.objects.exists())
-        self.assertTrue(storage.exists(first_name))
-        self.assertFalse(storage.exists(second_name))
+        # Only the one failing delete is left behind.
+        self.assertTrue(storage.exists(first_files[0]))
+        self.assertFalse(storage.exists(first_files[1]))
+        self.assertFalse(storage.exists(second_files[0]))
+        self.assertFalse(storage.exists(second_files[1]))
 
     def test_rollback_keeps_image_file(self):
         image = self.upload()
@@ -754,6 +759,12 @@ class ListingImageStorageTests(TestCase):
 
         with storage.open(image.image.name, "rb") as stored:
             self.assertEqual(stored.read(), image_bytes())
+
+        # The card copy is a separate stored object, never a rename or reuse
+        # of the original, so the detail page can keep serving the full photo.
+        self.assertTrue(image.thumbnail)
+        self.assertTrue(storage.exists(image.thumbnail.name))
+        self.assertNotEqual(image.thumbnail.name, image.image.name)
 
     def test_detail_page_renders_storage_url(self):
         image = ListingImage.objects.create(
@@ -1973,6 +1984,27 @@ class ListingBrowseTests(TestCase):
         self.assertContains(response, image.image.url)
         self.assertTrue(image.image.url.startswith("/media/"))
 
+    def test_detail_gallery_links_extra_photos_and_skips_cover(self):
+        cover = ListingImage.objects.create(
+            listing=self.active,
+            image=uploaded_image("cover.png"),
+            position=0,
+        )
+        second = ListingImage.objects.create(
+            listing=self.active,
+            image=uploaded_image("second.png"),
+            position=1,
+        )
+
+        response = self.client.get(
+            reverse("listing_detail", args=[self.active.public_id])
+        )
+
+        # The strip holds the second photo only and links to the full file.
+        self.assertContains(response, f'href="{second.image.url}"', count=1)
+        self.assertContains(response, second.thumbnail.url)
+        # The cover is above the strip, so its thumbnail is never repeated.
+        self.assertNotContains(response, cover.thumbnail.url)
 
     def test_owner_detail_shows_edit_and_delete_links(self):
         self.client.force_login(self.farmer)

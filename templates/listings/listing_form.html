@@ -54,7 +54,8 @@
                 {% for checkbox in form.remove_images %}
                   {% if image.pk|stringformat:"s" == checkbox.data.value|stringformat:"s" %}
                     <li class="relative">
-                      <img src="{{ image.image.url }}" alt="{{ image.alt_text|default:listing.title }}"
+                      <img src="{% if image.thumbnail %}{{ image.thumbnail.url }}{% else %}{{ image.image.url }}{% endif %}"
+                           alt="{{ image.alt_text|default:listing.title }}"
                            class="h-24 w-24 rounded-lg border border-mist object-cover">
                       {% if forloop.parentloop.counter0 == 0 %}
                         <span class="absolute bottom-1 left-1 rounded bg-ink/70 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-white">COVER</span>
