@@ -23,5 +23,8 @@ def csp_report_view(request):
             payload = json.loads(raw_body)
         except ValueError:
             payload = raw_body
-        logger.warning("CSP violation report: %s", payload)
+        # ``%r``, not ``%s``: the body is caller-controlled, and a raw
+        # newline in a JSON string would otherwise let a report forge extra
+        # lines in the log.
+        logger.warning("CSP violation report: %r", payload)
     return HttpResponse(status=204)

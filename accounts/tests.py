@@ -1375,8 +1375,11 @@ class BaseNavigationTests(TestCase):
 
         self.assertContains(response, "Log out")
         self.assertContains(response, "Saved")
+        self.assertContains(response, "Start selling")
         self.assertNotContains(response, "Sell produce")
         self.assertNotContains(response, "My listings")
+        nav = response.content.decode().split("<nav", 1)[1].split("</nav>", 1)[0]
+        self.assertNotIn("Become a farmer", nav)
 
     def test_farmer_navigation_shows_selling_links(self):
         self.client.force_login(self.farmer)

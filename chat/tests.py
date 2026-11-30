@@ -494,6 +494,46 @@ class OfferTests(TestCase):
         )
         self.assertFalse(self.conversation.can_offer(self.buyer))
 
+    def test_last_decline_does_not_promise_another_offer(self):
+        self.decline(self.make_offer("8.00"))
+        second = self.make_offer("9.00")
+
+        self.client.force_login(self.farmer)
+        # Render the thread once so the messages queued by the setup requests
+        # are consumed; otherwise the followed page replays them and the
+        # assertion below could not tell this decline's message apart.
+        self.client.get(self.thread_url)
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                self.respond_url(second),
+                {"action": "decline"},
+                follow=True,
+            )
+
+        shown = [str(message) for message in response.context["messages"]]
+        self.assertIn(
+            "Offer declined. That was the buyer's last offer in this "
+            "conversation.",
+            shown,
+        )
+        self.assertNotIn(
+            "Offer declined. The buyer can send another one.", shown
+        )
+
+    def test_first_decline_still_offers_another_try(self):
+        first = self.make_offer("8.00")
+
+        self.client.force_login(self.farmer)
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                self.respond_url(first),
+                {"action": "decline"},
+                follow=True,
+            )
+
+        shown = [str(message) for message in response.context["messages"]]
+        self.assertIn("Offer declined. The buyer can send another one.", shown)
+
     def test_accept_finalizes_the_price_and_blocks_further_offers(self):
         offer = self.make_offer("8.00")
         self.client.force_login(self.farmer)

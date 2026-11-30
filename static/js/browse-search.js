@@ -166,6 +166,11 @@
           return;
         }
         results.innerHTML = html;
+        // Script-inserted markup is not initialized by htmx; without this the
+        // fresh cards' save hearts stop using hx-post until the next reload.
+        if (window.htmx && window.htmx.process) {
+          window.htmx.process(results);
+        }
         window.history.replaceState(null, "", url.toString());
 
         var cards = results.querySelectorAll("article").length;
