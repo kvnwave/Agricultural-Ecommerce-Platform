@@ -1,11 +1,13 @@
 {% extends 'base.html' %}
 
-{% load listing_filters %}
+{% load listing_filters static %}
 
 {% block title %}Your listings{% endblock %}
 
 {% block content %}
-  <main class="mx-auto max-w-6xl px-4 py-8">
+  {# A successful create redirects here with this tag, so only then does the
+     page forget the on-device draft (never after a failed POST). #}
+  <main class="mx-auto max-w-6xl px-4 py-8"{% for message in messages %}{% if 'listing-created' in message.tags %} data-clear-listing-draft="{{ user.pk }}"{% endif %}{% endfor %}>
     <div class="flex flex-wrap items-center justify-between gap-4">
       <h1 class="text-h3 font-semibold text-ink">Your listings</h1>
       <a href="{% url 'listing_create' %}" class="rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
@@ -14,7 +16,7 @@
     </div>
 
     {% if listings %}
-      <ul class="mt-6 grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3">
+      <ul class="mt-6 grid auto-rows-fr grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3">
         {% for listing in listings %}
           <li class="h-full">
             <article class="group flex h-full flex-col rounded-2xl bg-paper p-3 shadow-sm transition-shadow hover:shadow-md">
@@ -25,7 +27,7 @@
                   {% with cover=listing.cover_image %}
                     {% if cover %}
                       <img
-                        src="{{ cover.image.url }}"
+                        src="{% if cover.thumbnail %}{{ cover.thumbnail.url }}{% else %}{{ cover.image.url }}{% endif %}"
                         alt="{{ cover.alt_text|default:listing.title }}"
                         class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                       >
@@ -73,7 +75,7 @@
                     </a>
                   </h2>
                   <span class="shrink-0 self-start rounded-full bg-leaf/15 px-2 py-0.5 text-xs font-bold text-leaf-deep ring-1 ring-leaf/20 sm:self-auto">
-                    {% if listing.is_free %}Free{% else %}₱{{ listing.price|floatformat:2 }}{% endif %}
+                    {% if listing.is_free %}Free{% else %}₱{{ listing.price|floatformat:2 }} / {{ listing.unit }}{% endif %}
                   </span>
                 </div>
 
@@ -83,7 +85,7 @@
                     {{ listing.category.name }}
                   </span>
                   <span class="shrink-0 whitespace-nowrap rounded-full border border-mist bg-mist px-2.5 py-0.5 text-[11px] font-medium text-mute">
-                    {% if listing.is_sold_out %}Sold out{% else %}Stock {{ listing.stock_quantity }} {{ listing.get_unit_display }}{% endif %}
+                    {% if listing.is_sold_out %}Sold out{% else %}Stock {{ listing.stock_quantity|floatformat:"-2" }} {{ listing.get_unit_display }}{% endif %}
                   </span>
                   <span class="shrink-0 whitespace-nowrap rounded-full border border-mist bg-mist px-2.5 py-0.5 text-[11px] font-medium text-mute">
                     {{ listing.likes_total }} saves
@@ -113,4 +115,8 @@
       <p class="mt-6 rounded-2xl border border-dashed border-mist bg-paper px-4 py-8 text-center text-sm text-mute">You have not posted any listings yet.</p>
     {% endif %}
   </main>
+{% endblock %}
+
+{% block extra_body %}
+  <script src="{% static 'js/listing-draft.js' %}?v={{ draft_js_version }}" defer></script>
 {% endblock %}

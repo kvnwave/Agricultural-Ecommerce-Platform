@@ -80,6 +80,8 @@ npm install
 cp .env.example .env      # then set SECRET_KEY and DEBUG=True
 python manage.py migrate
 python manage.py createcachetable
+python manage.py import_psgc
+python manage.py import_public_markets
 python manage.py createsuperuser
 ```
 
@@ -147,12 +149,19 @@ Use `python manage.py createsuperuser` for staff access.
 | `accounts/` | Custom user, profile, signup, username policy, role upgrade, allauth adapters |
 | `listings/` | Categories, listings, images, likes, views, forms, admin, demo-data command |
 | `listings/category_data.py` | Frozen two-level category taxonomy seeded by data migration |
+| `listings/locations.py` | Fuzzy PSGC place lookup and `resolve_location` behind the listing form's Location field |
+| `listings/data/psgc_places.csv.gz` | PSA PSGC 3Q 2026 places, loaded by `import_psgc` |
+| `listings/data/public_markets.csv.gz` | OpenStreetMap public markets, loaded by `import_public_markets` |
+| `listings/management/commands/import_psgc.py` | Idempotent PSGC loader for `PhilippinePlace` |
+| `listings/management/commands/import_public_markets.py` | Idempotent market snapshot loader; `--fetch --save` refreshes it from Overpass |
 | `chat/` | Conversations, messages, WebSocket consumer, inbox and thread views |
 | `notifications/` | In-app notifications, email outbox, and delivery command |
 | `templates/` | Base shell, marketplace pages, account pages, allauth shells |
 | `assets/css/input.css` | Tailwind source and theme tokens |
 | `static/css_output/output.css` | Built CSS; committed and CI-checked |
 | `static/js/htmx.min.js` | Vendored htmx |
+| `static/js/listing-likes.js` | Live card save counts and saved-grid refresh |
+| `static/js/flash.js` | Notification dismissal, auto-hide, and popups for failed htmx requests |
 | `.github/workflows/` | CI, CodeQL |
 | `requirements-future.txt` | Infrastructure packages not imported yet |
 
@@ -170,11 +179,14 @@ must live under `templates/` and extend `base.html`.
 | `listings/_listing_card.html` | Included by browse and saved pages | Expects `listing`; see "Browse and saved listing card" |
 | `listings/listing_detail.html` | `listing_detail` | Detail, photos, like button |
 | `listings/_like_button.html` | htmx response from `listing_like_toggle` | Expects `listing`, `is_liked`; `compact=True` renders the round card heart |
-| `listings/liked_listings.html` | `liked_listings` | Saved grid |
+| `listings/liked_listings.html` | `liked_listings` | Saved page shell; the grid lives in `_saved_results.html` |
+| `listings/_saved_results.html` | `liked_listings` and its fragment response | Saved grid, pagination and empty state; swapped in by `static/js/listing-likes.js` |
 | `listings/my_listings.html` | `my_listings` | Farmer dashboard |
 | `listings/listing_form.html` | `listing_create`, `listing_update` | Create/edit form |
 | `listings/listing_confirm_delete.html` | `listing_delete` | Delete confirmation |
 | `partials/pagination.html` | Browse, saved, dashboard | Expects `page_obj` |
+| `partials/flash.html` | `base.html` and `account/base_auth.html` | Level-aware message stack in one fixed top-center slot; every message is rendered server-side, plus the icon sprite `flash.js` also references |
+| `partials/form_errors.html` | Listing, profile, username forms | Top-of-form error summary; expects `form` |
 | `partials/avatar.html` | Profile and seller displays | Expects `avatar_user` or current `user`; `avatar_class` overrides the default `h-10 w-10` |
 | `accounts/accounts.html` | `profile_view` | Profile: display name, avatar, email-notification and Google-avatar preferences |
 | `accounts/username_change.html` | `username_change` | Username form and cooldown |
@@ -238,7 +250,12 @@ must live under `templates/` and extend `base.html`.
   other metadata.
 - The lowest `position` is the cover. New photos append after the highest
   existing position.
-- Photos are stored under `listings/<public_id>/<uuid>.<ext>`.
+- Each photo also stores a 400 px card copy (`ListingImage.thumbnail`) built
+  from the scrubbed upload. Cards and the form previews use it; the detail
+  page keeps the full photo. Rows stored before thumbnails existed have an
+  empty `thumbnail` and templates fall back to `image`.
+- Photos are stored under `listings/<public_id>/<uuid>.<ext>`; the thumbnail
+  gets its own random name in the same folder and is deleted with the photo.
 
 ### Likes and saved listings
 
@@ -294,6 +311,38 @@ Do not add a second header, navigation, or logout form. The navigation shows:
 - "Become a farmer", Saved, Profile, and Log out for signed-in buyers.
 - Log in and Sign up for anonymous visitors.
 
+### Feedback and error display
+
+Every Django message from every view renders through
+`templates/partials/flash.html`, in both shells: `base.html` and the standalone
+`account/base_auth.html` that login, signup, password reset, social, and MFA
+pages extend. Do not add a second success or error banner to a template, and
+add `post` actions with `django.contrib.messages` rather than rendering a
+one-off notice.
+
+- The level decides the look and the live-region role: an `error` is red and
+  uses `role="alert"`, a `warning` is amber and uses `role="alert"`, and
+  `success`/`info` are leaf/paper and use `role="status"`. A message is never
+  styled as a success just because it is a message.
+- `.flash-stack` in `assets/css/input.css` fixes the stack to the top center of
+  the viewport (one rule, so the position is identical on every page); items
+  stack downward and carry the pointer events, so the header stays clickable
+  underneath. `static/js/flash.js` shows the close button and closes every
+  message on its own after 3 seconds; the button closes it immediately.
+- A form whose fields are rendered by hand includes
+  `partials/form_errors.html` at the top: non-field errors plus one linked
+  entry per field error. Every field error also stays directly below its own
+  control, with `role="alert"` on the paragraph.
+- A field with an error puts `field-error` on its wrapper (label, fieldset, or
+  `div`). The CSS in `input.css` strokes the control red and `flash.js` sets
+  `aria-invalid="true"`; the allauth pages keep using `.auth-field.has-error`,
+  which shares the same rules.
+- An htmx view can answer with `X-Flash-Message` and `X-Flash-Level` headers
+  instead of a stored message, because only a fragment is swapped. Failed htmx
+  requests, including a 429 from the action throttles, raise an error in the
+  same stack through `flash.js`; the app-wide 429 from `config.ratelimit` stays
+  plain text on purpose.
+
 ### Route summary
 
 | Path | URL name | Methods | Access | Template |
@@ -304,6 +353,8 @@ Do not add a second header, navigation, or logout form. The navigation shows:
 | `/categories/<public_id>/` | `category_detail_bare` | GET | Public | Redirects to the canonical URL |
 | `/listings/` | `listings` | any (use GET) | Public | `listings/listings.html` |
 | `/listings/<uuid>/` | `listing_detail` | any (use GET) | Public; owner can preview non-public | `listings/listing_detail.html` |
+| `/listings/locations/` | `location_suggestions` | GET | Signed in | JSON (`q`; PSGC place suggestions for the listing form) |
+| `/listings/markets/` | `nearby_markets` | GET | Signed in | JSON (`location`; nearest `PublicMarket` rows for the listing form) |
 | `/listings/<uuid>/like/` | `listing_like_toggle` | POST | Signed in | `listings/_like_button.html` for htmx, otherwise redirect |
 | `/listings/liked/` | `liked_listings` | any (use GET) | Signed in | `listings/liked_listings.html` |
 | `/listings/mine/` | `my_listings` | any (use GET) | Farmer | `listings/my_listings.html` |
@@ -411,7 +462,8 @@ An empty category renders `0 products` instead of hiding the page.
 Anatomy, top to bottom:
 
 - A landscape 4:3 (`aspect-[4/3]`) cover photo (or a "No photo yet"
-  placeholder), linked to the detail page.
+  placeholder), linked to the detail page and served from
+  `cover.thumbnail` with a fallback to `cover.image`.
 - A timestamp badge (`{{ listing.created_at|age_since }}`) in the top-left
   corner. `age_since` is a custom filter in
   `listings/templatetags/listing_filters.py` that reports one unit only —
@@ -424,7 +476,7 @@ Anatomy, top to bottom:
   card design until a per-card menu exists. Both cover actions use the same
   32px circle so the stack reads even. The save heart lives on the
   image (the standard save placement on marketplace cards) so it is always
-  at the same spot regardless of whether the listing has a location.
+  at the same spot above the card body.
 - A full-width banner across the bottom of the cover for a sold-out listing:
   a `Sold out` label with the restock `status_note` alongside it in the same
   strip. The strip spans the cover rather than sitting in the top-left
@@ -432,15 +484,18 @@ Anatomy, top to bottom:
   timestamp and the heart there is no room for a note, so the strip wraps
   the note onto its own line there and shows both on one line from `sm` up.
 - A single-line title (`truncate`, medium weight) with the bold `text-xs`
-  price pill (`Free` when `is_free`). The card is mobile-first: on phones the
+  price pill (`Free` when `is_free`, otherwise `₱{{ price|floatformat:2 }} /
+  {{ listing.unit }}`). The card is mobile-first: on phones the
   title takes the full card width and the price sits on the line below it, and
   from `sm` up they share one row (`items-center`, price right-aligned). A
   side-by-side title at the two-column phone width left the title room for
   only eight or so characters.
-- The meet-up location below the title with a pin icon, clamped to two lines
-  on phones (`line-clamp-2`, because touch has no hover) and one line from
-  `sm` (`line-clamp-1`), with the full text in a `title` tooltip for pointer
-  devices.
+- The listing location below the title with a pin icon, always rendered as
+  one line in a fixed-height slot (`min-h-4`) so every card in a row keeps
+  the same height. The text is `truncate`d with the full value in a `title`
+  tooltip for pointer devices. A legacy row with no location reads
+  "Location not set" in lighter grey (`text-mute/60`) italic, and its pin is
+  `text-mute/40`, so a missing location is distinguishable at a glance.
 - The category and condition pills in a `flex-nowrap overflow-x-auto` row, so
   they stay on one line and scroll sideways instead of wrapping.
 - The like button: `_like_button.html` with `compact=True` when
@@ -451,20 +506,23 @@ Anatomy, top to bottom:
   `account_login` whose `next` is the listing detail page.
 - A footer row, separated by a `border-t`, with the seller avatar
   (`partials/avatar.html` with `avatar_class='h-6 w-6'`) and an "N saves"
-  count. The restock note is not body content: it lives in the cover's
-  sold-out strip, so every card's body and footer are identical whether or
-  not it has a note.
+  count. The count span is `data-listing-saves="<public_id>"` with
+  `aria-live="polite"`, so the like script can rewrite it from the htmx
+  response; the `<article>` carries `data-listing-card` for the same reason.
+  The restock note is not body content: it lives in the cover's sold-out
+  strip, so every card's body and footer are identical whether or not it has
+  a note.
 - No inquiry action. Chat starts from the detail page ("Message seller"),
   so a card stays a browse/save affordance and accidental taps never open a
   conversation.
 
 Cards in a grid row share one height: the `<li>` and `<article>` are
-`h-full` and the content wrapper is `flex flex-1 flex-col`, so the box
-borders stay equal. The content flows naturally from the top — the footer
-sits directly under the info in the body's `gap-2` flow (no `mt-auto`), and a listing
-without a location leaves the leftover space at the card's bottom below the
-footer, the standard marketplace pattern. Pinning the footer instead would
-put an empty gap between the title and the footer on those cards.
+`h-full`, the content wrapper is `flex flex-1 flex-col`, and each card grid
+uses `auto-rows-fr`. The body has no variable-height rows — the location slot
+is always present (`min-h-8` phones, `sm:min-h-4` from `sm` up), the title is
+one clamped line, and the chip row never wraps — so the footer sits directly
+under the info in the body's `gap-2` flow (no `mt-auto`) on every card and the
+footers line up across a row.
 
 Template comments in these files must stay single-line (`{# ... #}`): Django
 only honours a one-line tag, so a wrapped comment renders as visible text
@@ -494,8 +552,9 @@ Useful values:
 {{ listing.bulk_order }}
 {{ listing.status_note }}
 {{ listing.description|linebreaks }}
-{{ listing.meetup }} / {{ listing.meetup_location }} / {{ listing.meetup_notes }}
-{{ listing.direct_to_market }} / {{ listing.delivery }}
+{{ listing.meetup_location }} / {{ listing.meetup_notes }}
+{{ listing.direct_to_market }} / {{ listing.markets.all }} / {{ listing.delivery }}
+{# listing.meetup is legacy and no longer rendered by any page. #}
 {{ listing.farmer.profile.public_name }}
 {{ listing.likes_total }}
 ```
@@ -565,12 +624,28 @@ back into the htmx response so the swapped markup keeps the card's round
 heart style; the detail page omits the field and gets the full pill. Both
 variants contain the `♥ Saved`/`♡ Save` strings the tests assert.
 
+The form also carries `data-listing-like`, `data-listing-id`,
+`data-likes-total`, and `data-liked`. The htmx swap replaces only the form, so
+`static/js/listing-likes.js` copies the response's `data-likes-total` into
+every `[data-listing-saves="<public_id>"]` on the page (the card footer), and
+into the card footer of other open tabs through a `BroadcastChannel`. Without
+the script the count updates on the next page load, as before.
+
 ### Saved listings — `/listings/liked/`
 
 Context: `page_obj`, `listings`. Listings include `category` and `farmer`
 select-related and `images` prefetched, and are annotated with
 `is_liked=Value(True)` and `likes_total`. Only `active` and `sold_out` are
 included, newest save first.
+
+A request carrying `X-Saved-Fragment: 1` renders
+`listings/_saved_results.html` instead of the full page: the same two-line
+template switch browse uses for `X-Listings-Fragment`. Both templates take
+the same context. `static/js/listing-likes.js` refetches the fragment after a
+toggle on the saved page, and after a save or removal broadcast from another
+tab, so membership, pagination and the empty state always come from the
+server. The saved page wraps it in `#saved-results` with `tabindex="-1"` so
+focus returns to the grid when the card that held it was replaced.
 
 ### Farmer dashboard — `/listings/mine/`
 
@@ -616,19 +691,29 @@ The form must use:
 `{{ form.as_p }}` renders non-field errors. If you render fields manually,
 also render `form.non_field_errors`. The current template renders the fields
 manually: `condition` as radio pills, `is_free` as a For Sale / For Free
-segmented toggle, and `bulk_order`, `meetup`, `direct_to_market`, and
-`delivery` as on/off switches styled in CSS. It renders `non_field_errors` and
+segmented toggle, and `bulk_order`, `direct_to_market`, and `delivery` as
+on/off switches styled in CSS. Location and "Notes for the buyer" are their
+own always-visible section; there is no meet-up toggle. It renders `non_field_errors` and
 per-field errors, a `Clear details` reset button, and the `remove_images`
 checkboxes as trash buttons overlaid on the existing photo thumbnails. The
 card is full-width (no `max-w` cap). The Status section (`status`,
 `status_note`) is hidden on create and shown only when editing; the fields
 stay in the DOM so the POST contract is unchanged and `status` keeps its
-`active` default. The meet-up location input has a client-side Nominatim
-(OpenStreetMap) autocomplete limited to the Philippines. Toggling
-`direct_to_market` reveals nearby public markets via browser geolocation and
-the Overpass API, with a graceful note and retry when location is denied;
-toggling `delivery` reveals an explanatory note. Both reveals are CSS-only,
-matching the meet-up reveal. Selects use an on-theme custom chevron
+`active` default. The location input autocompletes Philippine places from the
+PSA PSGC list in `listings/locations.py`: regions, provinces,
+cities/municipalities, and all 42,036 barangays, matched with the same
+prefix/substring/typo ranking as browse search plus a space-stripped
+comparison so "marketview" finds "Market View". Toggling
+`direct_to_market` reveals nearby public markets: the typed Location is
+resolved to a `PhilippinePlace` centroid and the panel fetches
+`nearby_markets`, which reads the local `PublicMarket` table (a committed
+OpenStreetMap snapshot) within 25 km, widening once to 50 km. Each row is a
+checkbox that submits `markets`; at least one is required and the names are
+shown on the detail page as "Direct to market — <market>, <market>". There is no
+browser geolocation, no live Overpass call, and no cache to miss; a place
+with no mapped market gets an honest empty note and a Try again button.
+Toggling `delivery` reveals an explanatory note. Both reveals are CSS-only.
+Selects use an on-theme custom chevron
 (`appearance: none` plus a mute SVG arrow in `input.css`) instead of native
 browser chrome.
 
@@ -645,10 +730,10 @@ browser chrome.
 | `unit` | `kg`, `g`, `sack`, `piece`, `bunch`, `crate`, `tray`, `box`, `liter`, `dozen` | Required, defaults to `kg` |
 | `stock_quantity` | decimal | At least `0`, defaults to `1`; `active` needs stock greater than 0; `sold_out` clears it to 0 |
 | `bulk_order` | checkbox | Accept larger orders than listed stock |
-| `meetup` | checkbox | Requires `meetup_location` when checked |
-| `meetup_location` | text | Max 255 characters; required when `meetup` is checked; browser autocompletes real PH places via Nominatim |
-| `meetup_notes` | textarea | Optional; rendered at 2 rows |
-| `direct_to_market` | checkbox | Optional |
+| `meetup_location` | text | Required on every save, drafts included; max 255 characters; label "Location"; autocompletes PSA PSGC barangays, cities/municipalities, and provinces |
+| `meetup_notes` | textarea | Optional; label "Notes for the buyer"; rendered at 2 rows |
+| `direct_to_market` | checkbox | Optional. Requires at least one market: "Pick at least one market or turn off Direct to market." |
+| `markets` | checkbox rows from `nearby_markets` (`PublicMarket` pks) | One or more required when `direct_to_market` is checked; all cleared when it is unchecked |
 | `delivery` | checkbox | Optional |
 | `status` | `draft`, `active`, `sold_out`, `archived` | Required, defaults to `active` |
 | `status_note` | text | Max 255 characters; restock note. Cleared when the listing leaves sold-out |
@@ -662,7 +747,7 @@ Validation messages:
 - `Each photo must be smaller than 5 MB.`
 - `Free listings cannot have a price.`
 - `Set a price or mark the listing as free.`
-- `Add the meet-up location.`
+- `Add the listing location.`
 
 Photo rules:
 
@@ -955,10 +1040,11 @@ Django 6.1's `{% querystring %}` preserves current filters while replacing
 | `unit` | `kg`, `g`, `sack`, `piece`, `bunch`, `crate`, `tray`, `box`, `liter`, `dozen` | Use `get_unit_display` |
 | `stock_quantity` | decimal(10,2) | Never negative; default `1`; active requires stock, sold-out clears it |
 | `bulk_order` | boolean | |
-| `meetup` | boolean | |
-| `meetup_location` | char(255) | Required when `meetup` is true |
-| `meetup_notes` | text | |
-| `direct_to_market` | boolean | |
+| `meetup` | boolean | Legacy: rows created before the location rule. Not read or written by the UI |
+| `meetup_location` | char(255) | The listing's one location. Required by `clean()` and `ListingForm` for every status; blank allowed at the database level for legacy rows |
+| `meetup_notes` | text | Optional notes shown with the location |
+| `direct_to_market` | boolean | Requires `market` in the form; legacy true rows stay valid |
+| `markets` | M2M `PublicMarket` | The markets the produce goes to; a removed snapshot market loses only that membership |
 | `delivery` | boolean | |
 | `status` | `draft`, `active`, `sold_out`, `archived` | Use `get_status_display` |
 | `status_note` | char(255) | Restock note |
@@ -1009,11 +1095,64 @@ deletes that leftover row once nothing points at it. A placeholder that still
 had listings or subcategories is left in place, because remapping those
 products is a product decision.
 
+### PhilippinePlace
+
+The PSA PSGC hierarchy behind the listing form's Location suggestions:
+regions, provinces, cities/municipalities, and barangays. Loaded from
+`listings/data/psgc_places.csv.gz` (PSGC 3Q 2026, from the CC-BY-4.0
+`open-admin-data/philippines-administrative-divisions` mirror) by
+`python manage.py import_psgc`, which is idempotent on `psgc_code`. Not a
+data migration: 43,771 rows belong in a command. The table being empty is a
+supported state — the endpoint answers with no suggestions and the field
+stays free text.
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `psgc_code` | char(10), unique | Nine-digit correspondence code in the 3Q 2026 set |
+| `name` | char(120) | PSGC English name; a "City" keeps it in the name |
+| `name_normalized`, `name_compact` | char(120) | Derived on save; word and run-together forms |
+| `search_compact` | char(255) | Name plus parents, compacted: the SQL prefilter |
+| `level` | `region`, `province`, `municipality`, `barangay` | All level-3 units are `municipality`, because PSGC names only some of them "City" |
+| `city_name`, `province_name`, `region_name` | char(120) | Denormalized parents; `label` is `Market View, Lucena City, Quezon` |
+| `latitude`, `longitude` | decimal, nullable | WGS84 centroid from the source |
+| `zip_code` | char(4) | Postal code where the source has one |
+
+### PublicMarket
+
+Public markets for the listing form's "Direct to market" panel, taken from
+OpenStreetMap (`amenity=marketplace` inside the Philippines) through the
+Overpass API. Loaded from `listings/data/public_markets.csv.gz` by
+`python manage.py import_public_markets`, which is idempotent on
+`(osm_type, osm_id)`; `--fetch --save` refreshes the committed snapshot from
+Overpass. That fetch is a maintainer action, never part of a deploy or a
+request. Data (c) OpenStreetMap contributors, ODbL.
+
+The endpoint resolves the typed Location to a `PhilippinePlace` centroid and
+reads the nearest rows here, so no request waits on a third party. Ways and
+relations carry their point in `center`, which is why the old browser code
+reported `NaN km` for most markets. The table being empty is a supported
+state: the panel shows "No public markets mapped within 50 km."
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `osm_type`, `osm_id` | char(8), bigint | Unique together; identifies the OSM element |
+| `name` | char(120) | `tags.name`, whitespace-collapsed; unnamed elements are skipped |
+| `latitude`, `longitude` | decimal(9,6) | Top-level `lat`/`lon`, else `center` |
+| `city_name`, `province_name` | char(120), blank | `addr:city`/`addr:province` when tagged |
+| `updated_at` | datetime | Set on import |
+
+`listings/locations.py:resolve_location` returns the `PhilippinePlace` a typed
+value means: an exact `label` match first (the autocomplete writes that
+string), then the suggestion ranking restricted to rows with coordinates.
+Radii are straight-line (`_distance_km`), which ignores water and terrain —
+the same limitation the old GPS version had.
+
 ### ListingImage
 
-`listing`, `image`, `position` (small integer), `alt_text` (optional, max 200).
-`image.url` is the display URL: local `/media/` in development, Supabase
-Storage in production.
+`listing`, `image`, `thumbnail`, `position` (small integer), `alt_text`
+(optional, max 200). `image.url` is the full display URL and `thumbnail.url`
+the card-sized copy: local `/media/` in development, Supabase Storage in
+production. Both files are removed after a delete commits.
 
 ### ListingLike
 
@@ -1068,8 +1207,11 @@ update, sends it, and records the outcome; three failed attempts mark it
   (`input.css`). The listing form ("List an item" sheet) uses the same
   tokens; its toggles, pills, and photo previews are styled by component
   rules in `input.css` under the `#listing-form` scope. The enforced CSP
-  allows `connect-src` to Nominatim and Overpass for the form's geocoding and
-  nearby-markets lookups; keep those entries if the policy changes.
+  still allows `connect-src` to Overpass for the form's nearby-markets
+  lookup, although the browser no longer calls it: markets now come from the
+  local `PublicMarket` table. That allowance is kept deliberately and
+  removing it is a separate decision; location suggestions and nearby
+  markets are both same-origin, so no geocoder belongs in that list.
 - Below 640px, `input.css` shrinks `h1`/`h2`, pads `body`, and pads
   `.container`. `.data-table` cells shrink below 768px.
 - Any class not already in `output.css` renders unstyled until you rebuild.
@@ -1138,6 +1280,9 @@ product behavior; do not weaken them to make a UI change pass:
 - Allauth pages contain `Sign In`, `Signup`, and `Password Reset`.
 - The htmx like response uses `listings/_like_button.html` with `is_liked`.
 - Browse exposes `page_obj` with 24 items on page one.
+- `marketview lucena` returns `Market View, Lucena City, Quezon` first; the
+  location endpoint redirects anonymous visitors to login and 429s past
+  `LOCATION_SUGGEST_RATE`.
 - Social signup start returns 404 when the provider has no credentials.
 - The signup page links Google through `social_signup_start` for each role.
 - Navigation shows "Sell produce" and "My listings" only for farmers; buyers

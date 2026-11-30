@@ -1,0 +1,22 @@
+{% comment %}
+  Top-of-form error summary for a form whose fields are rendered by hand.
+
+  Every error also stays directly below its own control; this panel makes the
+  same errors visible as soon as the page loads, whichever field they belong
+  to, and links to that field. Expects `form`, the bound form.
+{% endcomment %}
+{% if form.errors %}
+  <div class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">
+    <p class="font-semibold">Please fix the highlighted fields.</p>
+    <ul class="mt-1.5 list-disc space-y-1 pl-5">
+      {% for error in form.non_field_errors %}
+        <li>{{ error }}</li>
+      {% endfor %}
+      {% for field in form %}
+        {% for error in field.errors %}
+          <li><a class="underline" href="#{{ field.auto_id }}">{{ field.label }}: {{ error }}</a></li>
+        {% endfor %}
+      {% endfor %}
+    </ul>
+  </div>
+{% endif %}

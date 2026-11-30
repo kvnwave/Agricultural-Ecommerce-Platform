@@ -1,6 +1,6 @@
 {% load listing_filters %}
 <li class="h-full">
-  <article class="group flex h-full flex-col rounded-2xl bg-paper p-3 shadow-sm transition-shadow hover:shadow-md">
+  <article class="group flex h-full flex-col rounded-2xl bg-paper p-3 shadow-sm transition-shadow hover:shadow-md" data-listing-card="{{ listing.public_id }}">
 
     {# ── Inset image — fixed 4:3 box, object-cover crops any aspect ratio ── #}
     <div class="relative aspect-[4/3] overflow-hidden rounded-xl">
@@ -8,7 +8,7 @@
         {% with cover=listing.cover_image %}
           {% if cover %}
             <img
-              src="{{ cover.image.url }}"
+              src="{% if cover.thumbnail %}{{ cover.thumbnail.url }}{% else %}{{ cover.image.url }}{% endif %}"
               alt="{{ cover.alt_text|default:listing.title }}"
               class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
             >
@@ -82,20 +82,22 @@
           </a>
         </h2>
         <span class="shrink-0 self-start rounded-full bg-leaf/15 px-2 py-0.5 text-xs font-bold text-leaf-deep ring-1 ring-leaf/20 sm:self-auto">
-          {% if listing.is_free %}Free{% else %}₱{{ listing.price|floatformat:2 }}{% endif %}
+          {% if listing.is_free %}Free{% else %}₱{{ listing.price|floatformat:2 }} / {{ listing.unit }}{% endif %}
         </span>
       </div>
 
-      {# Row 2: location — two lines on phones (no hover on touch), tooltip adds the rest #}
-      {% if listing.meetup_location %}
-        <p class="flex min-w-0 items-start gap-1 text-xs text-mute">
-          <svg aria-hidden="true" class="mt-px h-3 w-3 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/>
-            <circle cx="12" cy="10" r="3"/>
-          </svg>
-          <span class="line-clamp-2 sm:line-clamp-1" title="{{ listing.meetup_location }}">{{ listing.meetup_location }}</span>
-        </p>
-      {% endif %}
+      {# Row 2: location — one line in a fixed slot so every card in a row keeps the same height #}
+      <p class="flex min-h-4 min-w-0 items-center gap-1 text-xs text-mute">
+        <svg aria-hidden="true" class="h-3 w-3 shrink-0{% if not listing.meetup_location %} text-mute/40{% endif %}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/>
+          <circle cx="12" cy="10" r="3"/>
+        </svg>
+        {% if listing.meetup_location %}
+          <span class="min-w-0 truncate" title="{{ listing.meetup_location }}">{{ listing.meetup_location }}</span>
+        {% else %}
+          <span class="min-w-0 truncate text-mute/60 italic">Location not set</span>
+        {% endif %}
+      </p>
 
       {# Row 3: chips — one line, revealed by scrolling sideways #}
       <div class="flex flex-nowrap gap-1.5 overflow-x-auto">
@@ -117,7 +119,7 @@
           {% include 'partials/avatar.html' with avatar_user=listing.farmer avatar_class='h-6 w-6' %}
           <span class="truncate text-xs text-mute">{{ listing.farmer.profile.public_name }}</span>
         </span>
-        <span class="shrink-0 text-xs text-mute">{{ listing.likes_total }} saves</span>
+        <span class="shrink-0 text-xs text-mute" data-listing-saves="{{ listing.public_id }}" aria-live="polite">{{ listing.likes_total }} saves</span>
       </div>
     </div>
 

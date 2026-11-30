@@ -9,6 +9,16 @@ urlpatterns = [
         views.listing_suggestions,
         name="listing_suggestions",
     ),
+    path(
+        "locations/",
+        views.location_suggestions,
+        name="location_suggestions",
+    ),
+    path(
+        "markets/",
+        views.nearby_markets,
+        name="nearby_markets",
+    ),
     path("mine/", views.my_listings, name="my_listings"),
     path("liked/", views.liked_listings, name="liked_listings"),
     path("new/", views.listing_create, name="listing_create"),

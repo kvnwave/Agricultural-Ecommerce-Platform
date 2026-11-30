@@ -11,10 +11,14 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>{% block title %}Agricultural Ecommerce Platform{% endblock %}</title>
-  <link href="{% static 'css_output/output.css' %}" rel="stylesheet">
+  {# `?v=` is the file's mtime, so a rebuilt stylesheet is not served from cache. #}
+  <link href="{% static 'css_output/output.css' %}?v={{ css_version }}" rel="stylesheet">
   <script src="{% static 'js/auth.js' %}" defer></script>
+  <script src="{% static 'js/flash.js' %}?v={{ js_version }}" defer></script>
 </head>
 <body class="min-h-screen bg-page p-0 text-ink antialiased">
+  {# Same notification stack as the marketplace shell: one fixed spot, all pages. #}
+  {% include 'partials/flash.html' %}
   <main class="auth-page">
     <div class="auth-card">
       {% include 'partials/logo.html' %}

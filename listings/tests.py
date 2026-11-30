@@ -26,15 +26,19 @@ from django.utils import timezone
 from PIL import Image
 
 from accounts.models import Profile, User
+from config.tests import flash_stack_state
 
 from .category_data import iter_categories
 from .forms import ListingForm
+from .management.commands import import_public_markets as import_markets
 from .models import (
     Category,
     Listing,
     ListingCreationEvent,
     ListingImage,
     ListingLike,
+    PhilippinePlace,
+    PublicMarket,
 )
 from .templatetags.listing_filters import age_since
 from .views import LISTINGS_PER_PAGE, SEARCH_QUERY_MAX_LENGTH
@@ -289,12 +293,14 @@ class ListingModelTests(TestCase):
     def test_free_listing_without_price_is_valid(self):
         self.make_listing(is_free=True, price=None).full_clean()
 
-    def test_meetup_requires_location(self):
-        with self.assertRaises(ValidationError):
-            self.make_listing(meetup=True, meetup_location="").full_clean()
+    def test_listing_requires_a_location(self):
+        with self.assertRaises(ValidationError) as exc:
+            self.make_listing(meetup_location="").full_clean()
 
-    def test_meetup_with_location_is_valid(self):
-        self.make_listing(meetup=True).full_clean()
+        self.assertIn("meetup_location", exc.exception.error_dict)
+
+    def test_listing_with_a_location_is_valid(self):
+        self.make_listing(meetup_location="Quezon City").full_clean()
 
     def test_negative_stock_is_rejected(self):
         with self.assertRaises(ValidationError):
@@ -666,6 +672,7 @@ class ListingImageTests(TestCase):
             image.delete()
 
         self.assertFalse(storage.exists(name))
+        self.assertFalse(storage.exists(image.thumbnail.name))
 
     def test_deleting_listing_removes_cascaded_image_files(self):
         image = self.upload()
@@ -681,12 +688,13 @@ class ListingImageTests(TestCase):
         first = self.upload(filename="first.png")
         second = self.upload(filename="second.png")
         storage = first.image.storage
-        first_name = first.image.name
-        second_name = second.image.name
+        # Each photo owns the original and its card thumbnail.
+        first_files = [first.image.name, first.thumbnail.name]
+        second_files = [second.image.name, second.thumbnail.name]
         delete = storage.delete
 
         def delete_with_failure(name):
-            if name == first_name:
+            if name == first_files[0]:
                 raise OSError("Storage unavailable")
             delete(name)
 
@@ -700,11 +708,14 @@ class ListingImageTests(TestCase):
 
         self.assertEqual(
             mocked_delete.call_args_list,
-            [mock.call(first_name), mock.call(second_name)],
+            [mock.call(name) for name in (*first_files, *second_files)],
         )
         self.assertFalse(ListingImage.objects.exists())
-        self.assertTrue(storage.exists(first_name))
-        self.assertFalse(storage.exists(second_name))
+        # Only the one failing delete is left behind.
+        self.assertTrue(storage.exists(first_files[0]))
+        self.assertFalse(storage.exists(first_files[1]))
+        self.assertFalse(storage.exists(second_files[0]))
+        self.assertFalse(storage.exists(second_files[1]))
 
     def test_rollback_keeps_image_file(self):
         image = self.upload()
@@ -755,6 +766,12 @@ class ListingImageStorageTests(TestCase):
         with storage.open(image.image.name, "rb") as stored:
             self.assertEqual(stored.read(), image_bytes())
 
+        # The card copy is a separate stored object, never a rename or reuse
+        # of the original, so the detail page can keep serving the full photo.
+        self.assertTrue(image.thumbnail)
+        self.assertTrue(storage.exists(image.thumbnail.name))
+        self.assertNotEqual(image.thumbnail.name, image.image.name)
+
     def test_detail_page_renders_storage_url(self):
         image = ListingImage.objects.create(
             listing=self.listing,
@@ -796,6 +813,7 @@ class ListingFormTests(TestCase):
             "unit": Listing.Unit.KILOGRAM,
             "stock_quantity": "25",
             "status": Listing.Status.ACTIVE,
+            "meetup_location": "Quezon City",
         }
         data.update(overrides)
         return data
@@ -950,14 +968,25 @@ class ListingFormTests(TestCase):
         self.assertFalse(form.is_valid())
         self.assertIn("price", form.errors)
 
-    def test_meetup_requires_location(self):
+    def test_location_is_required(self):
         form = ListingForm(
-            data=self.valid_data(meetup="on", meetup_location=""),
+            data=self.valid_data(meetup_location=""),
             files={"images": [uploaded_image()]},
         )
 
         self.assertFalse(form.is_valid())
         self.assertIn("meetup_location", form.errors)
+        self.assertIn(
+            "Add the listing location.",
+            form.errors["meetup_location"],
+        )
+
+    def test_meetup_is_no_longer_a_form_field(self):
+        form = ListingForm()
+
+        self.assertNotIn("meetup", form.fields)
+        self.assertTrue(form.fields["meetup_location"].required)
+        self.assertEqual(form.fields["meetup_location"].label, "Location")
 
     def test_sold_out_listing_accepts_blank_restock_note(self):
         form = ListingForm(
@@ -1204,6 +1233,7 @@ class ListingViewTests(TestCase):
             "unit": Listing.Unit.KILOGRAM,
             "stock_quantity": "25",
             "status": Listing.Status.ACTIVE,
+            "meetup_location": "Quezon City",
         }
         data.update(overrides)
         return data
@@ -1351,7 +1381,6 @@ class ListingViewTests(TestCase):
             description="Invalid fields",
             price=None,
             is_free=False,
-            meetup=True,
             meetup_location="",
             status=Listing.Status.ACTIVE,
             stock_quantity=Decimal("0"),
@@ -1362,6 +1391,31 @@ class ListingViewTests(TestCase):
         self.assertIn("price", exc.exception.error_dict)
         self.assertIn("meetup_location", exc.exception.error_dict)
         self.assertIn("stock_quantity", exc.exception.error_dict)
+
+    def test_create_rejects_listing_without_location(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(
+            reverse("listing_create"),
+            {
+                **self.valid_data(meetup_location=""),
+                "images": uploaded_image("cover.png"),
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Add the listing location.")
+        self.assertFalse(Listing.objects.filter(title="Fresh tomatoes").exists())
+
+    def test_create_page_collects_location_without_a_meetup_toggle(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(reverse("listing_create"))
+
+        self.assertContains(response, "Notes for the buyer")
+        self.assertContains(response, 'name="meetup_location"')
+        self.assertNotContains(response, 'name="meetup"')
+        self.assertNotContains(response, "Meet-up")
 
     def test_create_rejects_listing_without_photo(self):
         self.client.force_login(self.farmer)
@@ -1374,6 +1428,66 @@ class ListingViewTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "Add at least one photo.")
         self.assertFalse(Listing.objects.filter(title="Fresh tomatoes").exists())
+
+    def test_invalid_create_marks_the_field_and_summarises_the_errors(self):
+        """A validation error is visible at the top and on the field itself."""
+
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(reverse("listing_create"), self.valid_data())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Please fix the highlighted fields.")
+        self.assertContains(response, 'href="#id_images"')
+        self.assertContains(response, '<div class="field-error">')
+
+    def test_limit_error_appears_as_an_error_notification(self):
+        """A queued error lands on the redirect target, styled as an error."""
+
+        self.create_listings(Listing.MAX_OPEN_LISTINGS - 1)
+        Listing.objects.filter(farmer=self.farmer).update(
+            created_at=timezone.now() - timedelta(days=2)
+        )
+        ListingCreationEvent.objects.filter(farmer=self.farmer).update(
+            created_at=timezone.now() - timedelta(days=2)
+        )
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(reverse("listing_create"), follow=True)
+
+        stacks, items = flash_stack_state(response.content.decode())
+        self.assertEqual(stacks, 1)
+        self.assertEqual(
+            items,
+            [{"level": "error", "role": "alert", "inside_stack": True}],
+        )
+        self.assertContains(response, 'class="flash flash--error"')
+        self.assertContains(response, "Archive or delete one")
+        self.assertContains(response, "data-flash-dismiss")
+        self.assertContains(response, 'aria-label="Dismiss"')
+
+    def test_create_success_is_announced_in_the_same_stack(self):
+        """A saved change reports success in the one notification stack."""
+
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(
+            reverse("listing_create"),
+            {
+                **self.valid_data(),
+                "images": uploaded_image("cover.png"),
+            },
+            follow=True,
+        )
+
+        stacks, items = flash_stack_state(response.content.decode())
+        self.assertEqual(stacks, 1)
+        self.assertEqual(
+            items,
+            [{"level": "success", "role": "status", "inside_stack": True}],
+        )
+        self.assertContains(response, 'class="flash flash--success"')
+        self.assertContains(response, "Your listing has been created.")
 
     def test_owner_can_update_listing(self):
         self.client.force_login(self.farmer)
@@ -1639,7 +1753,6 @@ class ListingBrowseTests(TestCase):
         self.active = self.make_listing(
             "Active tomatoes",
             description="Leafy greens from the farm.",
-            meetup=True,
             meetup_location="Public market",
         )
         self.sold_out = self.make_listing(
@@ -1672,7 +1785,6 @@ class ListingBrowseTests(TestCase):
             "description": "Fresh from the farm.",
             "price": Decimal("100.00"),
             "stock_quantity": Decimal("10"),
-            "meetup": True,
             "meetup_location": "Public market",
         }
         data.update(overrides)
@@ -1710,6 +1822,23 @@ class ListingBrowseTests(TestCase):
         response = self.client.get(reverse("listings"))
 
         self.assertContains(response, "♡ Save")
+
+    def test_browse_card_exposes_the_live_saves_hooks(self):
+        buyer = create_farmer("browse-saves-hook")
+        ListingLike.objects.create(user=buyer, listing=self.active)
+        self.client.force_login(buyer)
+
+        response = self.client.get(reverse("listings"))
+
+        self.assertContains(
+            response,
+            f'data-listing-saves="{self.active.public_id}"',
+        )
+        self.assertContains(
+            response,
+            f'data-listing-id="{self.active.public_id}"',
+        )
+        self.assertContains(response, 'data-likes-total="1"')
 
     def test_search_matches_title_description_and_category(self):
         cases = (
@@ -1973,6 +2102,72 @@ class ListingBrowseTests(TestCase):
         self.assertContains(response, image.image.url)
         self.assertTrue(image.image.url.startswith("/media/"))
 
+    def test_detail_gallery_links_extra_photos_and_skips_cover(self):
+        cover = ListingImage.objects.create(
+            listing=self.active,
+            image=uploaded_image("cover.png"),
+            position=0,
+        )
+        second = ListingImage.objects.create(
+            listing=self.active,
+            image=uploaded_image("second.png"),
+            position=1,
+        )
+
+        response = self.client.get(
+            reverse("listing_detail", args=[self.active.public_id])
+        )
+
+        # The strip holds the second photo only and links to the full file.
+        self.assertContains(response, f'href="{second.image.url}"', count=1)
+        self.assertContains(response, second.thumbnail.url)
+        # The cover is above the strip, so its thumbnail is never repeated.
+        self.assertNotContains(response, cover.thumbnail.url)
+
+    def test_card_shows_a_placeholder_when_location_is_missing(self):
+        self.make_listing("No location squash", meetup_location="")
+
+        response = self.client.get(reverse("listings"))
+
+        self.assertContains(response, "No location squash")
+        self.assertContains(response, "Location not set")
+        # A missing location is greyed out and italic so it reads as a
+        # placeholder, not as a real place.
+        self.assertContains(response, "text-mute/60 italic")
+        # One line always: no clamping to two lines in the card.
+        self.assertNotContains(response, "line-clamp-2")
+        # The price pill carries the unit so cards are comparable at a glance.
+        self.assertContains(response, "₱100.00 / kg")
+
+    def test_every_card_reserves_the_same_location_slot(self):
+        # One card with a location and one legacy card without it.
+        self.make_listing("No location squash", meetup_location="")
+
+        response = self.client.get(reverse("listings"))
+        html = response.content.decode()
+
+        slot = "min-h-4 min-w-0 items-center gap-1 text-xs text-mute"
+        cards = html.count("group flex h-full flex-col rounded-2xl")
+        self.assertGreater(cards, 0)
+        # The fixed-height slot is what keeps cards in a row the same size,
+        # so every rendered card must carry it, not only those with a value.
+        self.assertEqual(html.count(slot), cards)
+        self.assertIn("grid auto-rows-fr grid-cols-2", html)
+
+    def test_detail_shows_location_without_any_deal_method(self):
+        listing = self.make_listing(
+            "Pickup tomatoes",
+            direct_to_market=False,
+            delivery=False,
+            meetup_location="Quezon City",
+        )
+
+        response = self.client.get(
+            reverse("listing_detail", args=[listing.public_id])
+        )
+
+        self.assertContains(response, "Quezon City")
+        self.assertContains(response, "Contact the farmer to arrange pickup.")
 
     def test_owner_detail_shows_edit_and_delete_links(self):
         self.client.force_login(self.farmer)
@@ -2019,6 +2214,579 @@ class ListingBrowseTests(TestCase):
         self.assertEqual(response.status_code, 404)
 
 
+class LocationSuggestionTests(TestCase):
+    """The listing form's Location field searches the PSA PSGC list.
+
+    The regression case is Lucena: "Market View" is a barangay that is absent
+    from OpenStreetMap, so the form used to answer "Marketview Lucena" with the
+    city alone.
+    """
+
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.farmer = create_farmer("location-farmer")
+        self.client.force_login(self.farmer)
+        self.url = reverse("location_suggestions")
+        self.market_view = PhilippinePlace.objects.create(
+            psgc_code="045624035",
+            level=PhilippinePlace.Level.BARANGAY,
+            name="Market View",
+            city_name="Lucena City",
+            province_name="Quezon",
+            region_name="CALABARZON",
+            zip_code="4301",
+        )
+        PhilippinePlace.objects.create(
+            psgc_code="045624000",
+            level=PhilippinePlace.Level.MUNICIPALITY,
+            name="Lucena City",
+            province_name="Quezon",
+            region_name="CALABARZON",
+        )
+        PhilippinePlace.objects.create(
+            psgc_code="045624020",
+            level=PhilippinePlace.Level.BARANGAY,
+            name="Ibabang Dupay",
+            city_name="Lucena City",
+            province_name="Quezon",
+            region_name="CALABARZON",
+        )
+        # PSGC names these "(Pob.)", not "(Poblacion)".
+        PhilippinePlace.objects.create(
+            psgc_code="045624004",
+            level=PhilippinePlace.Level.BARANGAY,
+            name="Barangay 4 (Pob.)",
+            city_name="Lucena City",
+            province_name="Quezon",
+            region_name="CALABARZON",
+        )
+        # Real rows that made "lucena" list New Lucena first.
+        PhilippinePlace.objects.create(
+            psgc_code="063022000",
+            level=PhilippinePlace.Level.MUNICIPALITY,
+            name="New Lucena",
+            province_name="Iloilo",
+            region_name="Western Visayas",
+        )
+        PhilippinePlace.objects.create(
+            psgc_code="063022001",
+            level=PhilippinePlace.Level.BARANGAY,
+            name="Poblacion",
+            city_name="New Lucena",
+            province_name="Iloilo",
+            region_name="Western Visayas",
+        )
+        PhilippinePlace.objects.create(
+            psgc_code="036916000",
+            level=PhilippinePlace.Level.MUNICIPALITY,
+            name="Tarlac City",
+            province_name="Tarlac",
+            region_name="Central Luzon",
+        )
+
+    def labels(self, query):
+        response = self.client.get(self.url, {"q": query})
+
+        self.assertEqual(response.status_code, 200)
+        return [item["label"] for item in response.json()["suggestions"]]
+
+    def test_marketview_lucena_finds_the_barangay(self):
+        labels = self.labels("marketview lucena")
+
+        self.assertEqual(labels[0], "Market View, Lucena City, Quezon")
+
+    def test_run_together_spelling_matches_a_spaced_name(self):
+        self.assertIn("Market View, Lucena City, Quezon", self.labels("marketview"))
+
+    def test_spaced_and_misspelled_spellings_still_match(self):
+        for query in ("market view lucena", "markettview lucena"):
+            with self.subTest(query=query):
+                self.assertIn(
+                    "Market View, Lucena City, Quezon",
+                    self.labels(query),
+                )
+
+    def test_a_parent_token_narrows_the_list(self):
+        self.assertNotIn(
+            "Market View, Lucena City, Quezon",
+            self.labels("marketview tarlac"),
+        )
+
+    def test_barangay_names_with_abbreviations_and_numbers_match(self):
+        for query in ("barangay 4 lucena", "ibabang dupay lucena", "ibabng dupay lucena"):
+            with self.subTest(query=query):
+                labels = self.labels(query)
+                self.assertTrue(labels, query)
+
+    def test_city_outranks_similarly_named_places(self):
+        labels = self.labels("lucena")
+
+        self.assertEqual(labels[0], "Lucena City, Quezon")
+        self.assertIn("New Lucena, Iloilo", labels)
+        self.assertLess(
+            labels.index("Lucena City, Quezon"),
+            labels.index("New Lucena, Iloilo"),
+        )
+
+    def test_suggestions_are_capped_and_need_two_characters(self):
+        self.assertEqual(self.labels("l"), [])
+        self.assertLessEqual(len(self.labels("lucena")), 8)
+
+    def test_anonymous_visitors_are_sent_to_login(self):
+        response = self.client.get(self.url, {"q": "lucena"})
+        self.client.logout()
+        anonymous = self.client.get(self.url, {"q": "lucena"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(anonymous.status_code, 302)
+        self.assertIn(reverse("account_login"), anonymous.url)
+
+    @override_settings(
+        MARKETPLACE_RATE_LIMITS_ENABLED=True,
+        LOCATION_SUGGEST_RATE=(1, 60),
+    )
+    def test_lookup_is_throttled_per_client(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        first = self.client.get(self.url, {"q": "lucena"})
+        second = self.client.get(self.url, {"q": "lucena"})
+
+        # Signed-in visitors are counted per account, not per address, so a
+        # different farmer is still served.
+        self.client.force_login(create_farmer("location-other"))
+        other = self.client.get(self.url, {"q": "lucena"})
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 429)
+        self.assertIn("Retry-After", second)
+        self.assertEqual(other.status_code, 200)
+
+    def test_an_empty_dataset_returns_no_suggestions(self):
+        PhilippinePlace.objects.all().delete()
+
+        self.assertEqual(self.labels("lucena"), [])
+
+    def test_label_fits_the_location_field(self):
+        PhilippinePlace.objects.create(
+            psgc_code="999999999",
+            level=PhilippinePlace.Level.BARANGAY,
+            name="N" * 120,
+            city_name="C" * 120,
+            province_name="P" * 120,
+            region_name="Region",
+        )
+
+        labels = self.labels("n" * 120)
+
+        self.assertTrue(labels)
+        self.assertLessEqual(len(labels[0]), 255)
+
+
+class NearbyMarketsTests(TestCase):
+    """The listing form's "Direct to market" panel reads local market data.
+
+    The anchor is the typed Location (a ``PhilippinePlace`` row), and the
+    markets come from the committed Overpass snapshot rather than a live
+    browser call, which used to take about 30 seconds and could fail.
+    """
+
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.farmer = create_farmer("market-farmer")
+        self.client.force_login(self.farmer)
+        self.url = reverse("nearby_markets")
+        self.lucena = PhilippinePlace.objects.create(
+            psgc_code="045624000",
+            level=PhilippinePlace.Level.MUNICIPALITY,
+            name="Lucena City",
+            province_name="Quezon",
+            region_name="CALABARZON",
+            latitude=Decimal("13.933300"),
+            longitude=Decimal("121.616700"),
+        )
+        self.make_market("Lucena Public Market", "13.943300", "121.626700")
+        self.make_market("Talipapa sa Bayan", "13.923300", "121.616700")
+        self.make_market("Far Market", "14.233300", "121.616700")
+        self.make_market("Distant Market", "14.533300", "121.616700")
+
+    def make_market(self, name, latitude, longitude, osm_id=None):
+        return PublicMarket.objects.create(
+            osm_type=PublicMarket.OsmType.NODE,
+            osm_id=osm_id or PublicMarket.objects.count() + 1,
+            name=name,
+            latitude=Decimal(latitude),
+            longitude=Decimal(longitude),
+        )
+
+    def markets(self, query="Lucena City, Quezon"):
+        response = self.client.get(self.url, {"location": query})
+
+        self.assertEqual(response.status_code, 200)
+        return response.json()
+
+    def test_anonymous_visitors_are_sent_to_login(self):
+        self.client.logout()
+
+        response = self.client.get(self.url, {"location": "Lucena City"})
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("account_login"), response.url)
+
+    def test_only_get_is_allowed(self):
+        response = self.client.post(self.url, {"location": "Lucena City"})
+
+        self.assertEqual(response.status_code, 405)
+
+    def test_markets_within_the_radius_are_nearest_first(self):
+        payload = self.markets()
+
+        self.assertEqual(payload["radius_km"], 25)
+        self.assertEqual(payload["location"]["label"], "Lucena City, Quezon")
+        self.assertEqual(
+            [market["name"] for market in payload["markets"]],
+            ["Talipapa sa Bayan", "Lucena Public Market"],
+        )
+        self.assertTrue(all(market["id"] for market in payload["markets"]))
+        distances = [market["distance_km"] for market in payload["markets"]]
+        self.assertEqual(distances, sorted(distances))
+        self.assertAlmostEqual(distances[0], 1.1, delta=0.1)
+
+    def test_polygon_markets_without_a_top_level_position_still_import(self):
+        # Ways carry their point in ``center``; reading only lat/lon gave the
+        # old panel "NaN km" for most markets.
+        row = import_markets.element_to_row(
+            {
+                "type": "way",
+                "id": 123,
+                "center": {"lat": 13.94, "lon": 121.62},
+                "tags": {"name": "  Lucena   Grand Terminal Market "},
+            }
+        )
+
+        self.assertEqual(row["name"], "Lucena Grand Terminal Market")
+        self.assertEqual(row["osm_type"], "way")
+        self.assertEqual(float(row["latitude"]), 13.94)
+
+    def test_unnamed_and_positionless_elements_are_skipped(self):
+        self.assertIsNone(
+            import_markets.element_to_row(
+                {"type": "way", "id": 1, "center": {"lat": 1, "lon": 2}}
+            )
+        )
+        self.assertIsNone(
+            import_markets.element_to_row(
+                {"type": "node", "id": 2, "tags": {"name": "Nowhere"}}
+            )
+        )
+
+    def test_radius_widens_once_when_nothing_is_close(self):
+        PublicMarket.objects.filter(name__in=["Talipapa sa Bayan", "Lucena Public Market"]).delete()
+
+        payload = self.markets()
+
+        self.assertEqual(payload["radius_km"], 50)
+        self.assertEqual(
+            [market["name"] for market in payload["markets"]],
+            ["Far Market"],
+        )
+
+    def test_no_markets_within_the_wide_radius_is_an_empty_list(self):
+        PublicMarket.objects.exclude(name="Distant Market").delete()
+
+        payload = self.markets()
+
+        self.assertEqual(payload["radius_km"], 50)
+        self.assertEqual(payload["markets"], [])
+
+    def test_an_empty_market_table_is_supported(self):
+        PublicMarket.objects.all().delete()
+
+        payload = self.markets()
+
+        self.assertEqual(payload["markets"], [])
+        self.assertIsNotNone(payload["location"])
+
+    def test_a_missing_location_returns_no_anchor(self):
+        payload = self.markets(query="")
+
+        self.assertIsNone(payload["location"])
+        self.assertEqual(payload["markets"], [])
+
+    def test_an_unrecognised_location_returns_no_anchor(self):
+        payload = self.markets(query="Atlantis")
+
+        self.assertIsNone(payload["location"])
+        self.assertEqual(payload["markets"], [])
+
+    def test_a_place_without_coordinates_cannot_anchor_the_lookup(self):
+        PhilippinePlace.objects.create(
+            psgc_code="999999001",
+            level=PhilippinePlace.Level.MUNICIPALITY,
+            name="Atlantis",
+            province_name="Nowhere",
+        )
+
+        payload = self.markets(query="Atlantis")
+
+        self.assertIsNone(payload["location"])
+
+    def test_the_stored_location_label_wins_over_similar_places(self):
+        # A barangay's label is what the autocomplete writes into the field.
+        PhilippinePlace.objects.create(
+            psgc_code="045624035",
+            level=PhilippinePlace.Level.BARANGAY,
+            name="Market View",
+            city_name="Lucena City",
+            province_name="Quezon",
+            region_name="CALABARZON",
+            latitude=Decimal("13.937300"),
+            longitude=Decimal("121.617000"),
+        )
+
+        payload = self.markets(query="Market View, Lucena City, Quezon")
+
+        self.assertEqual(
+            payload["location"]["label"],
+            "Market View, Lucena City, Quezon",
+        )
+
+    @override_settings(
+        MARKETPLACE_RATE_LIMITS_ENABLED=True,
+        LOCATION_SUGGEST_RATE=(1, 60),
+    )
+    def test_lookup_is_throttled_per_client(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        first = self.client.get(self.url, {"location": "Lucena City"})
+        second = self.client.get(self.url, {"location": "Lucena City"})
+
+        self.client.force_login(create_farmer("market-other"))
+        other = self.client.get(self.url, {"location": "Lucena City"})
+
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(second.status_code, 429)
+        self.assertIn("Retry-After", second)
+        self.assertEqual(other.status_code, 200)
+
+    def test_import_command_is_idempotent(self):
+        snapshot = Path(tempfile.mkdtemp()) / "markets.csv"
+        snapshot.write_text(
+            "name,osm_type,osm_id,latitude,longitude,city_name,province_name\n"
+            "Lucena Public Market,node,900,13.943300,121.626700,Lucena City,Quezon\n",
+            encoding="utf-8",
+        )
+        out = StringIO()
+
+        call_command("import_public_markets", path=str(snapshot), stdout=out)
+        call_command("import_public_markets", path=str(snapshot), stdout=out)
+
+        market = PublicMarket.objects.get(osm_type="node", osm_id=900)
+        self.assertEqual(market.name, "Lucena Public Market")
+        self.assertEqual(
+            PublicMarket.objects.filter(osm_id=900).count(),
+            1,
+        )
+        shutil.rmtree(snapshot.parent, ignore_errors=True)
+
+    def test_the_form_no_longer_asks_the_browser_for_markets(self):
+        response = self.client.get(reverse("listing_create"))
+        html = response.content.decode()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "market-status")
+        self.assertContains(response, "market-retry")
+        self.assertNotIn("navigator.geolocation", html)
+        self.assertNotIn("overpass-api.de", html)
+        self.assertIn(reverse("nearby_markets"), html)
+
+
+class MarketSelectionTests(TestCase):
+    """Direct to market names at least one market, and the detail page lists them."""
+
+    def setUp(self):
+        self.farmer = create_farmer("market-choice-farmer")
+        self.category = Category.objects.create(name="Choice Produce")
+        self.market = PublicMarket.objects.create(
+            osm_type=PublicMarket.OsmType.WAY,
+            osm_id=7001,
+            name="Lucena Public Market",
+            latitude=Decimal("13.937300"),
+            longitude=Decimal("121.617000"),
+        )
+        self.other_market = PublicMarket.objects.create(
+            osm_type=PublicMarket.OsmType.NODE,
+            osm_id=7002,
+            name="Talipapa sa Bayan",
+            latitude=Decimal("13.943300"),
+            longitude=Decimal("121.626700"),
+        )
+
+    def form_data(self, **overrides):
+        data = {
+            "title": "Market tomatoes",
+            "category": self.category.pk,
+            "condition": Listing.Condition.FRESH,
+            "description": "Picked this morning.",
+            "price": "120.00",
+            "unit": Listing.Unit.KILOGRAM,
+            "stock_quantity": "25",
+            # Draft keeps photo uploads out of the validation tests; photo
+            # handling has its own suite.
+            "status": Listing.Status.DRAFT,
+            "meetup_location": "Lucena City, Quezon",
+        }
+        data.update(overrides)
+        return data
+
+    def make_listing(self, markets=(), **overrides):
+        data = {
+            "farmer": self.farmer,
+            "category": self.category,
+            "title": "Market tomatoes",
+            "description": "Picked this morning.",
+            "price": Decimal("120.00"),
+            "stock_quantity": Decimal("25"),
+            "meetup_location": "Lucena City, Quezon",
+        }
+        data.update(overrides)
+        listing = Listing.objects.create(**data)
+        listing.markets.set(markets)
+        return listing
+
+    def test_direct_to_market_requires_a_choice(self):
+        form = ListingForm(data=self.form_data(direct_to_market="on"))
+
+        self.assertFalse(form.is_valid())
+        self.assertEqual(
+            form.errors["markets"],
+            ["Pick at least one market or turn off Direct to market."],
+        )
+
+    def test_several_markets_can_be_chosen(self):
+        form = ListingForm(
+            data=self.form_data(
+                direct_to_market="on",
+                markets=[self.market.pk, self.other_market.pk],
+            ),
+            instance=Listing(farmer=self.farmer),
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+        listing = form.save()
+        self.assertCountEqual(
+            listing.markets.values_list("pk", flat=True),
+            [self.market.pk, self.other_market.pk],
+        )
+
+    def test_turning_the_toggle_off_clears_every_market(self):
+        listing = self.make_listing(
+            markets=[self.market, self.other_market],
+            direct_to_market=True,
+        )
+        form = ListingForm(
+            data=self.form_data(markets=[self.market.pk, self.other_market.pk]),
+            instance=listing,
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+        form.save()
+        listing.refresh_from_db()
+        self.assertFalse(listing.direct_to_market)
+        self.assertFalse(listing.markets.exists())
+
+    def test_turning_the_toggle_off_without_a_market_is_valid(self):
+        form = ListingForm(
+            data=self.form_data(),
+            instance=Listing(farmer=self.farmer),
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+
+    def test_detail_lists_every_market(self):
+        listing = self.make_listing(
+            markets=[self.market, self.other_market],
+            direct_to_market=True,
+        )
+
+        response = self.client.get(
+            reverse("listing_detail", args=[listing.public_id])
+        )
+
+        self.assertContains(
+            response,
+            "Direct to market — Lucena Public Market, Talipapa sa Bayan",
+        )
+
+    def test_a_legacy_listing_keeps_the_bare_label(self):
+        listing = self.make_listing(direct_to_market=True)
+
+        response = self.client.get(
+            reverse("listing_detail", args=[listing.public_id])
+        )
+
+        self.assertContains(response, "Direct to market")
+        self.assertNotContains(response, "Direct to market —")
+
+    def test_removing_a_market_removes_only_that_membership(self):
+        listing = self.make_listing(
+            markets=[self.market, self.other_market],
+            direct_to_market=True,
+        )
+
+        self.market.delete()
+        listing.refresh_from_db()
+
+        self.assertEqual(
+            list(listing.markets.values_list("pk", flat=True)),
+            [self.other_market.pk],
+        )
+        self.assertTrue(listing.direct_to_market)
+
+    def test_the_panel_renders_saved_markets_checked(self):
+        listing = self.make_listing(
+            markets=[self.market, self.other_market],
+            direct_to_market=True,
+        )
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(
+            reverse("listing_update", args=[listing.public_id])
+        )
+
+        self.assertContains(
+            response,
+            f'data-selected-markets="{self.market.pk},{self.other_market.pk}"',
+        )
+        self.assertContains(
+            response,
+            f'value="{self.market.pk}" checked',
+        )
+        self.assertContains(response, self.other_market.name)
+
+    def test_a_rejected_post_keeps_the_ticked_markets(self):
+        form = ListingForm(
+            data=self.form_data(
+                direct_to_market="on",
+                markets=[self.other_market.pk],
+                # Active needs a photo, so this POST is rejected.
+                status=Listing.Status.ACTIVE,
+            ),
+            instance=Listing(farmer=self.farmer),
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertEqual(
+            form.selected_market_ids,
+            [str(self.other_market.pk)],
+        )
+
+
 class ListingLikeViewTests(TestCase):
     def setUp(self):
         self.farmer = create_farmer("like-farmer")
@@ -2057,6 +2825,41 @@ class ListingLikeViewTests(TestCase):
 
     def detail_url(self, listing):
         return reverse("listing_detail", args=[listing.public_id])
+
+    def test_htmx_self_save_reports_the_error_on_the_response(self):
+        """Only the like control is swapped, so the refusal travels with it."""
+
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(
+            self.like_url(self.listing),
+            {"liked": "1", "next": self.detail_url(self.listing)},
+            headers={"HX-Request": "true"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            response["X-Flash-Message"],
+            "You cannot save your own listing.",
+        )
+        self.assertEqual(response["X-Flash-Level"], "error")
+        self.assertFalse(
+            ListingLike.objects.filter(
+                user=self.farmer, listing=self.listing
+            ).exists()
+        )
+
+    def test_plain_self_save_still_queues_a_message(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(
+            self.like_url(self.listing),
+            {"liked": "1", "next": self.detail_url(self.listing)},
+            follow=True,
+        )
+
+        self.assertContains(response, "You cannot save your own listing.")
+        self.assertContains(response, 'class="flash flash--error"')
 
     def test_like_toggle_requires_login(self):
         response = self.client.post(self.like_url(self.listing))
@@ -2168,6 +2971,24 @@ class ListingLikeViewTests(TestCase):
         self.assertContains(response, "sr-only")
         self.assertTrue(response.context["compact"])
 
+    def test_like_toggle_partial_reports_the_new_saves_total(self):
+        ListingLike.objects.create(user=self.buyer, listing=self.listing)
+        ListingLike.objects.create(user=self.other_buyer, listing=self.listing)
+        self.client.force_login(self.buyer)
+
+        response = self.client.post(
+            self.like_url(self.listing),
+            {"compact": "1", "liked": "1"},
+            headers={"HX-Request": "true"},
+        )
+
+        self.assertContains(response, 'data-likes-total="2"')
+        self.assertContains(response, 'data-liked="1"')
+        self.assertContains(
+            response,
+            f'data-listing-id="{self.listing.public_id}"',
+        )
+
     def test_like_toggle_rejects_get(self):
         self.client.force_login(self.buyer)
 
@@ -2233,6 +3054,31 @@ class ListingLikeViewTests(TestCase):
         response = self.client.get(reverse("liked_listings"))
 
         self.assertContains(response, "2 saves")
+
+    def test_liked_listings_fragment_renders_only_the_saved_grid(self):
+        ListingLike.objects.create(user=self.buyer, listing=self.listing)
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(
+            reverse("liked_listings"),
+            headers={"X-Saved-Fragment": "1"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "listings/_saved_results.html")
+        self.assertContains(response, self.listing.title)
+        self.assertNotContains(response, "<!doctype html>")
+
+    def test_liked_listings_fragment_shows_the_empty_state(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(
+            reverse("liked_listings"),
+            headers={"X-Saved-Fragment": "1"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "You have not saved any listings yet.")
 
     def test_liked_listings_paginates(self):
         ListingLike.objects.create(user=self.buyer, listing=self.listing)

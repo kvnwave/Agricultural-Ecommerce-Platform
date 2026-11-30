@@ -1,11 +1,17 @@
 import uuid
+from decimal import Decimal
 
 from django.conf import settings
+from django.core.validators import MinValueValidator
 from django.db import models
 
 
 class Conversation(models.Model):
     """One private thread between a buyer and a listing's farmer."""
+
+    # A buyer gets two declined offers per conversation. A third decline has
+    # already been used, so a further offer is refused until the thread ends.
+    MAX_DECLINED_OFFERS = 2
 
     public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
     # SET_NULL: deleting a listing must not erase the buyer's message history.
@@ -55,6 +61,46 @@ class Conversation(models.Model):
         """Name of the timestamp column that belongs to this participant."""
         return "buyer_last_read_at" if user.pk == self.buyer_id else "farmer_last_read_at"
 
+    def pending_offer(self):
+        return self.offers.filter(status=Offer.Status.PENDING).first()
+
+    def accepted_offer(self):
+        return self.offers.filter(status=Offer.Status.ACCEPTED).first()
+
+    def declined_offer_count(self):
+        return self.offers.filter(status=Offer.Status.DECLINED).count()
+
+    def can_offer(self, user, offers=None):
+        """Whether ``user`` may send a new offer on this thread.
+
+        Offers require the listing to still be on the public marketplace, the
+        seller to be active, no pending or accepted offer, and at least one
+        declined-offer slot left. ``offers`` lets a caller pass an already
+        prefetched list so the thread page costs no extra queries.
+        """
+
+        # Imported here so chat never loads listings while the app registry is
+        # still being built.
+        from listings.models import Listing
+
+        if user is None or not user.is_authenticated or user.pk != self.buyer_id:
+            return False
+        if not self.farmer.is_active:
+            return False
+        listing = self.listing
+        if listing is None or listing.status not in (
+            Listing.Status.ACTIVE,
+            Listing.Status.SOLD_OUT,
+        ):
+            return False
+
+        if offers is None:
+            offers = list(self.offers.all())
+        statuses = [offer.status for offer in offers]
+        if Offer.Status.ACCEPTED in statuses or Offer.Status.PENDING in statuses:
+            return False
+        return statuses.count(Offer.Status.DECLINED) < self.MAX_DECLINED_OFFERS
+
     def __str__(self):
         return f"{self.listing_title} ({self.buyer} / {self.farmer})"
 
@@ -80,3 +126,104 @@ class Message(models.Model):
 
     def __str__(self):
         return f"{self.sender} in {self.conversation_id}: {self.body[:30]}"
+
+
+class Offer(models.Model):
+    """A buyer's per-unit price proposal inside one conversation.
+
+    Rows are the durable negotiation log. A pending offer is either accepted
+    (finalizing the agreed price for the thread) or declined, which keeps the
+    conversation open and lets the buyer try again until the decline cap.
+    Decided rows are never edited again.
+    """
+
+    # An offer below this share of the asking price is flagged as unusually
+    # low for the seller, because a lowball is a common fraud opener.
+    LOW_OFFER_THRESHOLD = Decimal("0.30")
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        ACCEPTED = "accepted", "Accepted"
+        DECLINED = "declined", "Declined"
+
+    public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    conversation = models.ForeignKey(
+        Conversation,
+        on_delete=models.CASCADE,
+        related_name="offers",
+    )
+    buyer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="offers_made",
+    )
+    unit_price = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
+    # Snapshot of the listing unit ("kg") so the log reads after a deletion.
+    unit = models.CharField(max_length=10)
+    # Snapshot of the price the buyer countered: keeps the low-offer caution
+    # meaningful after the farmer edits or deletes the listing. None is a free
+    # listing and is never flagged.
+    listing_price = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+    )
+    status = models.CharField(
+        max_length=10,
+        choices=Status.choices,
+        default=Status.PENDING,
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="offers_decided",
+    )
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(unit_price__gte=Decimal("0.01")),
+                name="chat_offer_price_positive",
+            ),
+            # Two offers must never wait on the same seller at once; the buyer
+            # waits for the current one to be decided.
+            models.UniqueConstraint(
+                fields=["conversation"],
+                condition=models.Q(status="pending"),
+                name="chat_one_pending_offer_per_conversation",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["conversation", "-created_at"],
+                name="chat_offer_conv_created_idx",
+            ),
+        ]
+
+    @property
+    def price_percent(self):
+        """Whole percent of the asking price, or None when there is none."""
+
+        if self.listing_price is None or self.listing_price <= 0:
+            return None
+        ratio = self.unit_price / self.listing_price * 100
+        return int(ratio.quantize(Decimal("1")))
+
+    @property
+    def is_low_offer(self):
+        if self.listing_price is None:
+            return False
+        return self.unit_price < self.listing_price * self.LOW_OFFER_THRESHOLD
+
+    def __str__(self):
+        return f"{self.unit_price} / {self.unit} ({self.status})"

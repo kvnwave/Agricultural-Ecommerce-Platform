@@ -3,15 +3,59 @@ Items that need a decision or follow-up (found during the code review)
 
 Product decisions (ask before changing)
 ---------------------------------------
-1. Search indexing.
+1. Cleanup migration for the location fields. The form no longer collects
+   `meetup`, and `meetup_location`/`meetup_notes` now mean the listing
+   location. Dropping the legacy `meetup` column and renaming the two fields
+   to `location`/`location_notes` is a schema change with a data migration;
+   decide whether existing rows need the old names preserved first.
+
+2. Description length cap. The field is an unbounded TextField that browse
+   search scans with icontains. Pick a limit (and a migration) before adding
+   one, since it is a listing limit rather than a form detail.
+
+3. Photo alt text. `ListingImage.alt_text` is only editable in the admin.
+   Collecting it on the listing form adds a new form field, so it needs a
+   product decision and a POST-contract change.
+
+4. Unit and stock precision. `stock_quantity` allows two decimals for every
+   unit, so piece, dozen, sack, and crate accept 2.50. Per-unit precision is a
+   listing rule change.
+
+5. Search indexing.
    Search uses one icontains per word across four columns. It works but cannot
    use a normal index. The typo fallback in listings/search.py scans at most
    FUZZY_CANDIDATE_LIMIT newest public rows, and only when the exact search
    found nothing, so it is a bounded correction and not an index. Plan a
    trigram or full-text index before the listings table grows large.
 
+Deferred review items (reasons)
+-------------------------------
+- Full-size photo on the detail page. Cards now use a 400 px thumbnail; the
+  detail page still serves the original because a ~1600 px display copy would
+  double stored objects for a single-image page.
+- Uploads run inside the edit transaction. `ListingForm.save()` writes photos
+  while the listing row is locked, so Supabase upload latency holds the lock.
+  Fixing it means staging files before the lock; acceptable at current scale.
+- Orphan sweep. Photos written before a crash can outlive their row. A
+  periodic job comparing bucket keys to `ListingImage` rows is infrastructure,
+  not application code.
+- Listing `farmer` FK `limit_choices_to`. Adding it would break the documented
+  behavior where an owner can still edit listings after a role change from
+  farmer to buyer.
+- Sort, price-range, and location filters, plus full-text search. New product
+  features, not defects.
+
 Fixed in this review (for reference)
 ------------------------------------
+- Card thumbnails: `ListingImage.thumbnail` is generated at upload and used
+  by cards, form previews, and detail-gallery thumbnails.
+- `my_listings` formats stock with `floatformat:"-2"` like the card and detail.
+- Admin search no longer scans `description`.
+- Listing form reads the highest photo position with one aggregate.
+- Detail gallery thumbnails are links to the full photo and no longer repeat
+  the cover.
+- The cover helper text now says the earliest remaining photo is the cover.
+- Added the `(farmer, -created_at)` index for the farmer dashboard.
 - Duplicate `accounts/become-farmer/` route removed from config/urls.py.
 - `.env.example` and README now say DATABASE_URL is required (sqlite:///db.sqlite3
   locally). The code and tests already required it; the docs wrongly allowed

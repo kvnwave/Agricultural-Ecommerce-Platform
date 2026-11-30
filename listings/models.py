@@ -1,3 +1,4 @@
+import logging
 import secrets
 import uuid
 from decimal import Decimal
@@ -12,6 +13,10 @@ from django.dispatch import receiver
 from django.utils import timezone
 from django.utils.text import slugify
 
+from .search import compact, normalize
+
+
+logger = logging.getLogger(__name__)
 
 CATEGORY_ID_BYTES = 6
 
@@ -89,6 +94,157 @@ class Category(models.Model):
             raise ValidationError(
                 {"parent": "Subcategories cannot have their own subcategories."}
             )
+
+    def __str__(self):
+        return self.name
+
+
+class PhilippinePlace(models.Model):
+    """One PSA PSGC place used to suggest listing locations.
+
+    Regions, provinces, cities/municipalities, and all 42,036 barangays. The
+    public OSM geocoders do not carry barangays like Lucena's Market View, so
+    the listing form searches this table instead. Loaded by
+    ``python manage.py import_psgc`` from the committed
+    ``listings/data/psgc_places.csv.gz``.
+    """
+
+    class Level(models.TextChoices):
+        REGION = "region", "Region"
+        PROVINCE = "province", "Province"
+        MUNICIPALITY = "municipality", "City or municipality"
+        BARANGAY = "barangay", "Barangay"
+
+    # Ranking prefers the broader unit when a query could mean either: typing
+    # "lucena" should offer the city before its barangays.
+    LEVEL_PRIORITY = {
+        Level.REGION: 0,
+        Level.PROVINCE: 1,
+        Level.MUNICIPALITY: 2,
+        Level.BARANGAY: 3,
+    }
+
+    # Nine-digit correspondence PSGC codes are the widest in the 3Q 2026 set;
+    # the ten-digit form also fits should the source switch to it.
+    psgc_code = models.CharField(max_length=10, unique=True)
+    name = models.CharField(max_length=120)
+    name_normalized = models.CharField(max_length=120, db_index=True)
+    name_compact = models.CharField(max_length=120, db_index=True)
+    # Name plus every parent, compacted: the database prefilter for a
+    # keystroke lookup, so a query can match a parent without a join.
+    search_compact = models.CharField(max_length=255, db_index=True)
+    level = models.CharField(max_length=12, choices=Level.choices)
+    city_name = models.CharField(max_length=120, blank=True)
+    province_name = models.CharField(max_length=120, blank=True)
+    region_name = models.CharField(max_length=120, blank=True)
+    latitude = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+    )
+    longitude = models.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        null=True,
+        blank=True,
+    )
+    zip_code = models.CharField(max_length=4, blank=True)
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = "Philippine place"
+        verbose_name_plural = "Philippine places"
+
+    @property
+    def level_priority(self):
+        return self.LEVEL_PRIORITY.get(self.level, len(self.LEVEL_PRIORITY))
+
+    @property
+    def parent_label(self):
+        """The part after the comma: "Lucena City, Quezon"."""
+
+        if self.level == self.Level.BARANGAY:
+            parts = [self.city_name, self.province_name or self.region_name]
+        elif self.level == self.Level.MUNICIPALITY:
+            parts = [self.province_name or self.region_name]
+        elif self.level == self.Level.PROVINCE:
+            parts = [self.region_name]
+        else:
+            parts = []
+        return ", ".join(part for part in parts if part)
+
+    @property
+    def label(self):
+        """What the location field stores: "Market View, Lucena City, Quezon"."""
+
+        parent = self.parent_label
+        return f"{self.name}, {parent}" if parent else self.name
+
+    def save(self, *args, **kwargs):
+        """Keep the search columns in step with the stored names."""
+
+        self.name_normalized = normalize(self.name)
+        self.name_compact = compact(self.name)
+        self.search_compact = compact(
+            " ".join(
+                part
+                for part in (
+                    self.city_name,
+                    self.province_name,
+                    self.region_name,
+                    self.name,
+                )
+                if part
+            )
+        )
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.label
+
+
+class PublicMarket(models.Model):
+    """One public market from OpenStreetMap, shown for "Direct to market".
+
+    A committed Overpass snapshot (``listings/data/public_markets.csv.gz``)
+    loaded by ``python manage.py import_public_markets``. The listing form
+    resolves the typed Location to a ``PhilippinePlace`` and then reads the
+    nearest rows here, so no request waits on a third-party API.
+
+    Data (c) OpenStreetMap contributors, available under the ODbL.
+    """
+
+    class OsmType(models.TextChoices):
+        NODE = "node", "Node"
+        WAY = "way", "Way"
+        RELATION = "relation", "Relation"
+
+    osm_type = models.CharField(max_length=8, choices=OsmType.choices)
+    osm_id = models.BigIntegerField()
+    name = models.CharField(max_length=120)
+    latitude = models.DecimalField(max_digits=9, decimal_places=6)
+    longitude = models.DecimalField(max_digits=9, decimal_places=6)
+    city_name = models.CharField(max_length=120, blank=True)
+    province_name = models.CharField(max_length=120, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name"]
+        verbose_name = "public market"
+        verbose_name_plural = "public markets"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["osm_type", "osm_id"],
+                name="unique_public_market_element",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["latitude", "longitude"],
+                name="public_market_location_idx",
+            ),
+        ]
 
     def __str__(self):
         return self.name
@@ -212,9 +368,23 @@ class Listing(models.Model):
         default=False,
         help_text="Accept orders larger than the listed stock.",
     )
+    # Legacy flag kept for rows created before the form collected a location
+    # for every listing. The UI no longer reads or writes it.
     meetup = models.BooleanField(default=False)
     direct_to_market = models.BooleanField(default=False)
+    # The public markets this produce is taken to. Blank at the database level
+    # because rows saved before the choice existed (and memberships whose
+    # snapshot market disappeared) must stay valid; ListingForm requires at
+    # least one whenever direct_to_market is on.
+    markets = models.ManyToManyField(
+        PublicMarket,
+        blank=True,
+        related_name="listings",
+        help_text="Public markets this produce is taken to.",
+    )
     delivery = models.BooleanField(default=False)
+    # The listing's one location. The column keeps its original name because
+    # it already holds this text; the UI labels it "Location".
     meetup_location = models.CharField(max_length=255, blank=True)
     meetup_notes = models.TextField(blank=True)
     status = models.CharField(
@@ -244,6 +414,11 @@ class Listing(models.Model):
             models.Index(
                 fields=["status", "-created_at"],
                 name="listing_status_created_idx",
+            ),
+            # The farmer dashboard lists one seller's listings newest first.
+            models.Index(
+                fields=["farmer", "-created_at"],
+                name="listing_farmer_created_idx",
             ),
         ]
         constraints = [
@@ -316,8 +491,11 @@ class Listing(models.Model):
             errors["price"] = "Free listings cannot have a price."
         if not self.is_free and self.price is None:
             errors["price"] = "Set a price or mark the listing as free."
-        if self.meetup and not (self.meetup_location or "").strip():
-            errors["meetup_location"] = "Add the meet-up location."
+        # Every listing states where buyers can get the produce, so a card
+        # always has a location to show. Drafts are not exempt: the location
+        # is core listing information, not a publishing extra.
+        if not (self.meetup_location or "").strip():
+            errors["meetup_location"] = "Add the listing location."
         if (
             self.status == self.Status.ACTIVE
             and self.stock_quantity == 0
@@ -415,6 +593,13 @@ class ListingImage(models.Model):
         related_name="images",
     )
     image = models.ImageField(upload_to=listing_image_upload_path)
+    # Card-sized copy built from the scrubbed upload. Rows stored before
+    # thumbnails existed leave this empty and templates fall back to `image`.
+    thumbnail = models.ImageField(
+        upload_to=listing_image_upload_path,
+        blank=True,
+        editable=False,
+    )
     position = models.PositiveSmallIntegerField(default=0)
     alt_text = models.CharField(max_length=200, blank=True)
 
@@ -435,19 +620,48 @@ class ListingImage(models.Model):
                 f"A listing can have at most {self.listing.MAX_IMAGES} photos."
             )
 
+    def save(self, *args, **kwargs):
+        if self.image and not self.thumbnail:
+            self._build_thumbnail()
+        super().save(*args, **kwargs)
+
+    def _build_thumbnail(self):
+        """Store the card copy; a failure leaves the full photo in use."""
+
+        from config.images import make_thumbnail
+
+        try:
+            self.image.seek(0)
+            try:
+                data = self.image.read()
+            finally:
+                self.image.seek(0)
+            self.thumbnail = make_thumbnail(data)
+        except Exception:
+            logger.exception(
+                "Could not build a thumbnail for listing photo %s",
+                self.image.name,
+            )
+
     def __str__(self):
         return f"{self.listing.title} photo {self.position}"
 
 
 @receiver(post_delete, sender=ListingImage)
 def delete_listing_image_file(sender, instance, **kwargs):
-    """Remove the stored object only after the row deletion commits."""
+    """Remove the stored objects only after the row deletion commits."""
 
-    name = instance.image.name
-    if not name:
-        return
     storage = instance.image.storage
-    transaction.on_commit(lambda: storage.delete(name), robust=True)
+    names = [instance.image.name]
+    if instance.thumbnail:
+        names.append(instance.thumbnail.name)
+    for name in names:
+        if not name:
+            continue
+        transaction.on_commit(
+            lambda name=name: storage.delete(name),
+            robust=True,
+        )
 
 
 class ListingLike(models.Model):

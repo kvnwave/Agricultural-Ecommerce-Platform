@@ -1,4 +1,5 @@
 import os
+from html.parser import HTMLParser
 from unittest import mock
 
 from django.conf import settings
@@ -22,6 +23,49 @@ from config.database import (
     uses_transaction_pooler,
 )
 from config.storage import supabase_storage_options
+
+class _FlashStackParser(HTMLParser):
+    """Collect notification items and whether each sits inside the stack."""
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.depth = 0
+        self.stacks = 0
+        self.items = []
+
+    def handle_starttag(self, tag, attrs):
+        if tag != "div":
+            return
+        attributes = dict(attrs)
+        if attributes.get("id") == "flash-stack":
+            self.stacks += 1
+            self.depth = 1
+            return
+        inside = self.depth > 0
+        if inside:
+            self.depth += 1
+        if "data-flash" in attributes:
+            self.items.append(
+                {
+                    "level": attributes.get("data-flash-level"),
+                    "role": attributes.get("role"),
+                    "inside_stack": inside,
+                }
+            )
+
+    def handle_endtag(self, tag):
+        if tag == "div" and self.depth:
+            self.depth -= 1
+
+
+def flash_stack_state(html):
+    """Return ``(stack_count, items)`` for the notifications rendered in html."""
+
+    parser = _FlashStackParser()
+    parser.feed(html)
+    parser.close()
+    return parser.stacks, parser.items
+
 
 POOLER_URL = (
     "postgresql://postgres.project:secret@"
@@ -596,9 +640,10 @@ class ContentSecurityPolicyTests(TestCase):
 
         self.assertIn("default-src 'self'", policy)
         self.assertIn("script-src 'self'", policy)
-        # ``data:`` is the two-factor enrollment QR rendered as an inline SVG.
+        # ``data:`` is the two-factor enrollment QR rendered as an inline SVG;
+        # ``blob:`` is the listing form's local photo previews.
         self.assertIn(
-            "img-src 'self' data: https://*.googleusercontent.com",
+            "img-src 'self' data: blob: https://*.googleusercontent.com",
             policy,
         )
         self.assertIn("object-src 'none'", policy)
@@ -785,3 +830,66 @@ class ChannelLayerSettingsTests(SimpleTestCase):
         output = " ".join(logs.output)
         self.assertIn("127.0.0.1:6379", output)
         self.assertNotIn("supersecret", output)
+
+
+class CompiledNotificationStylesTests(SimpleTestCase):
+    """The built stylesheet must carry the notification and field-error rules.
+
+    A class name in a template styles nothing until `npm run build` has
+    regenerated `static/css_output/output.css`. Reading the committed artifact
+    here fails when it goes stale, and proves the placement, roles and stroke
+    actually reach a browser.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        path = base_settings.BASE_DIR / "static/css_output/output.css"
+        cls.css = path.read_text(encoding="utf-8")
+
+    def block_for(self, selector):
+        index = self.css.find(selector)
+        self.assertNotEqual(index, -1, f"{selector!r} is missing from output.css")
+        opening = self.css.find("{", index)
+        closing = self.css.find("}", opening)
+        return self.css[opening + 1 : closing]
+
+    def test_notification_stack_is_fixed_at_the_top_center(self):
+        block = self.block_for(".flash-stack {")
+        for declaration in (
+            "position: fixed;",
+            "top: 0.75rem;",
+            "left: 50%;",
+            "transform: translateX(-50%);",
+            "z-index: 60;",
+            "pointer-events: none;",
+        ):
+            self.assertIn(declaration, block)
+
+    def test_notification_items_take_pointer_events_from_the_stack(self):
+        self.assertIn("pointer-events: auto;", self.block_for(".flash {"))
+
+    def test_dismiss_button_stays_hidden_until_the_js_class(self):
+        self.assertIn("display: none;", self.block_for(".flash-dismiss {"))
+        self.assertIn(
+            "display: inline-flex;",
+            self.block_for("html.js .flash-dismiss {"),
+        )
+
+    def test_each_level_has_its_own_colour(self):
+        self.assertIn("#DC2626", self.block_for(".flash--error .flash-icon {"))
+        self.assertIn(
+            "var(--color-leaf-deep)",
+            self.block_for(".flash--success .flash-icon {"),
+        )
+        self.assertIn("#B45309", self.block_for(".flash--warning .flash-icon {"))
+
+    def test_invalid_fields_are_stroked_red(self):
+        self.assertIn(
+            "border-color: #DC2626;",
+            self.block_for('.field-error input:not([type="checkbox"])'),
+        )
+        self.assertIn(
+            "border-color: #DC2626;",
+            self.block_for(".field-error .price-toggle"),
+        )

@@ -18,6 +18,9 @@ media/
 # Node
 node_modules/
 
+# Local design notes, not committed
+/docs/
+
 # OS / editors
 .DS_Store
 .idea/

@@ -1,4 +1,5 @@
 from datetime import timedelta
+from decimal import Decimal
 from io import StringIO
 from unittest import mock
 
@@ -10,11 +11,11 @@ from django.utils import timezone
 
 from accounts.forms import ProfileForm
 from accounts.models import Profile, User
-from chat.models import Conversation, Message
+from chat.models import Conversation, Message, Offer
 from listings.models import Category, Listing
 
 from .models import Notification, NotificationDelivery
-from .services import notify_new_message
+from .services import notify_new_message, notify_new_offer
 
 
 def create_user(username, role=Profile.Role.BUYER):
@@ -251,6 +252,57 @@ class SendNotificationEmailsCommandTests(TestCase):
             self.delivery.status,
             NotificationDelivery.Status.PENDING,
         )
+
+
+class OfferNotificationTests(TestCase):
+    def setUp(self):
+        self.farmer, self.buyer, self.listing, self.conversation = create_conversation()
+        self.listing.price = Decimal("100.00")
+        self.listing.save(update_fields=["price"])
+        self.offer = Offer.objects.create(
+            conversation=self.conversation,
+            buyer=self.buyer,
+            unit_price=Decimal("20.00"),
+            unit="kg",
+            listing_price=self.listing.price,
+        )
+
+    def test_low_offer_notification_warns_the_farmer(self):
+        notify_new_offer(self.offer.pk)
+
+        notification = Notification.objects.get()
+        self.assertEqual(notification.recipient, self.farmer)
+        self.assertEqual(notification.actor, self.buyer)
+        self.assertEqual(notification.kind, Notification.Kind.OFFER)
+        self.assertIn("20% of your ₱100.00 asking price", notification.body)
+        self.assertIn("scam", notification.body)
+        self.assertEqual(
+            NotificationDelivery.objects.get().dedupe_key,
+            f"offer:{self.conversation.pk}",
+        )
+
+    def test_offer_email_uses_the_offer_template(self):
+        notify_new_offer(self.offer.pk)
+
+        call_command("send_notification_emails", stdout=StringIO())
+
+        email = mail.outbox[0]
+        self.assertEqual(email.to, [self.farmer.email])
+        self.assertIn("made an offer on your listing", email.body)
+        self.assertIn(str(self.conversation.public_id), email.body)
+
+    def test_message_email_keeps_the_message_template(self):
+        notify_new_message(
+            Message.objects.create(
+                conversation=self.conversation,
+                sender=self.buyer,
+                body="hello",
+            ).pk
+        )
+
+        call_command("send_notification_emails", stdout=StringIO())
+
+        self.assertIn("sent you a message", mail.outbox[0].body)
 
 
 class NotificationsViewTests(TestCase):

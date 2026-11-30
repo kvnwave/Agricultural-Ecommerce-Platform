@@ -16,6 +16,7 @@ A Django marketplace for agricultural products. Farmers post produce listings. B
 | Two-factor authentication (TOTP + recovery codes; required for staff) | Done |
 | Farmer listings: create, edit, delete, up to 5 photos, draft/active/sold-out/archived | Done |
 | Browse, instant search with autocomplete and typo tolerance, filters, saved listings | Done |
+| Listing location suggestions from the PSA PSGC barangay list, with fuzzy matching | Done |
 | Two-level category taxonomy (271 categories) with category pages | Done |
 | Sold-out status with restock note | Done |
 | Buyer/farmer chat over WebSocket | Done |
@@ -64,6 +65,8 @@ npm install
 cp .env.example .env             # then set SECRET_KEY and DEBUG=True
 python manage.py migrate
 python manage.py createcachetable
+python manage.py import_psgc
+python manage.py import_public_markets
 python manage.py createsuperuser
 ```
 
@@ -72,6 +75,49 @@ Generate a secret key:
 ```bash
 python -c "from django.core.management.utils import get_random_secret_key as k; print(k())"
 ```
+
+### Listing location data
+
+The listing form's Location field suggests Philippine places instead of
+searching a public geocoder. The data is the PSA **PSGC 3Q 2026** hierarchy:
+17 regions, 84 provinces, 1,634 cities and municipalities, and 42,036
+barangays, with coordinates and postal codes. Public OSM-based geocoders do
+not carry barangays — Lucena City's "Market View" is not in OpenStreetMap at
+all — so "Marketview Lucena" used to return the city alone. Nominatim also
+forbids autocomplete in its usage policy.
+
+- The rows live in `PhilippinePlace`, loaded from the committed
+  `listings/data/psgc_places.csv.gz` by `python manage.py import_psgc`. Run it
+  after `migrate`; it is idempotent and safe to rerun.
+- The file was generated from the CC-BY-4.0 mirror
+  [open-admin-data/philippines-administrative-divisions](https://github.com/open-admin-data/philippines-administrative-divisions)
+  (last updated 2026-09-08), which republishes the PSA PSGC release. Its
+  header comment records the version and licence; the form carries the
+  "Philippine Statistics Authority (PSGC)" attribution.
+
+The "Direct to market" panel reads a second committed snapshot instead of
+calling a geocoder from the browser:
+
+- Public markets live in `PublicMarket`, loaded from
+  `listings/data/public_markets.csv.gz` by
+  `python manage.py import_public_markets`. Run it after `migrate`; it is
+  idempotent and safe to rerun. The data is every `amenity=marketplace`
+  element inside the Philippines from OpenStreetMap (c) OpenStreetMap
+  contributors, ODbL.
+- The panel anchors on the typed Location, resolved against the PSGC table,
+  and shows the nearest markets within 25 km (widening once to 50 km). No
+  browser geolocation and no live Overpass call, so the answer is immediate
+  and does not depend on a third party being up.
+- To refresh the snapshot deliberately, run
+  `python manage.py import_public_markets --fetch --save`; it takes a couple of
+  minutes against Overpass and rewrites the committed CSV. Do not run it during
+  a deploy.
+- Matching is in `listings/locations.py`: prefix, substring, and one-edit typo
+  tolerance over whole words, plus a space-stripped comparison so
+  "marketview" matches "Market View". Every query token must match the name
+  or a parent, so "marketview lucena" narrows instead of widening.
+- An empty table is supported: the endpoint returns no suggestions and the
+  field stays free text.
 
 ## Run
 
@@ -300,7 +346,7 @@ Removal is permanent, including the stored photos.
 1. Set `DEBUG=False`, a unique `SECRET_KEY`, `ALLOWED_HOSTS`, and `CSRF_TRUSTED_ORIGINS`. If the app sits behind a proxy that terminates TLS, set `TRUST_X_FORWARDED_PROTO=True` and make the proxy **replace** `X-Forwarded-Proto` with its own scheme; a forwarded client value would let plain HTTP bypass the HTTPS redirect. Leave it off when the app is exposed directly.
 2. Configure `EMAIL_HOST`, `DEFAULT_FROM_EMAIL`, and credentials. allauth sends verification links, so signup fails without working SMTP.
 3. Point `DATABASE_URL` at the Supabase transaction pooler (port 6543) and `DIRECT_URL` at the **Session pooler** string (port 5432). The free tier has no IPv4 add-on and the direct connection is IPv6-only, so the session pooler is the only option that works from an IPv4 host. The web process only ever uses `DATABASE_URL`.
-4. Run migrations on the direct connection: `python manage.py migrate --settings=config.settings_direct`.
+4. Run migrations on the direct connection: `python manage.py migrate --settings=config.settings_direct`. Then load the committed snapshots on the same direct connection: `python manage.py import_psgc --settings=config.settings_direct` and `python manage.py import_public_markets --settings=config.settings_direct`. Both are idempotent; without them the Location autocomplete and the "Direct to market" panel render their empty states.
 5. Create the shared cache table on the direct connection: `python manage.py createcachetable --settings=config.settings_direct`. allauth's login throttles use it.
 6. Configure `SUPABASE_S3_*` so uploads persist. The app filesystem is disposable.
 7. Change the default `example.com` row in **Admin → Sites** to your domain.

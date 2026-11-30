@@ -40,6 +40,19 @@ def tokenize(query):
     return normalize(query).split()
 
 
+def compact(text):
+    """Normalized text with every non-alphanumeric character removed.
+
+    Place names are written both ways in the wild: "Market View" on the PSGC
+    list, "Marketview" as people type it. Comparing compact forms makes those
+    the same string without loosening the word-based scoring elsewhere.
+    """
+
+    return "".join(
+        character for character in normalize(text) if character.isalnum()
+    )
+
+
 def _word_score(token, word):
     """Score one token against one word of a candidate, best match wins."""
 
