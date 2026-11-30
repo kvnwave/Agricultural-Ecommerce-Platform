@@ -35,7 +35,7 @@ from django.core.cache import cache
 from django.http import HttpResponse
 from django.urls import reverse
 
-from config.throttling import security_logger
+from config.throttling import client_address, security_logger
 
 # Bound on the in-process fallback table, so a cache outage cannot make it
 # unbounded. Reaching it evicts the entries closest to expiry.
@@ -60,22 +60,11 @@ def _is_exempt(path):
     return path.startswith(_exempt_prefixes)
 
 
-def _client_address(request):
-    """The client address, trusting ``X-Forwarded-For`` only behind a proxy."""
-
-    remote = request.META.get("REMOTE_ADDR") or "unknown"
-    if not getattr(settings, "TRUST_X_FORWARDED_PROTO", False):
-        return remote
-    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
-    hops = [hop.strip() for hop in forwarded.split(",") if hop.strip()]
-    return hops[-1] if hops else remote
-
-
 def _identity(request):
     user = getattr(request, "user", None)
     if user is not None and user.is_authenticated:
         return f"user:{user.pk}"
-    return f"ip:{_client_address(request)}"
+    return f"ip:{client_address(request)}"
 
 
 def _limit(request):

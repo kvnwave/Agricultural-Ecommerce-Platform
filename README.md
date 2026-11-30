@@ -14,12 +14,12 @@ A Django marketplace for agricultural products. Farmers post produce listings. B
 | Profile: display name, photo, notification and Google-avatar preferences | Done |
 | Username change with a 7-day cooldown and full history | Done |
 | Two-factor authentication (TOTP + recovery codes; required for staff) | Done |
-| Farmer listings: create, edit, delete, up to 5 photos, draft/active/sold-out/archived | Done |
+| Farmer listings: create, edit, delete, up to 5 photos, draft/active/sold-out/archived, on-device draft autosave | Done |
 | Browse, instant search with autocomplete and typo tolerance, filters, saved listings | Done |
 | Listing location suggestions from the PSA PSGC barangay list, with fuzzy matching | Done |
 | Two-level category taxonomy (271 categories) with category pages | Done |
 | Sold-out status with restock note | Done |
-| Buyer/farmer chat over WebSocket | Done |
+| Buyer/farmer chat over WebSocket, including price offers | Done |
 | Notifications: in-app + email outbox | Done; SMS deferred |
 | Rate limiting, CSP, and security-event logging | Done |
 | Marketplace frontend templates | Done |
@@ -246,6 +246,7 @@ Social signup goes through `/accounts/social/<provider>/start/<role>/` so the us
 | `/categories/` | Category index (parent categories and subcategories) |
 | `/categories/<public_id>/<slug>/` | One category and its public listings |
 | `/listings/` | Browse and search listings |
+| `/listings/suggest/` | Search autocomplete JSON (`q`) |
 | `/listings/<uuid>/` | Listing detail |
 | `/listings/liked/` | Saved listings |
 | `/listings/mine/` | Farmer dashboard |
@@ -262,6 +263,8 @@ Social signup goes through `/accounts/social/<provider>/start/<role>/` so the us
 | `/chat/<uuid>/` | One conversation with its last 50 messages |
 | `/chat/start/<listing-uuid>/` | Start or reopen a conversation about a listing (POST, buyers) |
 | `/chat/<uuid>/history/` | Message JSON for the browser script (`before`/`after` cursor) |
+| `/chat/<uuid>/offer/` | Send a per-unit price offer (POST, buyer) |
+| `/chat/<uuid>/offer/<offer-uuid>/respond/` | Accept or decline an offer (POST, farmer) |
 | `/notifications/` | Your notifications (login required) |
 | `/healthz/` | Dependency-free liveness check |
 | `/control-panel/` | Django admin (staff; path configurable) |
@@ -331,7 +334,7 @@ for a visual change.
 python manage.py test --settings=config.settings_test
 ```
 
-The suite runs 381 tests covering models, forms, permissions, search, chat,
+The suite runs 488 tests covering models, forms, permissions, search, chat,
 notifications, rate limiting, and every rendered template.
 
 CI runs that suite, checks for missing migrations, runs `check --deploy` with a production-like environment, verifies `collectstatic`, and audits `requirements.txt` with `pip-audit`. Dependabot and CodeQL are configured in `.github/`.

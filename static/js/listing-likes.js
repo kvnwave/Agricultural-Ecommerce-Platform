@@ -90,6 +90,11 @@
           return;
         }
         current.innerHTML = html;
+        // The refreshed grid's like forms are new elements: htmx only
+        // initializes what it swapped itself, not what a script inserted.
+        if (window.htmx && window.htmx.process) {
+          window.htmx.process(current);
+        }
         if (activeInside) {
           current.focus();
         }
