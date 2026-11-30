@@ -176,7 +176,7 @@ must live under `templates/` and extend `base.html`.
 | `listings/listing_confirm_delete.html` | `listing_delete` | Delete confirmation |
 | `partials/pagination.html` | Browse, saved, dashboard | Expects `page_obj` |
 | `partials/avatar.html` | Profile and seller displays | Expects `avatar_user` or current `user`; `avatar_class` overrides the default `h-10 w-10` |
-| `accounts/accounts.html` | `profile_view` | Profile and avatar upload |
+| `accounts/accounts.html` | `profile_view` | Profile: display name, avatar, email-notification and Google-avatar preferences |
 | `accounts/username_change.html` | `username_change` | Username form and cooldown |
 | `account/base_entrance.html`, `account/base_manage.html` | allauth shells | Extend `base.html` |
 | `account/login.html`, `account/signup.html` | allauth login/signup | Add Google buttons |
@@ -709,11 +709,14 @@ return 405. On success: "Your listing has been deleted." and redirect to
 Context: `form` (`ProfileForm`), `cooldown_ends` (datetime or `None`; always
 `None` for staff).
 
-`ProfileForm` contains only `avatar`. Use `enctype="multipart/form-data"` and
-`{% csrf_token %}`. Success: "Your profile photo was updated." and redirect to
+`ProfileForm` edits `display_name`, `avatar`, `email_notifications`, and
+`show_google_avatar`. Use `enctype="multipart/form-data"` and
+`{% csrf_token %}`. Success: "Your profile was updated." and redirect to
 `profile`. A non-image renders Django's "Upload a valid image..." error with
 status 200. An avatar larger than 5 MiB renders "Choose an image smaller than
 5 MB." Replacing an avatar deletes the old file after the new one commits.
+`POST`s are capped by `PROFILE_UPLOAD_RATE`; over the cap returns a plain-text
+429 and changes nothing.
 
 Useful values:
 
@@ -729,8 +732,10 @@ Useful values:
 {% if cooldown_ends %}{{ cooldown_ends|date:"M j, Y" }}{% endif %}
 ```
 
-Role, phone, location, and notification flags are not editable through any
-frontend form yet.
+Role, phone, and location are not editable through any frontend form yet.
+`sms_notifications` is also not editable: it is a stored preference with no
+sender, so SMS delivery stays deferred. Email notifications and the Google
+avatar opt-in are edited through `ProfileForm`.
 
 Avatar include:
 
