@@ -25,4 +25,5 @@ def asset_versions(request):
     return {
         "css_version": _version("static/css_output/output.css"),
         "js_version": _version("static/js/flash.js"),
+        "draft_js_version": _version("static/js/listing-draft.js"),
     }

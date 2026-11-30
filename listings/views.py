@@ -859,7 +859,13 @@ def listing_create(request):
 
                 form.instance.farmer = request.user
                 form.save()
-            messages.success(request, "Your listing has been created.")
+            # The tag tells the dashboard to forget the on-device draft: the
+            # only path that clears it is a create that actually succeeded.
+            messages.success(
+                request,
+                "Your listing has been created.",
+                extra_tags="listing-created",
+            )
             return redirect("my_listings")
     else:
         limit_message = listing_limit_message(request.user)
