@@ -2050,6 +2050,11 @@ class ListingBrowseTests(TestCase):
 
         self.assertContains(response, "No location squash")
         self.assertContains(response, "Location not set")
+        # A missing location is greyed out and italic so it reads as a
+        # placeholder, not as a real place.
+        self.assertContains(response, "text-mute/60 italic")
+        # One line always: no clamping to two lines in the card.
+        self.assertNotContains(response, "line-clamp-2")
         # The price pill carries the unit so cards are comparable at a glance.
         self.assertContains(response, "₱100.00 / kg")
 
@@ -2060,10 +2065,7 @@ class ListingBrowseTests(TestCase):
         response = self.client.get(reverse("listings"))
         html = response.content.decode()
 
-        slot = (
-            "min-h-8 min-w-0 items-start gap-1 text-xs text-mute "
-            "sm:min-h-4"
-        )
+        slot = "min-h-4 min-w-0 items-center gap-1 text-xs text-mute"
         cards = html.count("group flex h-full flex-col rounded-2xl")
         self.assertGreater(cards, 0)
         # The fixed-height slot is what keeps cards in a row the same size,
