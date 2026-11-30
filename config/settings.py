@@ -179,11 +179,16 @@ CACHES = {
 MARKETPLACE_RATE_LIMITS_ENABLED = True
 LISTING_CREATE_RATE = (20, 60 * 60)
 LIKE_RATE = (120, 60)
+# An offer starts a negotiation; a buyer needs a handful per hour, not a script.
+OFFER_RATE = (20, 60 * 60)
 PROFILE_UPLOAD_RATE = (60, 60 * 60)
 # Search is typed a keystroke at a time, so this allows far more hits than the
 # action limits above. Each typo-tolerant lookup scans up to
 # FUZZY_CANDIDATE_LIMIT rows in Python, which is what makes a cap necessary.
 SEARCH_RATE = (300, 60)
+# The listing form's Location field also looks up a keystroke at a time. Each
+# call scores a bounded PSGC candidate window from the local database.
+LOCATION_SUGGEST_RATE = (300, 60)
 
 # App-wide request cap enforced by config.ratelimit on every request, including
 # pages and 404s no view throttles. It is a backstop for a missing edge limit,
@@ -303,6 +308,7 @@ TEMPLATES = [
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
                 'notifications.context_processors.unread_count',
+                'config.context_processors.asset_versions',
             ],
         },
     },
@@ -428,7 +434,9 @@ if SUPABASE_S3_ENDPOINT:
 # and violations are reported to /csp-report/.
 # "data:" is the two-factor enrollment QR, which allauth renders as an inline
 # SVG data URI. It applies to images only, so it cannot load script.
-csp_image_sources = [CSP.SELF, "data:", "https://*.googleusercontent.com"]
+# "blob:" is the listing form's local photo previews, built from the chosen
+# files with URL.createObjectURL before anything is uploaded.
+csp_image_sources = [CSP.SELF, "data:", "blob:", "https://*.googleusercontent.com"]
 if SUPABASE_S3_ENDPOINT:
     csp_endpoint = urlparse(SUPABASE_S3_ENDPOINT)
     csp_image_sources.append(f"{csp_endpoint.scheme}://{csp_endpoint.netloc}")
@@ -443,11 +451,11 @@ SECURE_CSP = {
     "default-src": [CSP.SELF],
     "script-src": [CSP.SELF, CSP.NONCE],
     "img-src": csp_image_sources,
-    # The listing form geocodes meet-up locations (Nominatim) and finds
-    # nearby markets (Overpass) from the browser.
+    # The listing form's "direct to market" lookup calls Overpass from the
+    # browser. Location suggestions are same-origin (they come from the PSGC
+    # table), so no geocoder belongs in this list.
     "connect-src": [
         CSP.SELF,
-        "https://nominatim.openstreetmap.org",
         "https://overpass-api.de",
     ],
     "object-src": [CSP.NONE],

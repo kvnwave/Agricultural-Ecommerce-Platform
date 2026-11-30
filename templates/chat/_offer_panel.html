@@ -1,0 +1,126 @@
+<section id="offer-panel" class="sticky top-0 z-20 mt-4 rounded-2xl border border-mist bg-paper p-3 shadow-sm"
+         aria-label="Offer">
+  <h2 class="sr-only">Offer</h2>
+
+  {% if accepted_offer %}
+    <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+      <p class="text-sm font-semibold text-ink">
+        Agreed price: ₱{{ accepted_offer.unit_price|floatformat:2 }} / {{ accepted_offer.unit }}
+      </p>
+      <p class="text-xs text-mute">
+        Offer accepted{% if accepted_offer.decided_at %} {{ accepted_offer.decided_at|date:"M j, Y" }}{% endif %}
+      </p>
+    </div>
+  {% else %}
+    {% if latest_offer %}
+      {% if latest_offer.status == 'pending' %}
+        <p class="text-sm font-semibold text-ink">
+          {% if user.pk == conversation.buyer_id %}Your offer{% else %}Offer{% endif %}:
+          ₱{{ latest_offer.unit_price|floatformat:2 }} / {{ latest_offer.unit }}
+        </p>
+        <p class="mt-0.5 text-xs text-mute">
+          {{ declined_count }} of {{ max_declines }} declines used.
+          {% if can_respond %}Accepting finalizes the agreed price.{% else %}Waiting for the seller to respond.{% endif %}
+        </p>
+
+        {% if latest_offer.is_low_offer %}
+          {% if user.pk == conversation.farmer_id %}
+            <p class="mt-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              Caution: ₱{{ latest_offer.unit_price|floatformat:2 }} is {{ latest_offer.price_percent }}% of your ₱{{ latest_offer.listing_price|floatformat:2 }} asking price. Confirm details before accepting.
+            </p>
+          {% else %}
+            <p class="mt-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+              Your offer is {{ latest_offer.price_percent }}% of the asking price. Very low offers are flagged to the seller.
+            </p>
+          {% endif %}
+        {% endif %}
+
+        {% if can_respond %}
+          <div class="mt-2 flex flex-wrap gap-2">
+            <form method="post" action="{% url 'chat_offer_respond' conversation.public_id latest_offer.public_id %}">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="accept">
+              <button type="submit"
+                      class="rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep">
+                Accept offer
+              </button>
+            </form>
+            <form method="post" action="{% url 'chat_offer_respond' conversation.public_id latest_offer.public_id %}">
+              {% csrf_token %}
+              <input type="hidden" name="action" value="decline">
+              <button type="submit"
+                      class="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm font-semibold text-red-600 transition hover:bg-red-100">
+                Decline
+              </button>
+            </form>
+          </div>
+        {% endif %}
+      {% else %}
+        <p class="text-sm font-semibold text-ink">
+          Last offer declined: ₱{{ latest_offer.unit_price|floatformat:2 }} / {{ latest_offer.unit }}
+        </p>
+        <p class="mt-0.5 text-xs text-mute">
+          {{ declined_count }} of {{ max_declines }} declines used. The conversation stays open.
+        </p>
+        {% if latest_offer.is_low_offer and user.pk == conversation.buyer_id %}
+          <p class="mt-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            That offer was {{ latest_offer.price_percent }}% of the asking price. Very low offers are flagged to the seller.
+          </p>
+        {% endif %}
+      {% endif %}
+    {% endif %}
+
+    {% if can_offer %}
+      <form method="post" action="{% url 'chat_offer_create' conversation.public_id %}" class="mt-2">
+        {% csrf_token %}
+        <div class="flex flex-wrap items-end gap-2">
+          <label for="offer-unit-price" class="sr-only">Your price per unit</label>
+          <div class="relative">
+            <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-mute">₱</span>
+            <input id="offer-unit-price" name="unit_price" type="number" min="0.01" step="0.01"
+                   inputmode="decimal" placeholder="0.00" required
+                   {% if request.GET.offer %}autofocus{% endif %}
+                   class="w-40 rounded-xl border border-mist bg-paper py-2 pl-7 pr-3 text-sm text-ink placeholder:text-mute focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
+          </div>
+          {% if conversation.listing %}
+            <span class="pb-2 text-sm text-mute">per {{ conversation.listing.unit }}</span>
+          {% endif %}
+          <button type="submit"
+                  class="rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep">
+            Send offer
+          </button>
+        </div>
+        <p class="mt-1.5 text-xs text-mute">
+          Offers below {{ offer_low_threshold }}% of the asking price are flagged to the seller as unusually low.
+        </p>
+      </form>
+    {% elif not latest_offer %}
+      <p class="text-sm text-mute">
+        {% if user.pk == conversation.farmer_id %}
+          Waiting for the buyer's first offer.
+        {% elif can_offer %}
+          No offer yet. Send one when you are ready to name a price.
+        {% else %}
+          Offers are closed for this listing.
+        {% endif %}
+      </p>
+    {% endif %}
+
+    {% if declined_count >= max_declines and not can_offer and user.pk == conversation.buyer_id %}
+      <p class="mt-1.5 text-xs text-mute">
+        The seller declined {{ max_declines }} offers. You can keep messaging, but no more offers.
+      </p>
+    {% endif %}
+  {% endif %}
+
+  {% if offers|length > 1 %}
+    <ul class="mt-2 space-y-1 border-t border-mist pt-2 text-xs text-mute">
+      {% for offer in offers %}
+        <li>
+          ₱{{ offer.unit_price|floatformat:2 }} / {{ offer.unit }} · {{ offer.get_status_display }}
+          {% if offer.is_low_offer %}· {{ offer.price_percent }}% of asking{% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+</section>

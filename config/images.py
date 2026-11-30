@@ -10,6 +10,10 @@ from PIL import Image, ImageOps, UnidentifiedImageError
 IMAGE_FORMATS = {"JPEG", "PNG", "WEBP"}
 IMAGE_SUFFIXES = {"JPEG": ".jpg", "PNG": ".png", "WEBP": ".webp"}
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
+# Cards render the cover at a few hundred pixels wide. Building that copy at
+# upload keeps a 5 MB original off the browse page; the detail page still
+# serves the full photo.
+THUMBNAIL_SIZE = (400, 400)
 
 
 def scrub_image(upload):
@@ -81,3 +85,40 @@ def scrub_image(upload):
         raise forms.ValidationError("Each photo must be smaller than 5 MB.")
     stem = Path(upload.name).stem or "photo"
     return ContentFile(data, name=f"{stem}{IMAGE_SUFFIXES[image_format]}")
+
+
+def make_thumbnail(data):
+    """Build the card-sized copy of an already-scrubbed photo.
+
+    Takes bytes rather than a file so the caller keeps its own upload or
+    stored object untouched. The format matches the source, so a JPEG stays
+    a JPEG and a transparent PNG keeps its alpha channel.
+    """
+
+    with Image.open(io.BytesIO(data)) as source:
+        image_format = (
+            source.format if source.format in IMAGE_FORMATS else "JPEG"
+        )
+        transposed = ImageOps.exif_transpose(source)
+        try:
+            thumb = transposed.copy()
+        finally:
+            if transposed is not source:
+                transposed.close()
+
+    thumb.thumbnail(THUMBNAIL_SIZE, Image.LANCZOS)
+    if image_format == "JPEG":
+        thumb = thumb.convert("RGB")
+    elif thumb.mode not in {"RGB", "RGBA"}:
+        thumb = thumb.convert("RGBA")
+
+    output = io.BytesIO()
+    options = {"optimize": True}
+    if image_format in {"JPEG", "WEBP"}:
+        options["quality"] = 80
+    thumb.save(output, format=image_format, **options)
+    thumb.close()
+    return ContentFile(
+        output.getvalue(),
+        name=f"thumb{IMAGE_SUFFIXES[image_format]}",
+    )

@@ -54,7 +54,8 @@
     <section class="mt-8 max-w-xl rounded-2xl border border-mist bg-paper p-6 shadow-sm">
       <form method="post" enctype="multipart/form-data" class="space-y-4">
         {% csrf_token %}
-        <div>
+        {% include 'partials/form_errors.html' with form=form %}
+        <div{% if form.display_name.errors %} class="field-error"{% endif %}>
           <label for="{{ form.display_name.id_for_label }}" class="mb-1.5 block text-sm font-medium text-ink">
             {{ form.display_name.label }}
           </label>
@@ -64,10 +65,10 @@
             of your username.
           </p>
           {% for error in form.display_name.errors %}
-            <p class="mt-1.5 text-sm text-red-600">{{ error }}</p>
+            <p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>
           {% endfor %}
         </div>
-        <div>
+        <div{% if form.avatar.errors %} class="field-error"{% endif %}>
           <label for="{{ form.avatar.id_for_label }}" class="mb-1.5 block text-sm font-medium text-ink">
             Profile photo
           </label>
@@ -82,22 +83,22 @@
           {% endwith %}
           {{ form.avatar }}
           {% for error in form.avatar.errors %}
-            <p class="mt-1.5 text-sm text-red-600">{{ error }}</p>
+            <p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>
           {% endfor %}
         </div>
-        <label for="{{ form.email_notifications.id_for_label }}" class="flex items-center gap-2.5 text-sm text-ink">
+        <label for="{{ form.email_notifications.id_for_label }}" class="flex items-center gap-2.5 text-sm text-ink{% if form.email_notifications.errors %} field-error{% endif %}">
           {{ form.email_notifications }}
           <span>{{ form.email_notifications.label }}</span>
         </label>
         {% for error in form.email_notifications.errors %}
-          <p class="mt-1.5 text-sm text-red-600">{{ error }}</p>
+          <p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>
         {% endfor %}
-        <label for="{{ form.show_google_avatar.id_for_label }}" class="flex items-center gap-2.5 text-sm text-ink">
+        <label for="{{ form.show_google_avatar.id_for_label }}" class="flex items-center gap-2.5 text-sm text-ink{% if form.show_google_avatar.errors %} field-error{% endif %}">
           {{ form.show_google_avatar }}
           <span>{{ form.show_google_avatar.label }}</span>
         </label>
         {% for error in form.show_google_avatar.errors %}
-          <p class="mt-1.5 text-sm text-red-600">{{ error }}</p>
+          <p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>
         {% endfor %}
         <button type="submit" class="rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
           Save profile

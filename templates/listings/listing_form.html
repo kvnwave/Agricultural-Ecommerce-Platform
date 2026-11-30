@@ -1,11 +1,12 @@
 {% extends 'base.html' %}
+{% load static %}
 
 {% block title %}{% if is_edit %}Edit listing{% else %}List an item{% endif %}{% endblock %}
 
 {% block content %}
   <main class="px-4 py-8 sm:px-6 lg:px-8">
     <div class="overflow-hidden rounded-2xl border border-mist bg-paper text-ink shadow-sm">
-      <form id="listing-form" method="post" enctype="multipart/form-data" class="divide-y divide-mist">
+      <form id="listing-form" method="post" enctype="multipart/form-data" class="divide-y divide-mist"{% if not is_edit %} data-listing-draft="create" data-listing-draft-user="{{ user.pk }}"{% endif %}>
         {% csrf_token %}
 
         <header class="flex items-center justify-between gap-4 px-5 py-4">
@@ -24,13 +25,31 @@
           <button type="reset" class="shrink-0 text-sm text-mute hover:text-ink">Clear details</button>
         </header>
 
-        {% if form.non_field_errors %}
-          <div class="px-5 py-4 text-sm text-red-600" role="alert">
-            {% for error in form.non_field_errors %}<p>{{ error }}</p>{% endfor %}
+        {% if form.errors %}
+          <div class="px-5 py-4">
+            {% include 'partials/form_errors.html' with form=form %}
           </div>
         {% endif %}
 
+        {# Revealed by static/js/listing-draft.js when this phone holds unsent text. #}
+        <div id="listing-draft-banner" class="hidden px-5 py-4" role="status">
+          <div class="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-leaf/30 bg-leaf/10 px-4 py-3">
+            <p id="listing-draft-message" class="min-w-0 flex-1 text-sm text-ink">We kept what you typed on this phone. Photos aren't saved.</p>
+            <div class="flex shrink-0 gap-2">
+              <button type="button" data-draft-restore
+                      class="rounded-lg bg-leaf px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-leaf-deep">
+                Restore
+              </button>
+              <button type="button" data-draft-discard
+                      class="rounded-lg border border-mist bg-paper px-3 py-1.5 text-xs font-semibold text-ink transition hover:bg-mist">
+                Discard
+              </button>
+            </div>
+          </div>
+        </div>
+
         <section class="px-5 py-6">
+          <div{% if form.images.errors %} class="field-error"{% endif %}>
           <label for="{{ form.images.id_for_label }}"
                  class="block cursor-pointer rounded-xl border-2 border-dashed border-leaf/40 bg-leaf/10 px-4 py-8 text-center">
             <span aria-hidden="true" class="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-leaf/15 text-leaf">
@@ -44,17 +63,20 @@
             <span class="mt-2 block text-xs text-mute">(Up to 5 photos)</span>
             {{ form.images }}
           </label>
-          {% for error in form.images.errors %}<p class="mt-2 text-sm text-red-600">{{ error }}</p>{% endfor %}
+          </div>
+          {% for error in form.images.errors %}<p class="mt-2 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
 
           <ul id="photo-previews" class="mt-4 flex flex-wrap gap-3"></ul>
 
           {% if form.remove_images %}
+            <div{% if form.remove_images.errors %} class="field-error"{% endif %}>
             <ul class="mt-4 flex flex-wrap gap-3">
               {% for image in listing.images.all %}
                 {% for checkbox in form.remove_images %}
                   {% if image.pk|stringformat:"s" == checkbox.data.value|stringformat:"s" %}
                     <li class="relative">
-                      <img src="{{ image.image.url }}" alt="{{ image.alt_text|default:listing.title }}"
+                      <img src="{% if image.thumbnail %}{{ image.thumbnail.url }}{% else %}{{ image.image.url }}{% endif %}"
+                           alt="{{ image.alt_text|default:listing.title }}"
                            class="h-24 w-24 rounded-lg border border-mist object-cover">
                       {% if forloop.parentloop.counter0 == 0 %}
                         <span class="absolute bottom-1 left-1 rounded bg-ink/70 px-1.5 py-0.5 text-[10px] font-semibold tracking-wide text-white">COVER</span>
@@ -76,24 +98,25 @@
                 {% endfor %}
               {% endfor %}
             </ul>
-            {% for error in form.remove_images.errors %}<p class="mt-2 text-sm text-red-600">{{ error }}</p>{% endfor %}
+            </div>
+            {% for error in form.remove_images.errors %}<p class="mt-2 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
           {% endif %}
         </section>
 
         <section class="space-y-4 px-5 py-6">
-          <div>
+          <div{% if form.category.errors %} class="field-error"{% endif %}>
             <label for="{{ form.category.id_for_label }}" class="mb-1.5 block text-sm font-medium">Category</label>
             {{ form.category }}
-            {% for error in form.category.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
+            {% for error in form.category.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
           </div>
 
-          <div>
+          <div{% if form.title.errors %} class="field-error"{% endif %}>
             <label for="{{ form.title.id_for_label }}" class="mb-1.5 block text-sm font-medium">Listing title</label>
             {{ form.title }}
-            {% for error in form.title.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
+            {% for error in form.title.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
           </div>
 
-          <fieldset>
+          <fieldset{% if form.condition.errors %} class="field-error"{% endif %}>
             <legend class="text-sm font-medium">Condition</legend>
             <div class="mt-2 flex flex-wrap gap-2">
               {% for radio in form.condition %}
@@ -103,52 +126,74 @@
                 </label>
               {% endfor %}
             </div>
-            {% for error in form.condition.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
+            {% for error in form.condition.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
           </fieldset>
 
-          <div>
+          <div{% if form.description.errors %} class="field-error"{% endif %}>
             <label for="{{ form.description.id_for_label }}" class="mb-1.5 block text-sm font-medium">Description</label>
             {{ form.description }}
-            {% for error in form.description.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
+            {% for error in form.description.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
           </div>
         </section>
 
         <section class="space-y-4 px-5 py-6">
           <h2 class="text-sm font-semibold">Price</h2>
 
-          <div class="price-toggle relative grid grid-cols-2 gap-1 rounded-full border border-leaf/50 p-1">
+          <div class="price-toggle relative grid grid-cols-2 gap-1 rounded-full border border-leaf/50 p-1{% if form.is_free.errors %} field-error{% endif %}">
             <label for="{{ form.is_free.id_for_label }}" aria-hidden="true"
                    class="for-sale z-10 cursor-pointer rounded-full px-4 py-1.5 text-center text-sm font-medium text-ink">For Sale</label>
             <label for="{{ form.is_free.id_for_label }}"
                    class="for-free z-10 cursor-pointer rounded-full px-4 py-1.5 text-center text-sm font-medium text-ink">For Free</label>
             {{ form.is_free }}
           </div>
-          {% for error in form.is_free.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
+          {% for error in form.is_free.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
 
-          <div class="relative">
+          <div class="relative{% if form.price.errors %} field-error{% endif %}">
             <span aria-hidden="true" class="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-sm text-mute">₱</span>
             {{ form.price }}
           </div>
-          {% for error in form.price.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
+          {% for error in form.price.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
 
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
+            <div{% if form.unit.errors %} class="field-error"{% endif %}>
               <label for="{{ form.unit.id_for_label }}" class="mb-1.5 block text-sm font-medium">Unit</label>
               {{ form.unit }}
-              {% for error in form.unit.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
+              {% for error in form.unit.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
             </div>
-            <div>
+            <div{% if form.stock_quantity.errors %} class="field-error"{% endif %}>
               <label for="{{ form.stock_quantity.id_for_label }}" class="mb-1.5 block text-sm font-medium">Stock quantity</label>
               {{ form.stock_quantity }}
-              {% for error in form.stock_quantity.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
+              {% for error in form.stock_quantity.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
             </div>
+          </div>
+        </section>
+
+        <section class="space-y-4 px-5 py-6">
+          <h2 class="text-sm font-semibold">Location</h2>
+          <div{% if form.meetup_location.errors %} class="field-error"{% endif %}>
+            <label for="{{ form.meetup_location.id_for_label }}" class="mb-1.5 block text-sm font-medium">Location</label>
+            <div class="relative">
+              {{ form.meetup_location }}
+              <svg aria-hidden="true" class="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="11" cy="11" r="8"/>
+                <path d="m21 21-4.3-4.3"/>
+              </svg>
+              <ul id="location-suggestions" class="location-suggestions hidden" role="listbox" aria-label="Location suggestions"></ul>
+            </div>
+            <p class="mt-1 text-xs text-mute">Barangay, city, or municipality where buyers can get the produce. Location data: Philippine Statistics Authority (PSGC).</p>
+            {% for error in form.meetup_location.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
+          </div>
+          <div{% if form.meetup_notes.errors %} class="field-error"{% endif %}>
+            <label for="{{ form.meetup_notes.id_for_label }}" class="mb-1.5 block text-sm font-medium text-mute">Notes for the buyer</label>
+            {{ form.meetup_notes }}
+            {% for error in form.meetup_notes.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
           </div>
         </section>
 
         <section class="space-y-4 px-5 py-6">
           <h2 class="text-sm font-semibold">Deal Method</h2>
 
-          <label for="{{ form.bulk_order.id_for_label }}" class="flex cursor-pointer items-center justify-between gap-4">
+          <label for="{{ form.bulk_order.id_for_label }}" class="flex cursor-pointer items-center justify-between gap-4{% if form.bulk_order.errors %} field-error{% endif %}">
             <span>
               <span class="block text-sm font-medium">Bulk order</span>
               <span class="block text-xs text-mute">Accept larger orders of this produce</span>
@@ -158,66 +203,48 @@
               <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
             </span>
           </label>
-          {% for error in form.bulk_order.errors %}<p class="text-sm text-red-600">{{ error }}</p>{% endfor %}
-
-          <div class="meetup-block">
-            <label for="{{ form.meetup.id_for_label }}" class="flex cursor-pointer items-center justify-between gap-4">
-              <span class="text-sm font-medium">Meet-up</span>
-              <span class="switch shrink-0">
-                {{ form.meetup }}
-                <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
-              </span>
-            </label>
-            {% for error in form.meetup.errors %}<p class="text-sm text-red-600">{{ error }}</p>{% endfor %}
-
-            <div class="meetup-details mt-3 space-y-3">
-              <div>
-                <label for="{{ form.meetup_location.id_for_label }}" class="mb-1.5 block text-sm font-medium">Meet-up location</label>
-                <div class="relative">
-                  {{ form.meetup_location }}
-                  <svg aria-hidden="true" class="pointer-events-none absolute right-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="11" cy="11" r="8"/>
-                    <path d="m21 21-4.3-4.3"/>
-                  </svg>
-                  <ul id="location-suggestions" class="location-suggestions hidden" role="listbox" aria-label="Location suggestions"></ul>
-                </div>
-                <p class="mt-1 text-xs text-mute">Location suggestions are queried from OpenStreetMap.</p>
-                {% for error in form.meetup_location.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
-              </div>
-              <div>
-                <label for="{{ form.meetup_notes.id_for_label }}" class="mb-1.5 block text-sm font-medium text-mute">Add notes</label>
-                {{ form.meetup_notes }}
-                {% for error in form.meetup_notes.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
-              </div>
-            </div>
-          </div>
+          {% for error in form.bulk_order.errors %}<p class="text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
 
           <div class="market-block">
-            <label for="{{ form.direct_to_market.id_for_label }}" class="flex cursor-pointer items-center justify-between gap-4">
+            <label for="{{ form.direct_to_market.id_for_label }}" class="flex cursor-pointer items-center justify-between gap-4{% if form.direct_to_market.errors %} field-error{% endif %}">
               <span class="text-sm font-medium">Direct to market</span>
               <span class="switch shrink-0">
                 {{ form.direct_to_market }}
                 <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
               </span>
             </label>
-            {% for error in form.direct_to_market.errors %}<p class="text-sm text-red-600">{{ error }}</p>{% endfor %}
+            {% for error in form.direct_to_market.errors %}<p class="text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
 
-            <div class="market-note mt-3 rounded-xl border border-mist bg-mist/40 px-4 py-3">
+            <div class="market-note mt-3 rounded-xl border border-mist bg-mist/40 px-4 py-3"
+                 data-selected-markets="{{ form.selected_market_ids|join:',' }}">
               <p class="market-status text-sm text-ink" role="status">Finding markets near you…</p>
-              <ul class="market-list mt-2 space-y-1.5"></ul>
+              <ul class="market-list mt-2 space-y-1.5">
+                {# Saved markets render server-side so they survive a failed POST and a market that is no longer within 50 km. #}
+                {% for market in form.selected_markets %}
+                  <li>
+                    <label class="market-choice">
+                      <input type="checkbox" name="markets" value="{{ market.pk }}" checked>
+                      <span class="market-choice-name">{{ market.name }}</span>
+                      <span class="market-choice-distance"></span>
+                    </label>
+                  </li>
+                {% endfor %}
+              </ul>
+              <p class="market-error mt-2 hidden text-sm text-red-600" role="alert"></p>
+              {% for error in form.markets.errors %}<p class="mt-2 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
               <button type="button" class="market-retry mt-2 hidden rounded-full border border-leaf/60 px-3 py-1 text-xs font-medium text-ink hover:bg-leaf/10">Try again</button>
             </div>
           </div>
 
           <div class="delivery-block">
-            <label for="{{ form.delivery.id_for_label }}" class="flex cursor-pointer items-center justify-between gap-4">
+            <label for="{{ form.delivery.id_for_label }}" class="flex cursor-pointer items-center justify-between gap-4{% if form.delivery.errors %} field-error{% endif %}">
               <span class="text-sm font-medium">Delivery</span>
               <span class="switch shrink-0">
                 {{ form.delivery }}
                 <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
               </span>
             </label>
-            {% for error in form.delivery.errors %}<p class="text-sm text-red-600">{{ error }}</p>{% endfor %}
+            {% for error in form.delivery.errors %}<p class="text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
 
             <p class="delivery-note mt-2 text-xs text-mute">Buyers can request delivery — you'll arrange the drop-off details after purchase.</p>
           </div>
@@ -227,15 +254,15 @@
         <section class="space-y-4 px-5 py-6{% if not is_edit %} hidden{% endif %}">
           <h2 class="text-sm font-semibold">Status</h2>
           <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
+            <div{% if form.status.errors %} class="field-error"{% endif %}>
               <label for="{{ form.status.id_for_label }}" class="mb-1.5 block text-sm font-medium">Listing status</label>
               {{ form.status }}
-              {% for error in form.status.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
+              {% for error in form.status.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
             </div>
-            <div>
+            <div{% if form.status_note.errors %} class="field-error"{% endif %}>
               <label for="{{ form.status_note.id_for_label }}" class="mb-1.5 block text-sm font-medium">Restock note</label>
               {{ form.status_note }}
-              {% for error in form.status_note.errors %}<p class="mt-1.5 text-sm text-red-600">{{ error }}</p>{% endfor %}
+              {% for error in form.status_note.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
             </div>
           </div>
         </section>
@@ -253,6 +280,7 @@
 {% endblock %}
 
 {% block extra_body %}
+  <script src="{% static 'js/listing-draft.js' %}?v={{ draft_js_version }}" defer></script>
   <script nonce="{{ csp_nonce }}">
     (function () {
       var form = document.getElementById('listing-form');
@@ -331,9 +359,12 @@
         }
 
         function chooseSuggestion(item) {
-          locationInput.value = item.display_name;
+          locationInput.value = item.label;
           closeSuggestions();
           locationInput.focus();
+          // The nearby-markets panel listens for a committed location change;
+          // setting .value in script does not fire ``input`` on its own.
+          locationInput.dispatchEvent(new Event('change'));
         }
 
         function renderSuggestions(items) {
@@ -344,7 +375,17 @@
             button.type = 'button';
             button.setAttribute('role', 'option');
             button.id = 'location-suggestion-' + index;
-            button.textContent = item.display_name;
+            button.setAttribute('aria-label', item.label);
+            var place = document.createElement('span');
+            place.className = 'block text-sm font-medium';
+            place.textContent = item.name;
+            button.appendChild(place);
+            if (item.parent) {
+              var parent = document.createElement('span');
+              parent.className = 'block text-xs text-mute';
+              parent.textContent = item.parent;
+              button.appendChild(parent);
+            }
             button.addEventListener('click', function () {
               chooseSuggestion(item);
             });
@@ -362,15 +403,15 @@
             return;
           }
           locationTimer = setTimeout(function () {
-            var url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&countrycodes=ph&limit=5&accept-language=en&q='
-              + encodeURIComponent(query);
-            fetch(url)
+            var url = '{% url "location_suggestions" %}?q=' + encodeURIComponent(query);
+            fetch(url, { headers: { 'Accept': 'application/json' } })
               .then(function (response) {
-                if (!response.ok) throw new Error('nominatim ' + response.status);
+                if (!response.ok) throw new Error('locations ' + response.status);
                 return response.json();
               })
-              .then(function (results) {
+              .then(function (data) {
                 if (locationInput.value.trim() !== query) return;
+                var results = data.suggestions || [];
                 if (!results.length) {
                   closeSuggestions();
                   return;
@@ -422,102 +463,250 @@
       var marketStatus = document.querySelector('.market-status');
       var marketListEl = document.querySelector('.market-list');
       var marketRetry = document.querySelector('.market-retry');
-      var marketsCache = null;
+      var marketNote = document.querySelector('.market-note');
+      var marketError = document.querySelector('.market-error');
+      var marketsTimer = null;
+      var marketsController = null;
+      // Markets ticked before a refresh (typed location, retry) stay ticked
+      // when the same market comes back in the new result set.
+      var pendingChecked = [];
+      var MARKET_TIMEOUT_MS = 8000;
+      var MARKET_REQUIRED_MESSAGE = 'Pick at least one market or turn off Direct to market.';
+      // Saved markets render server-side as checked rows; this list keeps them
+      // checked when the nearby results arrive and stops duplicate rows.
+      var savedMarkets = marketNote && marketNote.getAttribute('data-selected-markets')
+        ? marketNote.getAttribute('data-selected-markets').split(',')
+        : [];
 
       if (marketToggle && marketStatus && marketListEl && marketRetry) {
-        function distanceKm(lat1, lon1, lat2, lon2) {
-          var earth = 6371;
-          var dLat = (lat2 - lat1) * Math.PI / 180;
-          var dLon = (lon2 - lon1) * Math.PI / 180;
-          var a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
-            + Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180)
-            * Math.sin(dLon / 2) * Math.sin(dLon / 2);
-          return earth * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+        function clearMarketError() {
+          if (marketNote) marketNote.classList.remove('market-note-error');
+          if (marketError) {
+            marketError.textContent = '';
+            marketError.classList.add('hidden');
+          }
         }
 
         function showMarketError(message) {
           marketStatus.textContent = message;
-          marketListEl.textContent = '';
+          // Keep the server-rendered saved markets and any tick: a lookup
+          // failure must not drop a selection the farmer already made.
+          pruneMarketRows();
           marketRetry.classList.remove('hidden');
         }
 
-        function renderMarkets(elements, lat, lon) {
-          var unique = [];
-          var seen = {};
-          elements.forEach(function (element) {
-            var name = element.tags && element.tags.name ? element.tags.name.trim() : '';
-            var key = name.toLowerCase();
-            if (!name || seen[key]) return;
-            seen[key] = true;
-            unique.push({ name: name, lat: element.lat, lon: element.lon });
-          });
-          unique.sort(function (a, b) {
-            return distanceKm(lat, lon, a.lat, a.lon) - distanceKm(lat, lon, b.lat, b.lon);
-          });
-          if (!unique.length) {
-            showMarketError('No public markets found within 25 km.');
-            return;
-          }
+        function checkedMarketIds() {
+          return Array.prototype.map.call(
+            marketListEl.querySelectorAll('input[name="markets"]:checked'),
+            function (input) {
+              return input.value;
+            }
+          );
+        }
+
+        function markKeptRow(item) {
+          // A tick that is not part of the current results: keep it (the
+          // farmer chose it and nothing else can restore it) but mark it, so
+          // the list never presents it as a nearby option.
+          var label = item.querySelector('.market-choice');
+          if (label) label.classList.add('market-choice-kept');
+          var distance = item.querySelector('.market-choice-distance');
+          if (distance) distance.textContent = 'picked earlier';
+        }
+
+        function pruneMarketRows() {
+          // Saved rows stay, ticked rows stay, and unticked rows fetched for a
+          // previous location go. A tick survives a refresh that then fails or
+          // returns a different set; it is marked instead of dropped.
+          Array.prototype.forEach.call(
+            marketListEl.querySelectorAll('li'),
+            function (item) {
+              var input = item.querySelector('input[name="markets"]');
+              if (!input) {
+                item.remove();
+                return;
+              }
+              if (savedMarkets.indexOf(input.value) !== -1) return;
+              if (!input.checked) {
+                item.remove();
+                return;
+              }
+              markKeptRow(item);
+            }
+          );
+        }
+
+        function makeMarketRow(market, checked) {
+          var item = document.createElement('li');
+          var label = document.createElement('label');
+          label.className = 'market-choice';
+          var radio = document.createElement('input');
+          radio.type = 'checkbox';
+          radio.name = 'markets';
+          radio.value = market.id;
+          radio.checked = checked;
+          radio.addEventListener('change', clearMarketError);
+          var name = document.createElement('span');
+          name.className = 'market-choice-name';
+          name.textContent = market.name;
+          var distance = document.createElement('span');
+          distance.className = 'market-choice-distance';
+          distance.textContent = market.distance_km == null
+            ? ''
+            : Number(market.distance_km).toFixed(1) + ' km';
+          label.appendChild(radio);
+          label.appendChild(name);
+          label.appendChild(distance);
+          item.appendChild(label);
+          return item;
+        }
+
+        function renderMarkets(markets) {
           marketRetry.classList.add('hidden');
           marketStatus.textContent = 'Markets near you';
-          marketListEl.textContent = '';
-          unique.slice(0, 8).forEach(function (market) {
-            var item = document.createElement('li');
-            item.className = 'flex items-baseline justify-between gap-3';
-            var name = document.createElement('span');
-            name.textContent = market.name;
-            var distance = document.createElement('span');
-            distance.className = 'shrink-0 text-xs text-mute';
-            distance.textContent = distanceKm(lat, lon, market.lat, market.lon).toFixed(1) + ' km';
-            item.appendChild(name);
-            item.appendChild(distance);
-            marketListEl.appendChild(item);
+          // Server-rendered saved rows stay exactly where they are: they are
+          // the choices that must survive a market outside the nearby list.
+          // Checked state is left alone, so a tick made before a refresh is
+          // not thrown away.
+          var shown = {};
+          Array.prototype.forEach.call(
+            marketListEl.querySelectorAll('input[name="markets"]'),
+            function (input) {
+              shown[input.value] = true;
+            }
+          );
+          markets.slice(0, 8).forEach(function (market) {
+            if (shown[String(market.id)]) {
+              var existing = marketListEl.querySelector('input[name="markets"][value="' + market.id + '"]');
+              if (existing && existing.parentElement) {
+                // It is a nearby option again, so it is no longer a kept tick.
+                existing.parentElement.classList.remove('market-choice-kept');
+                var distance = existing.parentElement.querySelector('.market-choice-distance');
+                if (distance) {
+                  distance.textContent = market.distance_km == null
+                    ? ''
+                    : Number(market.distance_km).toFixed(1) + ' km';
+                }
+              }
+              return;
+            }
+            marketListEl.appendChild(makeMarketRow(
+              market,
+              savedMarkets.indexOf(String(market.id)) !== -1 ||
+                pendingChecked.indexOf(String(market.id)) !== -1
+            ));
           });
+        }
+
+        function cancelMarkets() {
+          clearTimeout(marketsTimer);
+          if (marketsController) {
+            marketsController.abort();
+            marketsController = null;
+          }
         }
 
         function loadMarkets() {
+          var value = locationInput ? locationInput.value.trim() : '';
+          cancelMarkets();
           marketRetry.classList.add('hidden');
+          pendingChecked = checkedMarketIds();
+          pruneMarketRows();
+          if (!value) {
+            marketStatus.textContent = 'Add your location to see markets near you.';
+            return;
+          }
+
           marketStatus.textContent = 'Finding markets near you…';
-          marketListEl.textContent = '';
-          if (marketsCache) {
-            renderMarkets(marketsCache.elements, marketsCache.lat, marketsCache.lon);
-            return;
-          }
-          if (!navigator.geolocation) {
-            showMarketError('Your browser does not support location services.');
-            return;
-          }
-          navigator.geolocation.getCurrentPosition(function (position) {
-            var lat = position.coords.latitude;
-            var lon = position.coords.longitude;
-            var query = '[out:json][timeout:15];(node["amenity"="marketplace"](around:25000,'
-              + lat + ',' + lon + ');way["amenity"="marketplace"](around:25000,'
-              + lat + ',' + lon + '););out center 30;';
-            fetch('https://overpass-api.de/api/interpreter', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-              body: 'data=' + encodeURIComponent(query)
+          var controller = new AbortController();
+          marketsController = controller;
+          var timer = setTimeout(function () {
+            if (marketsController === controller) controller.abort();
+          }, MARKET_TIMEOUT_MS);
+          var url = '{% url "nearby_markets" %}?location=' + encodeURIComponent(value);
+
+          fetch(url, {
+            headers: { 'Accept': 'application/json' },
+            signal: controller.signal
+          })
+            .then(function (response) {
+              if (!response.ok) throw new Error('markets ' + response.status);
+              return response.json();
             })
-              .then(function (response) {
-                if (!response.ok) throw new Error('overpass ' + response.status);
-                return response.json();
-              })
-              .then(function (data) {
-                marketsCache = { elements: data.elements || [], lat: lat, lon: lon };
-                renderMarkets(marketsCache.elements, lat, lon);
-              })
-              .catch(function () {
-                showMarketError("Couldn't load nearby markets right now.");
-              });
-          }, function () {
-            showMarketError('Allow location access to see markets near you.');
-          }, { timeout: 10000, maximumAge: 300000 });
+            .then(function (data) {
+              clearTimeout(timer);
+              if (marketsController !== controller) return;
+              marketsController = null;
+              if (locationInput && locationInput.value.trim() !== value) return;
+              if (!data.location) {
+                showMarketError("We don't recognise that location yet. Pick one from the list.");
+                return;
+              }
+              var markets = data.markets || [];
+              if (!markets.length) {
+                if (savedMarkets.length) {
+                  marketStatus.textContent = 'Saved markets';
+                } else {
+                  showMarketError('No public markets mapped within ' + (data.radius_km || 50) + ' km.');
+                }
+                return;
+              }
+              renderMarkets(markets);
+            })
+            .catch(function () {
+              clearTimeout(timer);
+              if (marketsController !== controller) return;
+              marketsController = null;
+              showMarketError("Couldn't load nearby markets right now.");
+            });
         }
 
         marketToggle.addEventListener('change', function () {
-          if (marketToggle.checked) loadMarkets();
+          if (marketToggle.checked) {
+            loadMarkets();
+          } else {
+            cancelMarkets();
+            clearMarketError();
+            marketRetry.classList.add('hidden');
+            marketStatus.textContent = 'Finding markets near you…';
+            // Rows stay in the DOM: the panel is hidden while the toggle is
+            // off, and turning it back on must not lose the saved selection.
+          }
         });
         marketRetry.addEventListener('click', loadMarkets);
+
+        if (locationInput) {
+          // A committed location (typed and blurred, or picked from the
+          // autocomplete) refreshes the list; typing only refreshes after a
+          // pause, so one cluster of keystrokes is one request.
+          locationInput.addEventListener('change', function () {
+            if (marketToggle.checked) loadMarkets();
+          });
+          locationInput.addEventListener('input', function () {
+            if (!marketToggle.checked) return;
+            clearTimeout(marketsTimer);
+            marketsTimer = setTimeout(loadMarkets, 400);
+          });
+        }
+
+        // The server rule is the real gate; this only saves a round trip and
+        // points the farmer at the choice instead of a page of form errors.
+        form.addEventListener('submit', function (event) {
+          if (!marketToggle.checked) return;
+          if (marketListEl.querySelector('input[name="markets"]:checked')) return;
+          event.preventDefault();
+          if (marketError) {
+            marketError.textContent = MARKET_REQUIRED_MESSAGE;
+            marketError.classList.remove('hidden');
+          }
+          if (marketNote) {
+            marketNote.classList.add('market-note-error');
+            marketNote.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+          marketToggle.focus();
+        });
+
+        if (marketToggle.checked) loadMarkets();
       }
     })();
   </script>

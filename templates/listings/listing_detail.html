@@ -22,16 +22,24 @@
           {% endif %}
         {% endwith %}
 
-        {% if listing.images.count > 1 %}
+        {% if listing.images.all|length > 1 %}
+          {# The cover is already above, so the strip starts with the second photo. #}
           <ul class="mt-3 flex flex-wrap gap-3">
             {% for image in listing.images.all %}
-              <li>
-                <img
-                  src="{{ image.image.url }}"
-                  alt="{{ image.alt_text|default:listing.title }}"
-                  class="h-20 w-20 rounded-xl border border-mist object-cover"
-                >
-              </li>
+              {% if not forloop.first %}
+                <li>
+                  <a href="{{ image.image.url }}" target="_blank" rel="noopener"
+                     title="View photo at full size"
+                     class="block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+                    <img
+                      src="{% if image.thumbnail %}{{ image.thumbnail.url }}{% else %}{{ image.image.url }}{% endif %}"
+                      alt="{{ image.alt_text|default:listing.title }}"
+                      class="h-20 w-20 rounded-xl border border-mist object-cover transition hover:border-leaf"
+                    >
+                    <span class="sr-only">View photo {{ forloop.counter }} at full size</span>
+                  </a>
+                </li>
+              {% endif %}
             {% endfor %}
           </ul>
         {% endif %}
@@ -43,6 +51,16 @@
             <h1 class="text-h3 font-semibold text-ink">{{ listing.title }}</h1>
             <p class="mt-1 text-sm text-mute">
               {{ listing.category.name }} · {{ listing.get_condition_display }}
+            </p>
+            <p class="mt-1 flex items-start gap-1 text-sm text-mute">
+              <svg aria-hidden="true" class="mt-0.5 h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/>
+                <circle cx="12" cy="10" r="3"/>
+              </svg>
+              <span>
+                {% if listing.meetup_location %}{{ listing.meetup_location }}{% else %}<span class="text-mute/60 italic">Location not set</span>{% endif %}
+                {% if listing.meetup_notes %}<span class="block text-xs">{{ listing.meetup_notes }}</span>{% endif %}
+              </span>
             </p>
           </div>
 
@@ -83,19 +101,13 @@
 
         <h2 class="mt-6 text-h5 font-semibold text-ink">Deal methods</h2>
         <ul class="mt-2 space-y-1 text-sm text-ink/70">
-          {% if listing.meetup %}
-            <li>
-              Meet-up{% if listing.meetup_location %}: {{ listing.meetup_location }}{% endif %}
-              {% if listing.meetup_notes %}— {{ listing.meetup_notes }}{% endif %}
-            </li>
-          {% endif %}
           {% if listing.direct_to_market %}
-            <li>Direct to market</li>
+            <li>Direct to market{% if listing.markets.all %} — {% for market in listing.markets.all %}{{ market.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</li>
           {% endif %}
           {% if listing.delivery %}
             <li>Delivery</li>
           {% endif %}
-          {% if not listing.meetup and not listing.direct_to_market and not listing.delivery %}
+          {% if not listing.direct_to_market and not listing.delivery %}
             <li>Contact the farmer to arrange pickup.</li>
           {% endif %}
         </ul>
@@ -106,19 +118,32 @@
             {{ listing.farmer.profile.public_name }}
           </p>
           {% if user.is_authenticated %}
-            {% if can_like and not is_owner and user.profile.role == 'buyer' %}
-              <form method="post" action="{% url 'chat_start' listing.public_id %}" class="mt-3">
-                {% csrf_token %}
-                <button type="submit"
-                        class="rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep">
-                  Message seller
-                </button>
-              </form>
+            {% if can_message %}
+              <div class="mt-3 flex flex-wrap gap-2">
+                <form method="post" action="{% url 'chat_start' listing.public_id %}">
+                  {% csrf_token %}
+                  <button type="submit"
+                          class="rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep">
+                    Message seller
+                  </button>
+                </form>
+                <form method="post" action="{% url 'chat_start' listing.public_id %}">
+                  {% csrf_token %}
+                  <input type="hidden" name="intent" value="offer">
+                  <button type="submit"
+                          class="rounded-xl border border-leaf bg-paper px-4 py-2 text-sm font-semibold text-leaf-deep transition hover:bg-leaf/10">
+                    Make an offer
+                  </button>
+                </form>
+              </div>
             {% endif %}
           {% else %}
-            <p class="mt-3">
+            <p class="mt-3 flex flex-wrap gap-x-4 gap-y-1">
               <a href="{% url 'account_login' %}?next={{ request.path|urlencode }}" class="text-leaf-deep underline hover:text-leaf">
                 Log in to message the seller
+              </a>
+              <a href="{% url 'account_login' %}?next={{ request.path|urlencode }}" class="text-leaf-deep underline hover:text-leaf">
+                Log in to make an offer
               </a>
             </p>
           {% endif %}

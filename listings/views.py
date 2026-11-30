@@ -1,3 +1,4 @@
+import math
 from datetime import timedelta
 from functools import wraps
 from urllib.parse import urlencode
@@ -29,9 +30,10 @@ from django.views.decorators.http import require_http_methods, require_POST
 from accounts.models import Profile, User
 from config.throttling import allow as allow_request
 
+from . import locations as places
 from . import search as fuzzy
 from .forms import ListingForm, photo_total_error
-from .models import Category, Listing, ListingLike
+from .models import Category, Listing, ListingLike, PublicMarket
 
 PUBLIC_LISTING_STATUSES = (Listing.Status.ACTIVE, Listing.Status.SOLD_OUT)
 LISTINGS_PER_PAGE = 24
@@ -42,6 +44,16 @@ SUGGESTION_LIMIT = 8
 # nothing. Growing past this needs a trigram index, not a bigger window.
 FUZZY_CANDIDATE_LIMIT = 1000
 SEARCH_BANNER_COUNT = 3
+LOCATION_QUERY_MAX_LENGTH = 100
+LOCATION_MIN_QUERY_LENGTH = 2
+MARKET_QUERY_MAX_LENGTH = 255
+# Nearby markets are straight-line distances from the typed location. The
+# first radius covers a municipality; when a rural location has nothing mapped
+# that close, one wider pass answers instead of an empty panel.
+MARKET_RADIUS_KM = 25
+MARKET_WIDE_RADIUS_KM = 50
+MARKET_RESULT_LIMIT = 8
+MARKET_KM_PER_DEGREE = 111.0
 
 
 def client_identity(request):
@@ -384,6 +396,159 @@ def listing_suggestions(request):
     )
 
 
+@login_required
+@require_http_methods(["GET"])
+def location_suggestions(request):
+    """JSON place suggestions for the listing form's Location field.
+
+    Searches the PSA PSGC list (``listings/locations.py``) rather than a
+    public geocoder: those carry cities but not barangays -- Lucena's Market
+    View is missing from OpenStreetMap entirely -- and Nominatim's usage
+    policy forbids autocomplete. Login-gated because only a signed-in farmer
+    reaches the form, so this can never become an open proxy.
+    """
+
+    query = (request.GET.get("q") or "").strip()[:LOCATION_QUERY_MAX_LENGTH]
+    if len(query) < LOCATION_MIN_QUERY_LENGTH:
+        return JsonResponse({"query": query, "suggestions": []})
+
+    limit, window = settings.LOCATION_SUGGEST_RATE
+    if not allow_request(
+        "location-suggest",
+        client_identity(request),
+        limit=limit,
+        window=window,
+    ):
+        response = JsonResponse(
+            {
+                "query": query,
+                "suggestions": [],
+                "detail": "Too many lookups. Try again in a minute.",
+            },
+            status=429,
+        )
+        response["Retry-After"] = str(window)
+        return response
+
+    return JsonResponse(
+        {"query": query, "suggestions": places.suggest_locations(query)}
+    )
+
+
+def _distance_km(lat1, lon1, lat2, lon2):
+    """Great-circle distance in kilometres between two WGS84 points."""
+
+    earth = 6371.0
+    d_lat = math.radians(lat2 - lat1)
+    d_lon = math.radians(lon2 - lon1)
+    a = (
+        math.sin(d_lat / 2) ** 2
+        + math.cos(math.radians(lat1))
+        * math.cos(math.radians(lat2))
+        * math.sin(d_lon / 2) ** 2
+    )
+    return earth * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+
+
+def _markets_near(latitude, longitude, radius_km):
+    """Closest public markets within ``radius_km``, nearest first."""
+
+    # A bounding box keeps the scan small and uses the lat/lon index; the
+    # haversine pass then drops the corners of the box and produces the sort.
+    lat_delta = radius_km / MARKET_KM_PER_DEGREE
+    lon_delta = radius_km / (
+        MARKET_KM_PER_DEGREE * max(math.cos(math.radians(latitude)), 0.01)
+    )
+    candidates = PublicMarket.objects.filter(
+        latitude__gte=latitude - lat_delta,
+        latitude__lte=latitude + lat_delta,
+        longitude__gte=longitude - lon_delta,
+        longitude__lte=longitude + lon_delta,
+    )
+
+    found = []
+    for market in candidates:
+        distance = _distance_km(
+            latitude,
+            longitude,
+            float(market.latitude),
+            float(market.longitude),
+        )
+        if distance <= radius_km:
+            found.append((distance, market))
+    found.sort(key=lambda item: (round(item[0], 3), item[1].name))
+    return found[:MARKET_RESULT_LIMIT]
+
+
+@login_required
+@require_http_methods(["GET"])
+def nearby_markets(request):
+    """JSON public markets nearest the typed listing location.
+
+    The location field is required and already resolves against the PSA PSGC
+    list, so its row supplies the anchor. Markets come from this app's
+    ``PublicMarket`` table (a committed OpenStreetMap snapshot), never from a
+    live Overpass call: the same query used to take around 30 seconds from the
+    browser and could fail outright. Login-gated for the same reason as
+    ``location_suggestions`` -- only a farmer reaches the form, so this cannot
+    become an open proxy.
+    """
+
+    query = (request.GET.get("location") or "").strip()[
+        :MARKET_QUERY_MAX_LENGTH
+    ]
+    payload = {
+        "query": query,
+        "location": None,
+        "radius_km": MARKET_RADIUS_KM,
+        "markets": [],
+    }
+    if len(query) < LOCATION_MIN_QUERY_LENGTH:
+        return JsonResponse(payload)
+
+    limit, window = settings.LOCATION_SUGGEST_RATE
+    if not allow_request(
+        "location-markets",
+        client_identity(request),
+        limit=limit,
+        window=window,
+    ):
+        payload["detail"] = "Too many lookups. Try again in a minute."
+        response = JsonResponse(payload, status=429)
+        response["Retry-After"] = str(window)
+        return response
+
+    place = places.resolve_location(query)
+    if place is None or place.latitude is None or place.longitude is None:
+        return JsonResponse(payload)
+
+    latitude = float(place.latitude)
+    longitude = float(place.longitude)
+    radius = MARKET_RADIUS_KM
+    found = _markets_near(latitude, longitude, radius)
+    if not found:
+        radius = MARKET_WIDE_RADIUS_KM
+        found = _markets_near(latitude, longitude, radius)
+
+    payload["location"] = {
+        "label": place.label,
+        "latitude": latitude,
+        "longitude": longitude,
+    }
+    payload["radius_km"] = radius
+    payload["markets"] = [
+        {
+            "id": market.pk,
+            "name": market.name,
+            "distance_km": round(distance, 1),
+            "latitude": float(market.latitude),
+            "longitude": float(market.longitude),
+        }
+        for distance, market in found
+    ]
+    return JsonResponse(payload)
+
+
 def category_index(request):
     """Public index of parent categories with their subcategories."""
 
@@ -463,7 +628,7 @@ def listing_detail(request, public_id):
         with_likes_total(
             Listing.objects.select_related(
                 "category", "farmer__profile"
-            ).prefetch_related("images")
+            ).prefetch_related("images", "markets")
         ),
         public_id=public_id,
     )
@@ -491,6 +656,14 @@ def listing_detail(request, public_id):
             "listing": listing,
             "is_owner": is_owner,
             "can_like": listing.is_public
+            and listing.farmer.is_active
+            and not is_owner,
+            # Starting a conversation is a buyer action (chat_start enforces
+            # the same rule); keeping it apart from can_like means the Like
+            # gate can never hide the Message and Offer buttons.
+            "can_message": request.user.is_authenticated
+            and request.user.profile.role == Profile.Role.BUYER
+            and listing.is_public
             and listing.farmer.is_active
             and not is_owner,
             "is_liked": is_liked,
@@ -563,10 +736,13 @@ def listing_like_toggle(request, public_id):
     else:
         is_liked = not exists
 
+    self_save_blocked = False
     if is_liked:
         if listing.farmer_id == request.user.id:
             is_liked = exists
-            messages.error(request, "You cannot save your own listing.")
+            # The htmx response carries the message instead: only the like
+            # control is swapped, so no page renders a stored message there.
+            self_save_blocked = True
         elif not (listing.is_public and listing.farmer.is_active):
             raise Http404("Listing is not available.")
         elif not exists:
@@ -580,7 +756,7 @@ def listing_like_toggle(request, public_id):
     listing.likes_total = listing.likes.count()
 
     if request.headers.get("HX-Request") == "true":
-        return render(
+        response = render(
             request,
             "listings/_like_button.html",
             {
@@ -589,6 +765,15 @@ def listing_like_toggle(request, public_id):
                 "compact": request.POST.get("compact") == "1",
             },
         )
+        if self_save_blocked:
+            # static/js/flash.js shows this in the standard notification slot.
+            # The header value stays ASCII; responses encode headers as Latin-1.
+            response["X-Flash-Message"] = "You cannot save your own listing."
+            response["X-Flash-Level"] = "error"
+        return response
+
+    if self_save_blocked:
+        messages.error(request, "You cannot save your own listing.")
 
     return redirect(
         _safe_destination(
@@ -626,9 +811,17 @@ def liked_listings(request):
         request.GET.get("page")
     )
 
+    # After a save toggle the saved page refetches this block, so the grid,
+    # its pagination and the empty state stay server-rendered.
+    template = (
+        "listings/_saved_results.html"
+        if request.headers.get("X-Saved-Fragment") == "1"
+        else "listings/liked_listings.html"
+    )
+
     return render(
         request,
-        "listings/liked_listings.html",
+        template,
         {
             "page_obj": page_obj,
             "listings": page_obj.object_list,
@@ -666,7 +859,13 @@ def listing_create(request):
 
                 form.instance.farmer = request.user
                 form.save()
-            messages.success(request, "Your listing has been created.")
+            # The tag tells the dashboard to forget the on-device draft: the
+            # only path that clears it is a create that actually succeeded.
+            messages.success(
+                request,
+                "Your listing has been created.",
+                extra_tags="listing-created",
+            )
             return redirect("my_listings")
     else:
         limit_message = listing_limit_message(request.user)

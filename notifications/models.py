@@ -12,6 +12,7 @@ class Notification(models.Model):
 
     class Kind(models.TextChoices):
         MESSAGE = "message", "New message"
+        OFFER = "offer", "New offer"
 
     recipient = models.ForeignKey(
         settings.AUTH_USER_MODEL,

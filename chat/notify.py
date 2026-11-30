@@ -9,3 +9,11 @@ def notify_new_message(message_id):
     from notifications.services import notify_new_message as create_notification
 
     return create_notification(message_id)
+
+
+def notify_new_offer(offer_id):
+    """Create the seller's notification for a buyer's price proposal."""
+
+    from notifications.services import notify_new_offer as create_offer_notification
+
+    return create_offer_notification(offer_id)
