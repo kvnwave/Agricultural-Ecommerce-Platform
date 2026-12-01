@@ -355,6 +355,26 @@ def broadcast_message(conversation_pk, message, *, kind=None):
         logger.exception("Could not broadcast chat message %s", message.pk)
 
 
+def broadcast_offer_update(conversation_pk):
+    """Ask an open thread to refetch the offer panel; never fail the action.
+
+    Sending an offer appends no chat message, so there is no body to push. The
+    frame only says "the panel changed"; the client fetches the fragment, which
+    is the only place that knows the new state (pending offer, decline counter).
+    """
+
+    layer = get_channel_layer()
+    if layer is None:
+        return
+    try:
+        async_to_sync(layer.group_send)(
+            f"chat_{conversation_pk}",
+            {"type": "chat.message", "payload": {"type": "offer"}},
+        )
+    except Exception:
+        logger.exception("Could not broadcast offer update for %s", conversation_pk)
+
+
 @login_required
 @require_POST
 def chat_offer_create(request, public_id):
@@ -411,6 +431,9 @@ def chat_offer_create(request, public_id):
             listing_price=None if listing.is_free else listing.price,
         )
         transaction.on_commit(lambda: notify_new_offer(offer.pk))
+
+    # The seller's open thread must see the new offer without a reload.
+    broadcast_offer_update(conversation.pk)
 
     messages.success(request, "Your offer was sent to the seller.")
     return redirect(thread_url)

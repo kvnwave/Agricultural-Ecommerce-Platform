@@ -191,6 +191,8 @@ LIKE_RATE = (120, 60)
 # An offer starts a negotiation; a buyer needs a handful per hour, not a script.
 OFFER_RATE = (20, 60 * 60)
 PROFILE_UPLOAD_RATE = (60, 60 * 60)
+# Follow is a deliberate action, not a browse; a change a second is plenty.
+FOLLOW_RATE = (60, 60)
 # A review follows one completed deal, so a handful per ten minutes is plenty.
 REVIEW_RATE = (5, 600)
 # Search is typed a keystroke at a time, so this allows far more hits than the

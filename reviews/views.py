@@ -14,6 +14,20 @@ from .forms import ReviewForm
 from .models import Review
 
 
+def _reviewer_role(offer, user):
+    """This deal's heading for ``user``, or the offer's 404 if they are outside it.
+
+    `Review.role_for` raises rather than guess a role. The view turns that into
+    the same 404 a stranger gets, so an impossible state cannot become a 500 and
+    cannot file a review under a role nobody held.
+    """
+
+    try:
+        return Review.role_for(offer, user)
+    except ValueError as error:
+        raise Http404("Offer not found.") from error
+
+
 @login_required
 @require_http_methods(["GET", "POST"])
 def review_create(request, offer_public_id):
@@ -45,6 +59,7 @@ def review_create(request, offer_public_id):
         return redirect(thread_url)
 
     reviewee = conversation.other_party(request.user)
+    reviewer_role = _reviewer_role(offer, request.user)
     if request.method == "POST":
         limit, window = settings.REVIEW_RATE
         if not allow_request(
@@ -63,7 +78,7 @@ def review_create(request, offer_public_id):
             review.offer = offer
             review.reviewer = request.user
             review.reviewee = reviewee
-            review.role = Review.role_for(offer, request.user)
+            review.role = reviewer_role
             try:
                 # A double submit can win the race with the unique constraint;
                 # the save is its own transaction so that failure is contained.
@@ -86,6 +101,6 @@ def review_create(request, offer_public_id):
             "offer": offer,
             "conversation": conversation,
             "reviewee": reviewee,
-            "reviewee_role": Review.role_for(offer, request.user),
+            "reviewee_role": reviewer_role,
         },
     )

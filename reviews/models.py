@@ -77,7 +77,10 @@ class Review(models.Model):
 
         if reviewer.pk == offer.conversation.buyer_id:
             return Review.Role.SELLER
-        return Review.Role.BUYER
+        if reviewer.pk == offer.conversation.farmer_id:
+            return Review.Role.BUYER
+        # Guessing would file a stranger's review under a real heading.
+        raise ValueError("The reviewer is not a party to this offer.")
 
     def __str__(self):
         return f"{self.reviewer} -> {self.reviewee} ({self.rating}/5)"

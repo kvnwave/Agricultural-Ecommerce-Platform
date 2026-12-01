@@ -19,6 +19,7 @@ from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
 from django.db.models import Avg, Count
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.http import (
     Http404,
     HttpResponse,
@@ -205,6 +206,12 @@ def _review_context(user, params):
         # The header and About row show the role this profile represents.
         "profile_rating": primary_row.get("average"),
         "profile_review_count": primary_row.get("total", 0),
+        # Which heading an empty state belongs to, and whether the other role
+        # has something to show, so "no reviews" never contradicts it.
+        "rating_role_label": (
+            "seller" if primary == Review.Role.SELLER else "buyer"
+        ),
+        "other_role_review_count": (summary.get(other) or {}).get("total", 0),
         "review_sections": sections,
         "review_role": active,
         "review_page_obj": active_page,
@@ -343,22 +350,37 @@ def follow_toggle(request, username):
     if farmer.pk == request.user.pk:
         raise PermissionDenied("You cannot follow yourself.")
 
-    # get_or_create keeps a double click from raising the unique constraint.
-    follow, created = Follow.objects.get_or_create(
-        follower=request.user, farmer=farmer
-    )
-    if created:
-        messages.success(
-            request,
-            f"You now follow {farmer.profile.public_name}.",
+    limit, window = settings.FOLLOW_RATE
+    if not allow_request("follow", request.user.pk, limit=limit, window=window):
+        response = HttpResponse(
+            "Too many follow changes. Try again later.", status=429
         )
-    else:
+        response["Retry-After"] = str(window)
+        return response
+
+    # The button submits the state it wants, not "flip", so a double click or a
+    # retried request lands on the same result. A page rendered before the
+    # field existed keeps the old toggle behavior.
+    desired = request.POST.get("follow")
+    follow = Follow.objects.filter(follower=request.user, farmer=farmer).first()
+    name = farmer.profile.public_name
+    if desired == "1" or (desired is None and follow is None):
+        Follow.objects.get_or_create(follower=request.user, farmer=farmer)
+        if follow is None:
+            messages.success(request, f"You now follow {name}.")
+    elif follow is not None:
         follow.delete()
-        messages.info(
-            request,
-            f"You stopped following {farmer.profile.public_name}.",
-        )
-    return redirect("farmer_profile", username=farmer.username)
+        messages.info(request, f"You stopped following {name}.")
+
+    # Stay on the tab the button was clicked from; ignore off-site targets.
+    next_url = request.POST.get("next", "")
+    if not url_has_allowed_host_and_scheme(
+        next_url,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        next_url = reverse("farmer_profile", args=[farmer.username])
+    return redirect(next_url)
 
 
 @login_required

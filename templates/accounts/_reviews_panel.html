@@ -62,7 +62,9 @@
     {% endif %}
   {% else %}
     <p class="mt-4 rounded-2xl border border-dashed border-mist bg-paper px-4 py-8 text-center text-sm text-mute">
-      {% if is_owner %}
+      {% if review_sections|length > 1 %}
+        No {{ review_role }} reviews yet.
+      {% elif is_owner %}
         You have not received any reviews yet.
       {% else %}
         This seller has no reviews yet.

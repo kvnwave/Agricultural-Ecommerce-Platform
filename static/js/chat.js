@@ -180,6 +180,9 @@
         if (data.kind === "offer") {
           refreshOfferPanel();
         }
+      } else if (data.type === "offer") {
+        // A new offer carries no message: only the panel changed.
+        refreshOfferPanel();
       } else if (data.type === "error") {
         setStatus(
           data.code === "rate_limited" ? "Slow down." : "Message not sent."

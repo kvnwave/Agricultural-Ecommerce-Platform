@@ -303,7 +303,10 @@ must live under `templates/` and extend `base.html`.
   only when reviews already exist in it, so a buyer who was rated and later
   started selling keeps both headings.
 - `Follow` stores (follower, farmer) once. It never sends a notification: its
-  only effect is the browse ordering above.
+  only effect is the browse ordering above. The button submits the state it
+  wants (`follow=1` / `follow=0`) rather than a flip, so a double click cannot
+  undo it; it keeps the tab through a validated same-origin `next`, and it is
+  capped by `FOLLOW_RATE`.
 
 ### Likes and saved listings
 
@@ -416,7 +419,7 @@ one-off notice.
 | `/listings/<uuid>/delete/` | `listing_delete` | GET, POST | Owner | `listings/listing_confirm_delete.html` |
 | `/accounts/` | `profile` | GET, POST | Signed in | `accounts/accounts.html` |
 | `/farmers/<username>/` | `farmer_profile` | GET | Public | `accounts/public_profile.html` |
-| `/farmers/<username>/follow/` | `follow_toggle` | POST | Signed in, not self | Redirects to `farmer_profile` |
+| `/farmers/<username>/follow/` | `follow_toggle` | POST | Signed in, not self | Redirects to the submitted same-origin `next`, else `farmer_profile` |
 | `/accounts/become-farmer/` | `become_farmer` | POST | Signed in | Redirects to `profile` |
 | `/accounts/username/` | `username_change` | GET, POST | Signed in | `accounts/username_change.html`, or `accounts/_username_dialog.html` for htmx |
 | `/accounts/security/email/` | `security_email` | GET, POST | Signed in | `accounts/_security_email.html` (htmx only) |
@@ -1024,7 +1027,10 @@ mark means never opened and must count every message.
   `#offer-panel`, so an open thread shows the agreed price and the review
   prompt without a reload. The client never reconstructs the panel itself:
   whether "leave a review" shows depends on whether that viewer already
-  reviewed, which only the server knows.
+  reviewed, which only the server knows. Sending an offer appends no chat
+  message, so it sends the same refresh as a bare `{"type": "offer"}` frame,
+  and the server-rendered panel is also the only place that knows a new offer
+  is pending.
 - **WebSocket** `/ws/chat/<uuid>/`: `ChatConsumer`. The sender is always
   `scope["user"]`; 2000-character cap; 5 messages per 5 seconds per connection;
   messages are saved before broadcast; malformed JSON is answered with an error

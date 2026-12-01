@@ -1,4 +1,5 @@
 from decimal import Decimal
+from unittest import mock
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
@@ -222,3 +223,36 @@ class ReviewTests(TestCase):
 
         self.assertContains(response, "As a buyer")
         self.assertEqual(response.context["review_role"], Review.Role.BUYER)
+
+    def test_role_for_rejects_a_bystander(self):
+        with self.assertRaises(ValueError):
+            Review.role_for(self.deal, self.stranger)
+
+    def test_an_unexpected_role_is_a_refusal_not_a_crash(self):
+        self.client.force_login(self.buyer)
+
+        with mock.patch(
+            "reviews.views.Review.role_for", side_effect=ValueError("no party")
+        ):
+            get_response = self.client.get(self.url)
+            post_response = self.client.post(self.url, {"rating": "5"})
+
+        self.assertEqual(get_response.status_code, 404)
+        self.assertEqual(post_response.status_code, 404)
+        self.assertFalse(Review.objects.exists())
+
+    def test_a_seller_with_only_buyer_reviews_names_the_empty_section(self):
+        farmer2 = create_user("farmer2", Profile.Role.FARMER)
+        deal = self.make_deal(self.buyer, farmer2, "Greens")
+        self.review(deal, farmer2, self.buyer, Review.Role.BUYER, rating=4)
+        self.buyer.profile.role = Profile.Role.FARMER
+        self.buyer.profile.save(update_fields=["role"])
+
+        response = self.client.get(
+            reverse("farmer_profile", args=[self.buyer.username]),
+            {"tab": "reviews"},
+        )
+
+        self.assertContains(response, "As a buyer · 1")
+        self.assertContains(response, "No seller reviews yet.")
+        self.assertNotContains(response, "This seller has no reviews yet.")
