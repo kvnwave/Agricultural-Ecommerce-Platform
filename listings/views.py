@@ -312,7 +312,14 @@ def listings_view(request):
         :SEARCH_QUERY_MAX_LENGTH
     ]
     if location_query:
-        listings = listings.filter(meetup_location__icontains=location_query)
+        # A barangay query already matches, because the form stores the whole
+        # "Market View, Lucena City, Quezon" label; resolving through PSGC first
+        # also forgives a typo the raw substring would miss.
+        place = places.match_location(location_query)
+        match = Q(meetup_location__icontains=location_query)
+        if place and place.name.casefold() != location_query.casefold():
+            match |= Q(meetup_location__icontains=place.name)
+        listings = listings.filter(match)
 
     # A price range never matches a free listing, whose price is NULL.
     min_price = parse_price(request.GET.get("min_price"))

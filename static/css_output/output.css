@@ -366,9 +366,6 @@
   .mt-auto {
     margin-top: auto;
   }
-  .mb-1 {
-    margin-bottom: var(--spacing);
-  }
   .mb-1\.5 {
     margin-bottom: calc(var(--spacing) * 1.5);
   }
@@ -889,12 +886,6 @@
       background-color: color-mix(in oklab, var(--color-mist) 40%, transparent);
     }
   }
-  .bg-mist\/50 {
-    background-color: color-mix(in srgb, #E8EDF2 50%, transparent);
-    @supports (color: color-mix(in lab, red, red)) {
-      background-color: color-mix(in oklab, var(--color-mist) 50%, transparent);
-    }
-  }
   .bg-mist\/60 {
     background-color: color-mix(in srgb, #E8EDF2 60%, transparent);
     @supports (color: color-mix(in lab, red, red)) {
@@ -1309,12 +1300,6 @@
   }
   .placeholder\:text-mute::placeholder {
     color: var(--color-mute);
-  }
-  .placeholder\:text-mute\/70::placeholder {
-    color: color-mix(in srgb, #8B8E91 70%, transparent);
-    @supports (color: color-mix(in lab, red, red)) {
-      color: color-mix(in oklab, var(--color-mute) 70%, transparent);
-    }
   }
   .backdrop\:bg-black\/40::backdrop {
     background-color: color-mix(in srgb, #000 40%, transparent);

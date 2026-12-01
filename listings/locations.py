@@ -155,12 +155,29 @@ def resolve_location(value):
     distance from it.
     """
 
+    return match_place(value, require_coordinates=True)
+
+
+def match_location(value):
+    """The place a typed location names, or ``None``.
+
+    Same ranking as ``resolve_location`` without the centroid requirement:
+    browse only compares the canonical name against a stored label, and plenty
+    of barangays have no coordinates.
+    """
+
+    return match_place(value, require_coordinates=False)
+
+
+def match_place(value, require_coordinates):
+    """Score every candidate for ``value`` and return the best place."""
+
     text = " ".join((value or "").split())[:LABEL_MAX_LENGTH]
     tokens = tokenize(text)
     if not tokens:
         return None
 
-    candidates = _candidates(tokens, require_coordinates=True)
+    candidates = _candidates(tokens, require_coordinates=require_coordinates)
     if not candidates:
         return None
 

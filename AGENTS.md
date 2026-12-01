@@ -347,8 +347,15 @@ must live under `templates/` and extend `base.html`.
   `processing`; unknown values are ignored.
 - `pricing` is `free` or `paid`; other values are ignored.
 - `location` is trimmed to 100 characters and matched as a case-insensitive
-  substring of `meetup_location`, so `lucena` finds "Lucena City". It does not
-  search the rest of the address, the notes, or the markets.
+  substring of `meetup_location`, so `lucena` finds "Lucena City". On top of
+  that the text is resolved through the PSGC table
+  (`listings.locations.match_location`, the listing form's ranking without its
+  centroid requirement) and the place's canonical name is matched too. That is
+  what makes a barangay query work: the form stores "Market View, Lucena City,
+  Quezon", so `market view` and a near miss such as `markit view` both find it,
+  and so does `lucena city`, which every label in that city carries. It does
+  not search the notes or the markets, and it never widens to a parent: a
+  barangay query does not return listings that name only its city.
 - `min_price` and `max_price` are non-negative decimal amounts, inclusive. A
   value that does not parse — letters, a negative number, an empty string — is
   ignored rather than rejected. The range compares `price`, which is NULL on a
@@ -514,15 +521,14 @@ Context:
 | `category_banners` | list | Up to three categories matching the search, linked above the results |
 | `fuzzy_applied` | boolean | True when the typo fallback produced the results |
 
-The page is a heading, one GET filter form, and the results grid. The form
-submits to `{% url 'listings' %}` with `role="search"`: a search input (`q`)
-with the primary Search button, then a grid of Category, Location, a Price
-per unit min–max pair, Condition, and Price tag (`pricing`) controls, with a
-`Reset` link back to `/listings/` and an `Apply filters` button. Every control
-is prefilled from the context values above so the page shows the filters in
-force. It is a plain form: no htmx, no JavaScript, and the fragment header is
-unused by this page — a filter change is a full navigation, and
-`{% querystring %}` in the pagination partial keeps the filters across pages.
+The page renders the heading and the listing grid only: there is no search or
+filter card while the design is being finalized in Figma, so the browse page
+has no controls of its own. The view still honours `q`, `category`,
+`condition`, `pricing`, `location`, `min_price`, `max_price`, and the
+`X-Listings-Fragment` fragment request, so a filter link elsewhere keeps
+working; only the form is absent. When the design lands, the controls build a
+plain GET form and `{% querystring %}` in the pagination partial already keeps
+every filter across pages.
 
 Use `{% url 'listing_detail' listing.public_id %}` for cards,
 `{% url 'liked_listings' %}` for saved, and `{% url 'my_listings' %}` for the

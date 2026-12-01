@@ -2117,7 +2117,7 @@ class ListingBrowseTests(TestCase):
                 self.assertContains(response, self.active.title)
                 self.assertContains(response, self.free.title)
 
-    def test_the_filter_form_carries_the_current_values(self):
+    def test_filters_come_from_the_query_string(self):
         response = self.client.get(
             reverse("listings"),
             {
@@ -2130,11 +2130,59 @@ class ListingBrowseTests(TestCase):
             },
         )
 
-        self.assertContains(response, f'value="{self.category.slug}" selected')
-        self.assertContains(response, 'name="location"')
-        self.assertContains(response, 'name="min_price"')
-        self.assertContains(response, "Apply filters")
+        self.assertEqual(response.context["query"], "tomatoes")
+        self.assertEqual(
+            response.context["selected_category"], self.category.slug
+        )
+        self.assertEqual(response.context["selected_location"], "Public market")
+        self.assertEqual(response.context["min_price"], Decimal("10"))
+        self.assertIsNone(response.context["max_price"])
         self.assertContains(response, self.active.title)
+
+    def test_a_barangay_query_matches_the_full_stored_label(self):
+        PhilippinePlace.objects.create(
+            psgc_code="045624035",
+            level=PhilippinePlace.Level.BARANGAY,
+            name="Market View",
+            city_name="Lucena City",
+            province_name="Quezon",
+            region_name="CALABARZON",
+        )
+        self.make_listing(
+            "Market View tomatoes",
+            meetup_location="Market View, Lucena City, Quezon",
+        )
+        self.make_listing(
+            "Dupay tomatoes",
+            meetup_location="Ibabang Dupay, Lucena City, Quezon",
+        )
+
+        response = self.client.get(
+            reverse("listings"), {"location": "market view"}
+        )
+
+        self.assertContains(response, "Market View tomatoes")
+        self.assertNotContains(response, "Dupay tomatoes")
+
+    def test_a_barangay_typo_still_resolves_through_the_place_table(self):
+        PhilippinePlace.objects.create(
+            psgc_code="045624035",
+            level=PhilippinePlace.Level.BARANGAY,
+            name="Market View",
+            city_name="Lucena City",
+            province_name="Quezon",
+            region_name="CALABARZON",
+        )
+        self.make_listing(
+            "Market View tomatoes",
+            meetup_location="Market View, Lucena City, Quezon",
+        )
+
+        response = self.client.get(
+            reverse("listings"), {"location": "markit view"}
+        )
+
+        self.assertContains(response, "Market View tomatoes")
 
     def test_browse_ignores_unknown_condition(self):
         response = self.client.get(
