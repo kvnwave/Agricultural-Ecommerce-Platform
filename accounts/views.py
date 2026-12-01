@@ -1,6 +1,7 @@
 import hashlib
 import secrets
 from datetime import datetime, timedelta
+from urllib.parse import urlencode
 
 from allauth.account.models import EmailAddress
 from allauth.account.views import EmailView, PasswordChangeView, PasswordSetView
@@ -19,7 +20,6 @@ from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
 from django.db.models import Avg, Count
 from django.utils import timezone
-from django.utils.http import url_has_allowed_host_and_scheme
 from django.http import (
     Http404,
     HttpResponse,
@@ -372,15 +372,14 @@ def follow_toggle(request, username):
         follow.delete()
         messages.info(request, f"You stopped following {name}.")
 
-    # Stay on the tab the button was clicked from; ignore off-site targets.
-    next_url = request.POST.get("next", "")
-    if not url_has_allowed_host_and_scheme(
-        next_url,
-        allowed_hosts={request.get_host()},
-        require_https=request.is_secure(),
-    ):
-        next_url = reverse("farmer_profile", args=[farmer.username])
-    return redirect(next_url)
+    # Stay on the tab the button was clicked from. The form sends a tab name,
+    # never a URL: the value is checked against this page's tabs, so the
+    # redirect target is always built here from `reverse`.
+    tab = request.POST.get("tab", "")
+    target = reverse("farmer_profile", args=[farmer.username])
+    if tab in PUBLIC_PROFILE_TABS:
+        target = f"{target}?{urlencode({'tab': tab})}"
+    return redirect(target)
 
 
 @login_required
