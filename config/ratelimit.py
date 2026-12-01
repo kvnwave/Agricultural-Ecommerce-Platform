@@ -74,9 +74,25 @@ def _limit(request):
     return settings.REQUEST_RATE_LIMIT_ANONYMOUS
 
 
-def _cache_key(identity):
+def _now():
+    """Current time in seconds; a seam the tests can pin."""
+
+    return time.time()
+
+
+def _cache_key(identity, window):
+    """Key the counter by identity and window.
+
+    The window start is part of the key because ``DatabaseCache.incr`` re-saves
+    the row with the backend's default timeout: a plain TTL turned the 60
+    second window into a five minute rolling block, so a client that waited the
+    advertised ``Retry-After`` was still refused. A fresh window now starts a
+    fresh row no matter how long the old one lingers.
+    """
+
     digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()
-    return f"request-cap:{digest}"
+    window_start = int(_now()) // window
+    return f"request-cap:{digest}:{window_start}"
 
 
 def _count_shared(key, window):
@@ -131,7 +147,7 @@ class RequestRateLimitMiddleware:
         if self._applies(request):
             identity = _identity(request)
             limit, window = _limit(request)
-            key = _cache_key(identity)
+            key = _cache_key(identity, window)
             try:
                 count = _count_shared(key, window)
             except Exception:

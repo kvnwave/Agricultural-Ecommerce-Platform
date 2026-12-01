@@ -1396,7 +1396,13 @@ NAT. `X-Forwarded-For` is read only when `TRUST_X_FORWARDED_PROTO` is on, and
 then only its last hop, because that is the entry a trusted proxy appends.
 `STATIC_URL`, `MEDIA_URL`, and `/healthz/` are exempt. Over the cap answers a
 plain-text 429 with `Retry-After` and logs `request cap denied` to the
-`security` logger. `MARKETPLACE_RATE_LIMITS_ENABLED=False` disables it with the
+`security` logger. The counter's cache key carries its window start
+(`request-cap:<identity hash>:<window>`), so a block ends when the window the
+`Retry-After` names ends: `DatabaseCache.incr` re-saves a row with the
+backend's default timeout, and a key held only by identity turned the 60
+second window into a five minute rolling block that refused clients which had
+waited exactly as told. `config.ratelimit._now` is the clock seam its tests
+pin. `MARKETPLACE_RATE_LIMITS_ENABLED=False` disables it with the
 action throttles.
 
 If the cache is unavailable the middleware counts per process, logs

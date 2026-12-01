@@ -303,6 +303,22 @@ class RequestRateLimitTests(TestCase):
         self.assertIn("Too many requests", response.content.decode())
         self.assertEqual(response.headers["Retry-After"], "60")
 
+    def test_each_window_starts_a_fresh_count(self):
+        """Past the cap, the block ends with the window, not 5 minutes later.
+
+        ``cache.incr`` re-saves a row with the backend's default timeout, so a
+        counter keyed only by identity stayed alive long after its window and
+        kept answering 429 to a client that waited the advertised ``Retry-After``.
+        """
+
+        with override_settings(REQUEST_RATE_LIMIT_ANONYMOUS=(1, 60)):
+            with mock.patch("config.ratelimit._now", return_value=10000.0):
+                self.assertEqual(self.client.get(reverse("home")).status_code, 200)
+                self.assertEqual(self.client.get(reverse("home")).status_code, 429)
+
+            with mock.patch("config.ratelimit._now", return_value=10061.0):
+                self.assertEqual(self.client.get(reverse("home")).status_code, 200)
+
     def test_health_check_is_exempt_from_the_cap(self):
         for _ in range(5):
             response = self.client.get(reverse("health_check"))
