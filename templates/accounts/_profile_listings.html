@@ -1,0 +1,43 @@
+{% comment %}
+  The profile's Listings panel. Owners see every status with edit and delete
+  actions; public visitors see only active and sold-out listings. Expects
+  `listings`, `page_obj`, `listing_count`, `is_owner`, and `profile_user`.
+{% endcomment %}
+<section class="mt-6{% if tab != 'listings' %} hidden{% endif %}">
+  <div class="flex flex-wrap items-baseline justify-between gap-2">
+    <h2 class="text-h5 font-semibold text-ink">
+      {% if is_owner %}
+        {{ listing_count }} listing{{ listing_count|pluralize }}
+      {% else %}
+        {{ listing_count }} product{{ listing_count|pluralize }}
+      {% endif %}
+    </h2>
+    {% if is_owner and profile_user.profile.role == 'farmer' %}
+      <a href="{% url 'listing_create' %}" class="rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+        + Sell produce
+      </a>
+    {% endif %}
+  </div>
+
+  {% if listings %}
+    <ul class="mt-4 grid auto-rows-fr grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3">
+      {% for listing in listings %}
+        {% if is_owner %}
+          {% include 'listings/_owner_listing_card.html' with listing=listing %}
+        {% else %}
+          {% include 'listings/_listing_card.html' with listing=listing %}
+        {% endif %}
+      {% endfor %}
+    </ul>
+
+    {% include 'partials/pagination.html' %}
+  {% else %}
+    <p class="mt-4 rounded-2xl border border-dashed border-mist bg-paper px-4 py-8 text-center text-sm text-mute">
+      {% if is_owner %}
+        You have not posted any listings yet.
+      {% else %}
+        This seller has no listings right now.
+      {% endif %}
+    </p>
+  {% endif %}
+</section>

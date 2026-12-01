@@ -1,42 +1,24 @@
 {% extends 'base.html' %}
+{% load static %}
 
-{% block title %}Your profile{% endblock %}
+{% block title %}{% if tab == 'settings' %}Profile settings{% else %}Your profile{% endif %}{% endblock %}
 
 {% block content %}
   {% comment %}
-    Profile page context:
-    - `user`: the signed-in account. Its profile is created by the post_save
-      signal, so `user.profile` is safe on this authenticated page.
-    - `form`: ProfileForm, currently containing the avatar upload field.
-    - `cooldown_ends`: when the next username change is allowed, or None.
-
-    `user.profile.avatar_url` returns an uploaded photo first, then the Google
-    picture, then an empty string. Other fields: `user.profile.role` /
-    `get_role_display`, `user.profile.phone`, `user.profile.location`,
-    `user.profile.email_notifications`, and `user.profile.sms_notifications`.
+    Owner view of the profile shopfront. Context:
+    - `profile_user` / `user`: the signed-in account.
+    - `form`, `cooldown_ends`, `mfa_enabled`: the Settings tab.
+    - `tab`: listings, about, or settings.
+    - `form`: the one profile form, rendered inside the edit dialog below.
+    - `mfa_enabled`, `cooldown_ends`, `google_connected`: the Security section.
+    - `page_obj`, `listings`, `listing_count`: the owner's own listings.
+    - `about_location`: profile location, else the newest listing location.
   {% endcomment %}
-  <main class="mx-auto max-w-6xl px-4 py-8">
-    <div class="flex items-center gap-4">
-      {% include 'partials/avatar.html' with avatar_user=user %}
-      <div>
-        <h1 class="text-h3 font-semibold text-ink">{{ user.get_full_name|default:user.email }}</h1>
-        <p class="text-sm text-mute">{{ user.email }}</p>
-        <p class="text-sm text-mute">
-          @{{ user.username }}
-          ·
-          <a href="{% url 'username_change' %}" class="text-leaf-deep underline hover:text-leaf">Change username</a>
-        </p>
-        {% if cooldown_ends %}
-          <p class="text-xs text-mute">
-            Next change: {{ cooldown_ends|date:"M j, Y" }}
-          </p>
-        {% endif %}
-        <p class="text-sm text-mute">{{ user.profile.get_role_display }}</p>
-      </div>
-    </div>
+  <main class="mx-auto max-w-5xl px-4 py-8">
+    {% include 'accounts/_profile_header.html' with profile_user=user is_owner=True %}
 
     {% if user.profile.role != 'farmer' %}
-      <section id="start-selling" class="mt-8 max-w-xl scroll-mt-6 rounded-2xl border border-leaf/30 bg-leaf/10 p-6">
+      <section id="start-selling" class="mt-6 scroll-mt-6 rounded-2xl border border-leaf/30 bg-leaf/10 p-6">
         <h2 class="text-h6 font-semibold text-ink">Start selling</h2>
         <p class="mt-1 text-sm text-ink/70">
           Buyers can switch their account to a farmer account. Your saved
@@ -51,80 +33,53 @@
       </section>
     {% endif %}
 
-    <section class="mt-8 max-w-xl rounded-2xl border border-mist bg-paper p-6 shadow-sm">
-      <form method="post" enctype="multipart/form-data" class="space-y-4">
-        {% csrf_token %}
-        {% include 'partials/form_errors.html' with form=form %}
-        <div{% if form.display_name.errors %} class="field-error"{% endif %}>
-          <label for="{{ form.display_name.id_for_label }}" class="mb-1.5 block text-sm font-medium text-ink">
-            {{ form.display_name.label }}
-          </label>
-          {{ form.display_name }}
-          <p class="mt-1 text-xs text-mute">
-            Shown on your listings. Leave blank to show a neutral label instead
-            of your username.
-          </p>
-          {% for error in form.display_name.errors %}
-            <p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>
-          {% endfor %}
-        </div>
-        <div{% if form.avatar.errors %} class="field-error"{% endif %}>
-          <label for="{{ form.avatar.id_for_label }}" class="mb-1.5 block text-sm font-medium text-ink">
-            Profile photo
-          </label>
-          {% with avatar_url=user.profile.avatar_url %}
-            {% if user.profile.avatar %}
-              <p class="mt-1 text-xs text-mute">Uploading a new photo replaces your current one.</p>
-            {% elif avatar_url %}
-              <p class="mt-1 text-xs text-mute">Your Google photo is used until you upload one.</p>
-            {% else %}
-              <p class="mt-1 text-xs text-mute">Add a photo so buyers and farmers can recognize you.</p>
-            {% endif %}
-          {% endwith %}
-          {{ form.avatar }}
-          {% for error in form.avatar.errors %}
-            <p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>
-          {% endfor %}
-        </div>
-        <label for="{{ form.email_notifications.id_for_label }}" class="flex items-center gap-2.5 text-sm text-ink{% if form.email_notifications.errors %} field-error{% endif %}">
-          {{ form.email_notifications }}
-          <span>{{ form.email_notifications.label }}</span>
-        </label>
-        {% for error in form.email_notifications.errors %}
-          <p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>
-        {% endfor %}
-        <label for="{{ form.show_google_avatar.id_for_label }}" class="flex items-center gap-2.5 text-sm text-ink{% if form.show_google_avatar.errors %} field-error{% endif %}">
-          {{ form.show_google_avatar }}
-          <span>{{ form.show_google_avatar.label }}</span>
-        </label>
-        {% for error in form.show_google_avatar.errors %}
-          <p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>
-        {% endfor %}
-        <button type="submit" class="rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
-          Save profile
-        </button>
-      </form>
-    </section>
+    {% include 'accounts/_profile_tabs.html' with is_owner=True %}
 
-    <section class="mt-8 max-w-xl rounded-2xl border border-mist bg-paper p-6 shadow-sm">
-      <h2 class="text-h6 font-semibold text-ink">Two-factor authentication</h2>
-      {% if mfa_enabled %}
-        <p class="mt-1 text-sm text-ink/70">
-          An authenticator app protects this account. You will be asked for a
-          code from it when you sign in.
-        </p>
-        <a href="{% url 'mfa_index' %}" class="mt-4 inline-flex rounded-xl border border-mist px-4 py-2.5 text-sm font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
-          Manage two-factor authentication
+    {% include 'accounts/_profile_listings.html' with is_owner=True %}
+    {% include 'accounts/_about_panel.html' with is_owner=True %}
+    {% include 'accounts/_profile_settings.html' %}
+
+    {% comment %}
+      The profile form lives only in this dialog. The Edit profile pill opens it
+      with showModal(); its href carries `&edit=1`, which is the one state that
+      renders the dialog open, so the form also works without JavaScript
+      (`--static` keeps it in the flow there). The Security tab never opens it,
+      and a failed save reopens it so the errors are visible.
+    {% endcomment %}
+    <dialog id="edit-profile"
+            class="profile-dialog{% if edit_open %} profile-dialog--static{% endif %}"
+            {% if edit_open %}open{% endif %}
+            aria-labelledby="edit-profile-title">
+      <div class="flex items-center justify-between gap-3 border-b border-mist px-5 py-4 sm:px-6">
+        <h2 id="edit-profile-title" class="text-h6 font-semibold text-ink">Edit profile</h2>
+        <a href="?tab=listings"
+           data-close-edit-profile
+           aria-label="Close"
+           class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-mute transition hover:bg-mist hover:text-ink">
+          <svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M6 6 18 18"/>
+            <path d="M18 6 6 18"/>
+          </svg>
         </a>
-      {% else %}
-        <p class="mt-1 text-sm text-ink/70">
-          Add an authenticator app so a stolen password is not enough to sign in.
-          {% if user.is_staff %}Staff accounts must set this up.{% endif %}
-        </p>
-        <a href="{% url 'mfa_activate_totp' %}" class="mt-4 inline-flex rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep">
-          Set up two-factor authentication
-        </a>
-      {% endif %}
-    </section>
+      </div>
+      {% include 'accounts/_profile_form.html' %}
+    </dialog>
+
+    {% comment %}
+      Empty shells for the Security rows. Each `Change` link in
+      `_profile_settings.html` fetches its form into one of these with htmx and
+      `static/js/security-dialogs.js` opens it; the links' own href still
+      reaches the full page when JavaScript is off.
+    {% endcomment %}
+    <dialog id="security-email" class="profile-dialog" aria-labelledby="security-email-title"></dialog>
+    <dialog id="security-username" class="profile-dialog" aria-labelledby="security-username-title"></dialog>
+    <dialog id="security-password" class="profile-dialog" aria-labelledby="security-password-title"></dialog>
+    <dialog id="security-google" class="profile-dialog" aria-labelledby="security-google-title"></dialog>
   </main>
+{% endblock %}
+
+{% block extra_body %}
+  <script src="{% static 'js/profile-dialog.js' %}" defer></script>
+  <script src="{% static 'js/security-dialogs.js' %}" defer></script>
+  <script src="{% static 'js/email-change.js' %}" defer></script>
 {% endblock %}

@@ -1,0 +1,171 @@
+{% comment %}
+  The steps of "change the sign-in email", rendered inside the Email dialog by
+  `security_email_change`. Context: `step` (idle, warn, code, new, sent),
+  `current_email`, `error`, `notice`, `new_email`.
+
+  The order is deliberate: warning, a code for the address on file, the new
+  address, then the link mailed to it. Nothing is written to the account until
+  that link is opened.
+{% endcomment %}
+{% if step == 'warn' %}
+  <div role="alert" class="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900">
+    <p class="font-semibold">Changing your email address will replace it.</p>
+    <p class="mt-1">
+      We will email a 6-digit code to <strong class="break-all">{{ current_email }}</strong>
+      to confirm it is still yours. You will sign in with the new address only
+      after you open the link we send there.
+    </p>
+  </div>
+  {% if error %}
+    <p class="mt-2 text-sm text-red-600" role="alert">{{ error }}</p>
+  {% endif %}
+  <form hx-post="{% url 'security_email_change' %}"
+        hx-target="#email-change"
+        hx-swap="innerHTML"
+        class="mt-3 flex flex-wrap justify-end gap-2">
+    {% csrf_token %}
+    <input type="hidden" name="step" value="send-code">
+    <button type="button"
+            hx-get="{% url 'security_email_change' %}?step=idle"
+            hx-target="#email-change"
+            hx-swap="innerHTML"
+            class="rounded-xl border border-mist px-4 py-2.5 text-sm font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
+      Cancel
+    </button>
+    <button type="submit"
+            class="rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep">
+      Send code
+    </button>
+  </form>
+
+{% elif step == 'code' %}
+  <div class="rounded-xl border border-mist p-4">
+    <p class="text-sm text-ink/70">{{ notice }}</p>
+    <form hx-post="{% url 'security_email_change' %}"
+          hx-target="#email-change"
+          hx-swap="innerHTML"
+          class="mt-3">
+      {% csrf_token %}
+      <input type="hidden" name="step" value="verify-code">
+      <div{% if error %} class="field-error"{% endif %}>
+        <label for="email-change-code" class="block text-sm font-medium text-ink">
+          Enter the 6-digit code
+        </label>
+        <input type="text"
+               id="email-change-code"
+               name="code"
+               inputmode="numeric"
+               autocomplete="one-time-code"
+               maxlength="6"
+               pattern="[0-9]{6}"
+               required
+               class="mt-1.5 w-full rounded-xl border border-mist bg-paper px-3.5 py-2.5 text-sm tracking-[0.4em] text-ink focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
+        {% if error %}
+          <p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>
+        {% endif %}
+      </div>
+      <div class="mt-3 flex flex-wrap justify-end gap-2">
+        <button type="button"
+                hx-get="{% url 'security_email_change' %}?step=idle"
+                hx-target="#email-change"
+                hx-swap="innerHTML"
+                class="rounded-xl border border-mist px-4 py-2.5 text-sm font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
+          Cancel
+        </button>
+        <button type="submit"
+                class="rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep">
+          Confirm code
+        </button>
+      </div>
+    </form>
+
+    <form hx-post="{% url 'security_email_change' %}"
+          hx-target="#email-change"
+          hx-swap="innerHTML"
+          class="mt-3">
+      {% csrf_token %}
+      <input type="hidden" name="step" value="send-code">
+      <button type="submit"
+              {% if resend_available_in %}disabled data-resend-countdown="{{ resend_available_in }}"{% endif %}
+              class="rounded-xl border border-mist px-3 py-2 text-xs font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep disabled:cursor-not-allowed disabled:opacity-60">
+        <span data-countdown-label>{% if resend_available_in %}Send a new code in {{ resend_available_in }}s{% else %}Send a new code{% endif %}</span>
+      </button>
+    </form>
+  </div>
+
+{% elif step == 'new' %}
+  <div class="rounded-xl border border-mist p-4">
+    <p class="text-sm text-ink/70">
+      Confirmed. Enter the address that should replace
+      <span class="font-medium text-ink">{{ current_email }}</span>.
+    </p>
+    <form hx-post="{% url 'security_email_change' %}"
+          hx-target="#email-change"
+          hx-swap="innerHTML"
+          class="mt-3">
+      {% csrf_token %}
+      <input type="hidden" name="step" value="request-new">
+      <div{% if error %} class="field-error"{% endif %}>
+        <label for="email-change-new" class="block text-sm font-medium text-ink">
+          New email address
+        </label>
+        <input type="email"
+               id="email-change-new"
+               name="email"
+               value="{{ new_email|default:'' }}"
+               autocomplete="email"
+               required
+               class="mt-1.5 w-full rounded-xl border border-mist bg-paper px-3.5 py-2.5 text-sm text-ink placeholder:text-mute focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
+        {% if error %}
+          <p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>
+        {% endif %}
+        <p class="mt-1.5 text-xs text-mute">
+          We will email a link there. Your current address keeps working until
+          you open it.
+        </p>
+      </div>
+      <div class="mt-3 flex flex-wrap justify-end gap-2">
+        <button type="button"
+                hx-get="{% url 'security_email_change' %}?step=idle"
+                hx-target="#email-change"
+                hx-swap="innerHTML"
+                class="rounded-xl border border-mist px-4 py-2.5 text-sm font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
+          Cancel
+        </button>
+        <button type="submit"
+                class="rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep">
+          Send link
+        </button>
+      </div>
+    </form>
+  </div>
+
+{% elif step == 'sent' %}
+  <div class="rounded-xl border border-leaf/40 bg-leaf/10 p-4 text-sm text-ink">
+    <p class="font-semibold">Check your inbox.</p>
+    <p class="mt-1">
+      We sent a confirmation link to
+      <span class="font-medium break-all">{{ new_email_display }}</span>. Open it to
+      finish the change; the link expires in 1 hour.
+    </p>
+    <p class="mt-1 text-xs text-mute">
+      Until then, {{ current_email }} is still the address you sign in with.
+    </p>
+  </div>
+  <div class="mt-3 flex justify-end">
+    <button type="button"
+            data-close-security-dialog
+            class="rounded-xl border border-mist px-4 py-2.5 text-sm font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
+      Close
+    </button>
+  </div>
+
+{% else %}
+  <button type="button"
+          hx-get="{% url 'security_email_change' %}?step=warn"
+          hx-target="#email-change"
+          hx-swap="innerHTML"
+          class="rounded-xl border border-mist px-4 py-2 text-sm font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
+    Change email
+  </button>
+{% endif %}

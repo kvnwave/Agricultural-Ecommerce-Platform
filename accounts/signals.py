@@ -37,14 +37,18 @@ def log_failed_login(sender, credentials, request=None, **kwargs):
 
 @receiver(post_delete, sender=Profile)
 def delete_profile_avatar_file(sender, instance, **kwargs):
-    """Remove the stored avatar after the profile row is gone.
+    """Remove the stored avatar and cover after the profile row is gone.
 
     Deleting a user cascades to the profile, so this also covers account
     deletion. Running on commit means a rolled-back delete keeps the file.
     """
 
-    name = instance.avatar.name
-    if not name:
-        return
-    storage = instance.avatar.storage
-    transaction.on_commit(lambda: storage.delete(name), robust=True)
+    for field in (instance.avatar, instance.cover):
+        name = field.name
+        if not name:
+            continue
+        storage = field.storage
+        transaction.on_commit(
+            lambda name=name, storage=storage: storage.delete(name),
+            robust=True,
+        )
