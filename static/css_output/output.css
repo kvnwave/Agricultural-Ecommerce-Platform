@@ -1452,6 +1452,12 @@
   .focus-visible\:ring-inset:focus-visible {
     --tw-ring-inset: inset;
   }
+  .disabled\:cursor-not-allowed:disabled {
+    cursor: not-allowed;
+  }
+  .disabled\:opacity-60:disabled {
+    opacity: 60%;
+  }
   .has-checked\:border-leaf:has(:checked) {
     border-color: var(--color-leaf);
   }

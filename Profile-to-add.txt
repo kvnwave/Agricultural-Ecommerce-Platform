@@ -24,9 +24,10 @@ Current routes and templates
 - Views: accounts/views.py -> profile_view, public_profile
     _profile_listings(user, viewer, public_only) and _profile_location(user) are the
     helpers to extend. PUBLIC_PROFILE_TABS controls which tabs the public page accepts.
-- Tests: accounts/tests.py (ProfileTests, navigation) and listings/tests.py (my_listings,
-  cards). profile_view must keep rendering `form`, `cooldown_ends`, `mfa_enabled` and must
-  keep redirecting a successful POST to reverse("profile") with no query string.
+- Tests: accounts/tests.py (profile, security and navigation tests) and
+  listings/tests.py (my_listings, cards). profile_view must keep rendering
+  `form`, `cooldown_ends`, `mfa_enabled` and must keep redirecting a successful
+  POST to reverse("profile") with no query string.
 
 1. Reviews and ratings  (highest priority; the UI already has placeholder slots)
 -------------------------------------------------------------------------------

@@ -27,6 +27,7 @@ from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
+from django.http import HttpResponseRedirect
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -1942,6 +1943,25 @@ class SecurityDialogTests(TestCase):
             with self.subTest(name=name):
                 self.assertEqual(self.client.get(reverse(name)).status_code, 200)
 
+    def test_a_reauthentication_redirect_is_followed_not_swapped(self):
+        from .views import _redirect_to_reauthentication
+
+        response = _redirect_to_reauthentication(
+            HttpResponseRedirect("/accounts/reauthenticate/?next=/accounts/")
+        )
+
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(
+            response["HX-Redirect"], "/accounts/reauthenticate/?next=/accounts/"
+        )
+
+    def test_an_ordinary_redirect_is_left_alone(self):
+        from .views import _redirect_to_reauthentication
+
+        response = HttpResponseRedirect("/accounts/email/")
+
+        self.assertIs(_redirect_to_reauthentication(response), response)
+
 
 class EmailChangeTests(TestCase):
     """Code for the address on file, then a link for the new one."""
@@ -2008,6 +2028,29 @@ class EmailChangeTests(TestCase):
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(mail.outbox[0].to, ["buyer@example.com"])
         self.assertRegex(mail.outbox[0].body, r"\b\d{6}\b")
+        # The address in the notice is masked, not printed in full.
+        self.assertContains(response, "b***r@example.com")
+        self.assertNotContains(response, "buyer@example.com")
+
+    def test_the_code_step_shows_the_resend_countdown(self):
+        response = self.post_change(step="send-code")
+
+        self.assertContains(response, 'data-resend-countdown="60"')
+        self.assertContains(response, "Send a new code in 60s")
+
+    def test_a_resend_within_a_minute_is_refused(self):
+        self.post_change(step="send-code")
+
+        response = self.post_change(step="send-code")
+
+        self.assertContains(response, "Wait")
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_the_sent_step_masks_the_new_address(self):
+        response = self.request_new_address("new@example.com")
+
+        self.assertContains(response, "n*w@example.com")
+        self.assertNotContains(response, "new@example.com")
 
     def test_a_wrong_code_stays_on_the_code_step(self):
         self.post_change(step="send-code")

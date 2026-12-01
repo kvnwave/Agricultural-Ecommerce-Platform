@@ -19,6 +19,10 @@ the previous version of that document remains in git history.
 - **Ask before changing product behavior.** Pricing, roles, permissions,
   search semantics, listing limits, status rules, and authentication are
   product decisions, not styling choices.
+- **Keep the specs in step.** When a decision changes the design or the
+  contract, update the matching file in `docs/superpowers/specs/` (and its
+  status) in the same change. A reviewer should never have to choose between
+  the code and a spec that describes an older decision.
 
 ### Source-of-truth order
 
@@ -163,6 +167,8 @@ Use `python manage.py createsuperuser` for staff access.
 | `static/js/listing-likes.js` | Live card save counts and saved-grid refresh |
 | `static/js/flash.js` | Notification dismissal, auto-hide, and popups for failed htmx requests |
 | `static/js/security-dialogs.js` | Opens, focuses, and closes the Settings Email/Username/Password dialogs |
+| `static/js/profile-dialog.js` | Opens, focuses, and closes the edit-profile dialog; upgrades the server-rendered open dialog to a modal |
+| `static/js/email-change.js` | Ticks down the email-change resend cooldown and re-enables the button |
 | `.github/workflows/` | CI, CodeQL |
 | `requirements-future.txt` | Infrastructure packages not imported yet |
 
@@ -182,18 +188,25 @@ must live under `templates/` and extend `base.html`.
 | `listings/_like_button.html` | htmx response from `listing_like_toggle` | Expects `listing`, `is_liked`; `compact=True` renders the round card heart |
 | `listings/liked_listings.html` | `liked_listings` | Saved page shell; the grid lives in `_saved_results.html` |
 | `listings/_saved_results.html` | `liked_listings` and its fragment response | Saved grid, pagination and empty state; swapped in by `static/js/listing-likes.js` |
-| `listings/my_listings.html` | `my_listings` | Farmer dashboard |
+| `listings/my_listings.html` | `my_listings` | Farmer dashboard; still the post-create/edit/delete landing page |
+| `listings/_owner_listing_card.html` | `my_listings`, profile listings panel | Owner card: status banner, stock/saves pills, Edit/Delete footer |
 | `listings/listing_form.html` | `listing_create`, `listing_update` | Create/edit form |
 | `listings/listing_confirm_delete.html` | `listing_delete` | Delete confirmation |
 | `partials/pagination.html` | Browse, saved, dashboard | Expects `page_obj` |
 | `partials/flash.html` | `base.html` and `account/base_auth.html` | Level-aware message stack in one fixed top-center slot; every message is rendered server-side, plus the icon sprite `flash.js` also references |
 | `partials/form_errors.html` | Listing, profile, username forms | Top-of-form error summary; expects `form` |
 | `partials/avatar.html` | Profile and seller displays | Expects `avatar_user` or current `user`; `avatar_class` overrides the default `h-10 w-10` |
-| `accounts/accounts.html` | `profile_view` | Profile: display name, avatar, email-notification and Google-avatar preferences |
+| `accounts/accounts.html` | `profile_view` | Owner shopfront: header, Listings / About / Settings tabs, edit-profile dialog |
+| `accounts/public_profile.html` | `farmer_profile` | Read-only seller shopfront: header, Listings / About tabs, public listings |
+| `accounts/_profile_header.html` | Both profile pages | Banner, avatar, name, handle, joined, location, role; expects `profile_user`, `is_owner`, `about_location` |
+| `accounts/_profile_tabs.html` | Both profile pages | `?tab=` strip; Settings only for the owner |
+| `accounts/_profile_listings.html` | Both profile pages | Listings grid, count, pagination and empty state |
+| `accounts/_about_panel.html` | Both profile pages | Joined, location, rating placeholder, role, listing count |
+| `accounts/_profile_form.html` | `accounts.html` | Edit-profile dialog body (`ProfileForm`; avatar, cover, preferences) |
 | `accounts/username_change.html` | `username_change` | Username form and cooldown (the no-JS page) |
 | `accounts/_profile_settings.html` | `profile`, `security_card` | Owner-only Security card; also the fragment the card refetches after a dialog saves |
 | `accounts/_username_dialog.html` | `username_change` (htmx) | Username dialog body |
-| `accounts/_security_email.html` | `security_email` | Email addresses dialog body; allauth's own email view renders it |
+| `accounts/_security_email.html` | `security_email` | Email addresses dialog body (htmx only); the no-JS page is allauth's packaged `account/email.html` |
 | `accounts/_security_password.html` | `security_password` | Change / set password dialog body |
 | `accounts/_security_google.html` | `security_google` | Connected Google account dialog body; allauth's `ConnectionsView` renders it |
 | `accounts/_email_change.html` | `security_email_change` | Steps of the sign-in email change: warning, code, new address, sent |
@@ -376,6 +389,7 @@ one-off notice.
 | `/listings/<uuid>/edit/` | `listing_update` | GET, POST | Owner | `listings/listing_form.html` |
 | `/listings/<uuid>/delete/` | `listing_delete` | GET, POST | Owner | `listings/listing_confirm_delete.html` |
 | `/accounts/` | `profile` | GET, POST | Signed in | `accounts/accounts.html` |
+| `/farmers/<username>/` | `farmer_profile` | GET | Public | `accounts/public_profile.html` |
 | `/accounts/become-farmer/` | `become_farmer` | POST | Signed in | Redirects to `profile` |
 | `/accounts/username/` | `username_change` | GET, POST | Signed in | `accounts/username_change.html`, or `accounts/_username_dialog.html` for htmx |
 | `/accounts/security/email/` | `security_email` | GET, POST | Signed in | `accounts/_security_email.html` (htmx only) |
@@ -870,13 +884,15 @@ dialog; nothing about the account changes until the mailed link is opened.
 
 1. **Warning** — names the address being replaced.
 2. **Code** — a 6-digit code is emailed to the current address (hashed in the
-   cache, 10 minutes, 5 attempts, resend throttled through
-   `config.throttling.allow` under the `email-change` scope). A correct code
-   marks the session for 10 minutes.
+   cache, 10 minutes, 5 attempts). Resends are throttled through
+   `config.throttling.allow` under the `email-change` scope and held for 60
+   seconds; the dialog shows the countdown and the server refuses an early
+   resend. A correct code marks the session for 10 minutes.
 3. **New address** — refused without that marker, and refused when the address
    is invalid, unchanged, or already in use.
 4. **Sent** — a random single-use token (1 hour) is cached with the user and
-   the new address, and its URL is emailed to the new address.
+   the new address, and its URL is emailed to the new address. Status notices
+   name the address masked (`j***e@example.com`), never in full.
 
 `security_email_confirm` swaps `user.email` and the single `EmailAddress` row in
 one transaction after locking the user and re-checking the address is still
