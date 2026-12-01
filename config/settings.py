@@ -122,6 +122,9 @@ INSTALLED_APPS = [
     'chat',
     'listings',
     'notifications',
+    # Ratings live beside the marketplace record, not inside accounts: a review
+    # is about a deal, and the deal is chat's offer.
+    'reviews',
 ]
 
 # Django cannot change the user model after auth tables exist, so this must be
@@ -188,6 +191,8 @@ LIKE_RATE = (120, 60)
 # An offer starts a negotiation; a buyer needs a handful per hour, not a script.
 OFFER_RATE = (20, 60 * 60)
 PROFILE_UPLOAD_RATE = (60, 60 * 60)
+# A review follows one completed deal, so a handful per ten minutes is plenty.
+REVIEW_RATE = (5, 600)
 # Search is typed a keystroke at a time, so this allows far more hits than the
 # action limits above. Each typo-tolerant lookup scans up to
 # FUZZY_CANDIDATE_LIMIT rows in Python, which is what makes a cap necessary.

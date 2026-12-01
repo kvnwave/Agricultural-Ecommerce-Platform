@@ -1,0 +1,53 @@
+{% extends 'base.html' %}
+
+{% block title %}Review this deal{% endblock %}
+
+{% block content %}
+  <main class="mx-auto max-w-xl px-4 py-8">
+    <a href="{% url 'chat_thread' conversation.public_id %}" class="text-sm text-leaf-deep underline hover:text-leaf">
+      ← Back to messages
+    </a>
+
+    <h1 class="mt-4 text-h3 font-semibold text-ink">How was your deal?</h1>
+    <p class="mt-1 text-sm text-mute">
+      You agreed on ₱{{ offer.unit_price|floatformat:2 }} / {{ offer.unit }} with
+      {{ reviewee.profile.public_name }}. This is saved as feedback on them as a
+      {{ reviewee_role }} and cannot be edited afterwards.
+    </p>
+
+    <form method="post" class="mt-6 rounded-2xl border border-mist bg-paper p-5 shadow-sm">
+      {% csrf_token %}
+      {% include 'partials/form_errors.html' %}
+
+      <fieldset{% if form.rating.errors %} class="field-error"{% endif %}>
+        <legend class="text-sm font-medium">Rating</legend>
+        <div class="mt-2 flex flex-wrap gap-2">
+          {% for radio in form.rating %}
+            <label class="condition-pill">
+              {{ radio.tag }}
+              <span class="inline-block rounded-full border border-leaf/60 px-4 py-1.5 text-sm text-ink">{{ radio.choice_label }}</span>
+            </label>
+          {% endfor %}
+        </div>
+        {% for error in form.rating.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
+        <p class="mt-1.5 text-xs text-mute">{{ form.rating.help_text }}</p>
+      </fieldset>
+
+      <div class="mt-4">
+        <label for="{{ form.body.id_for_label }}" class="text-sm font-medium">{{ form.body.label }}</label>
+        {{ form.body }}
+        {% for error in form.body.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
+      </div>
+
+      <div class="mt-5 flex flex-wrap items-center gap-3">
+        <button type="submit"
+                class="rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+          Post review
+        </button>
+        <a href="{% url 'chat_thread' conversation.public_id %}" class="text-sm text-leaf-deep underline hover:text-leaf">
+          Cancel
+        </a>
+      </div>
+    </form>
+  </main>
+{% endblock %}
