@@ -208,7 +208,6 @@ must live under `templates/` and extend `base.html`.
 | `listings/liked_listings.html` | `liked_listings` | Saved page shell; the grid lives in `_saved_results.html` |
 | `listings/_saved_results.html` | `liked_listings` and its fragment response | Saved grid, pagination and empty state; swapped in by `static/js/listing-likes.js` |
 | `listings/my_listings.html` | `my_listings` | Farmer dashboard; still the post-create/edit/delete landing page |
-| `orders/purchases.html` | `buyer_orders` | Purchase history: spent, deal counts and the accepted-offer list |
 | `orders/sales.html` | `farmer_sales` | Sales: income, deal counts and the accepted-offer history |
 | `listings/_owner_listing_card.html` | `my_listings`, profile listings panel | Owner card: status banner, stock/saves pills, Edit/Delete footer |
 | `listings/listing_form.html` | `listing_create`, `listing_update` | Create/edit form |
@@ -224,6 +223,7 @@ must live under `templates/` and extend `base.html`.
 | `accounts/_profile_listings.html` | Both profile pages | Listings grid, count, pagination and empty state |
 | `accounts/_about_panel.html` | Both profile pages | Joined, location, rating, role, listing count |
 | `accounts/_reviews_panel.html` | Both profile pages | Reviews tab: "As a seller" / "As a buyer" sections, entries, `?rpage=` pagination, empty state |
+| `accounts/_orders_panel.html` | `profile` (buyers) | Orders tab: spent, deal counts, accepted-offer list, `?page=` pagination, empty state |
 | `reviews/review_form.html` | `review_create` | Star pills and optional note for an accepted offer |
 | `accounts/_profile_form.html` | `accounts.html` | Edit-profile dialog body (`ProfileForm`; avatar, cover, preferences) |
 | `accounts/username_change.html` | `username_change` | Username form and cooldown (the no-JS page) |
@@ -404,8 +404,7 @@ Do not add a second header, navigation, or logout form. The navigation shows:
   user's unread count.
 - "Sell produce" only for signed-in farmers. The dashboard is reached from the
   profile page's Listings tab; there is no separate "My listings" nav link.
-- "Orders", "Start selling", Saved, Profile, and Log out for signed-in buyers.
-  Orders opens `/orders/`, the buyer's purchase history. "Start
+- "Start selling", Saved, Profile, and Log out for signed-in buyers. "Start
   selling" opens the profile page's upgrade section (`#start-selling`). The
   browse page carries no duplicate "Saved listings" / "Sell produce" /
   "Become a farmer" link row; the header is the only navigation.
@@ -459,7 +458,7 @@ one-off notice.
 | `/listings/<uuid>/like/` | `listing_like_toggle` | POST | Signed in | `listings/_like_button.html` for htmx, otherwise redirect |
 | `/listings/liked/` | `liked_listings` | any (use GET) | Signed in | `listings/liked_listings.html` |
 | `/listings/mine/` | `my_listings` | any (use GET) | Farmer | `listings/my_listings.html` |
-| `/orders/` | `buyer_orders` | GET | Signed in | `orders/purchases.html` |
+| `/orders/` | `buyer_orders` | GET | Signed in | Redirects to `profile?tab=orders` |
 | `/orders/sales/` | `farmer_sales` | GET | Farmer | `orders/sales.html` |
 | `/listings/new/` | `listing_create` | GET, POST | Farmer | `listings/listing_form.html` |
 | `/listings/<uuid>/edit/` | `listing_update` | GET, POST | Owner | `listings/listing_form.html` |
@@ -816,18 +815,22 @@ beside it from `sm` up, and category/stock/saves as a `flex-nowrap`
 follows the content (no `mt-auto`), so a listing with or without a restock
 note keeps the same footer spacing; the note itself is in the cover banner.
 
-### Orders — `/orders/`
+### Orders — the profile's `?tab=orders`
 
-Signed in only; no role gate, so a farmer who used to buy keeps the history and
-a farmer with no purchases gets the empty state. Context: `page_obj`, `orders`
-(24 per page, newest accepted deal first), `spent`, `completed_count`,
+The buyer's purchase history lives on the profile, not on a page of its own:
+the **Orders** tab appears for buyers only, and a farmer who asks for
+`?tab=orders` is sent back to `listings`. `/orders/` stays as a redirect to
+`/accounts/?tab=orders` for links already in the wild.
+
+Context comes from `orders.views.purchases_context`: `orders` (the current
+page, 24 per page, `?page=`), `order_page_obj`, `spent`, `completed_count`,
 `semi_completed_count`, `agreed_count`. Each row shows the listing title
-(linked while the listing exists), the farmer's public name, quantity and unit,
-unit price, total and a status badge.
+(linked while the listing exists), the farmer's public name, quantity and
+unit, unit price, total and a status badge.
 
 `spent` has the same rule as `income` on the sales page: completed and
-semi-completed deals only, annotated `reviews_count` included. The nav link is
-buyer-only; the page itself stays reachable for any account.
+semi-completed deals only, with the annotated `reviews_count`. The panel is
+only rendered for buyers, so a farmer's profile carries no orders markup.
 
 ### Sales — `/orders/sales/`
 
@@ -984,7 +987,8 @@ Context: `form` (`ProfileForm`), `cooldown_ends` (datetime or `None`; always
 `seller_rating`, `seller_review_count`, `buyer_rating`, `buyer_review_count`,
 `profile_rating`, `profile_review_count`, `review_sections`, `review_role`,
 `reviews`, `review_page_obj`, plus `follower_count`. Tabs are `listings`,
-`about`, `reviews`, `settings`; reviews paginate with `?rpage=` (10 per page)
+`about`, `reviews`, `settings`, and `orders` for a buyer; reviews paginate with
+`?rpage=` (10 per page)
 and switch role with `?rrole=`. `farmer_profile` additionally gets `is_following`.
 
 `ProfileForm` edits `display_name`, `avatar`, `email_notifications`, and
@@ -1580,9 +1584,10 @@ product behavior; do not weaken them to make a UI change pass:
   `LOCATION_SUGGEST_RATE`.
 - Social signup start returns 404 when the provider has no credentials.
 - The signup page links Google through `social_signup_start` for each role.
-- Navigation shows "Sell produce" only for farmers; buyers see "Orders" and
-  "Start selling" instead, and no role sees a "My listings" nav link. The
-  farmer's sales page is reached from the Sales button on `/listings/mine/`.
+- Navigation shows "Sell produce" only for farmers; buyers see "Start selling"
+  instead, and no role sees an "Orders" or "My listings" nav link. The buyer's
+  purchase history is the profile's Orders tab; the farmer's sales page is
+  reached from the Sales button on `/listings/mine/`.
 
 ## Backend conventions
 

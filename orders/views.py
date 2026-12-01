@@ -5,7 +5,8 @@ from decimal import Decimal
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Count
-from django.shortcuts import render
+from django.shortcuts import redirect, render
+from django.urls import reverse
 
 from listings.views import farmer_required
 
@@ -14,16 +15,15 @@ from .models import Order
 PAGE_SIZE = 24
 
 
-@login_required
-def buyer_orders(request):
-    """The deals this account bought, newest first.
+def purchases_context(user, page_number=None):
+    """One account's purchase history, ready for a template panel.
 
-    Login-gated rather than buyer-gated: an account that changed role keeps
-    the purchases it made, and a farmer simply sees the empty state.
+    The status is derived, so the panel reads the review count once per row
+    through ``reviews_count`` and totals in memory.
     """
 
     orders = list(
-        Order.objects.filter(buyer=request.user)
+        Order.objects.filter(buyer=user)
         .select_related("farmer__profile", "listing")
         .annotate(
             reviews_count=Count("offer__reviews__reviewer", distinct=True)
@@ -42,19 +42,22 @@ def buyer_orders(request):
     for order in orders:
         counts[order.status] += 1
 
-    page_obj = Paginator(orders, PAGE_SIZE).get_page(request.GET.get("page"))
-    return render(
-        request,
-        "orders/purchases.html",
-        {
-            "page_obj": page_obj,
-            "orders": page_obj.object_list,
-            "spent": spent,
-            "completed_count": counts[Order.Status.COMPLETED],
-            "semi_completed_count": counts[Order.Status.SEMI_COMPLETED],
-            "agreed_count": counts[Order.Status.AGREED],
-        },
-    )
+    page_obj = Paginator(orders, PAGE_SIZE).get_page(page_number)
+    return {
+        "order_page_obj": page_obj,
+        "orders": page_obj.object_list,
+        "spent": spent,
+        "completed_count": counts[Order.Status.COMPLETED],
+        "semi_completed_count": counts[Order.Status.SEMI_COMPLETED],
+        "agreed_count": counts[Order.Status.AGREED],
+    }
+
+
+@login_required
+def buyer_orders(request):
+    """The purchase history lives in the profile now; keep the old URL alive."""
+
+    return redirect(f"{reverse('profile')}?tab=orders")
 
 
 @farmer_required

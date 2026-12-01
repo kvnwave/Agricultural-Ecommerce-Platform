@@ -252,12 +252,12 @@ class SalesPageTests(TestCase):
 
 
 class BuyerOrdersTests(TestCase):
-    """The buyer's mirror page: what was agreed, with which farmer."""
+    """The buyer's purchase history, a tab on the profile."""
 
     def setUp(self):
         self.farmer = make_user("farmer", Profile.Role.FARMER)
         self.buyer = make_user("buyer", Profile.Role.BUYER)
-        self.url = reverse("buyer_orders")
+        self.url = reverse("profile") + "?tab=orders"
 
     def deal(self, buyer=None, farmer=None, title="Tomatoes", price=Decimal("8.00")):
         buyer = buyer or self.buyer
@@ -283,6 +283,14 @@ class BuyerOrdersTests(TestCase):
         )
         return Order.record(offer)
 
+    def test_the_old_page_redirects_to_the_profile_tab(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("buyer_orders"))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.url, self.url)
+
     def test_the_buyer_sees_the_deal(self):
         self.deal()
         self.client.force_login(self.buyer)
@@ -290,6 +298,7 @@ class BuyerOrdersTests(TestCase):
         response = self.client.get(self.url)
 
         self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["tab"], "orders")
         self.assertContains(response, "Tomatoes")
         self.assertContains(response, "₱40.00")
         self.assertContains(response, "5 kg at ₱8.00")
@@ -310,13 +319,14 @@ class BuyerOrdersTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertIn(reverse("account_login"), response.url)
 
-    def test_a_farmer_sees_an_empty_history_not_an_error(self):
+    def test_a_farmer_gets_the_listings_tab_instead(self):
         self.client.force_login(self.farmer)
 
         response = self.client.get(self.url)
 
         self.assertEqual(response.status_code, 200)
-        self.assertContains(response, "No orders yet")
+        self.assertEqual(response.context["tab"], "listings")
+        self.assertNotContains(response, "No orders yet")
 
     def test_an_unreviewed_deal_is_not_spent_yet(self):
         self.deal()
@@ -327,15 +337,19 @@ class BuyerOrdersTests(TestCase):
         self.assertContains(response, "₱0.00")
         self.assertContains(response, "In progress")
 
-    def test_the_nav_link_shows_for_buyers_only(self):
+    def test_the_orders_tab_shows_for_buyers_only(self):
         self.client.force_login(self.buyer)
-        self.assertContains(self.client.get(reverse("listings")), "Orders")
+        self.assertContains(self.client.get(reverse("profile")), "?tab=orders")
 
         self.client.force_login(self.farmer)
-        self.assertNotContains(
-            self.client.get(reverse("listings")),
-            f'href="{self.url}"',
-        )
+        self.assertNotContains(self.client.get(reverse("profile")), "?tab=orders")
+
+    def test_the_nav_no_longer_carries_an_orders_link(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("listings"))
+
+        self.assertNotContains(response, reverse("buyer_orders"))
 
 
 class OrderStatusTests(TestCase):
