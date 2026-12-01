@@ -16,18 +16,17 @@ from urllib.parse import urlparse
 
 from django.core.exceptions import ImproperlyConfigured
 from django.utils.csp import CSP
-from dotenv import load_dotenv
 from PIL import Image
 
 from config.channels import channel_layer_settings
 from config.database import database_config
-from config.env import env_bool
+from config.env import env_bool, load_env_file
 from config.storage import supabase_storage_options
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-load_dotenv(BASE_DIR / ".env")
+load_env_file(BASE_DIR / ".env")
 
 
 # Quick-start development settings - unsuitable for production

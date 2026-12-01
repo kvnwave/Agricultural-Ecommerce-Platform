@@ -135,7 +135,10 @@ Use `python manage.py createsuperuser` for staff access.
   deployment's data, and in that combination `DEBUG` installs
   `config.local_db_guard`, which refuses POST, PUT, PATCH and DELETE until
   `LOCAL_DB_WRITES=1` is set, so a stray click cannot change the shared
-  database. Management commands are not covered by that guard. **Tests never
+  database. Management commands are not covered by that guard. A running
+  server keeps the `.env` it started with: `config.env.load_env_file` fills a
+  value the process inherited empty, so switching the guard off takes a fresh
+  `runserver`, not the autoreloader's restart. **Tests never
   follow this choice:** `config.settings_test` pins SQLite, because Django's
   test runner creates and drops a test database and Supabase will not hand one
   out.

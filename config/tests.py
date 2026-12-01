@@ -1,5 +1,7 @@
 import os
+import tempfile
 from html.parser import HTMLParser
+from pathlib import Path
 from unittest import mock
 
 from django.conf import settings
@@ -13,7 +15,7 @@ from storages.backends.s3 import S3Storage
 
 from config import settings as base_settings
 from config.channels import channel_layer_settings
-from config.env import env_bool
+from config.env import env_bool, load_env_file
 from config.ratelimit import _fallback_counts
 from config.throttling import allow as allow_request
 from config.database import (
@@ -177,6 +179,35 @@ class EnvBoolTests(SimpleTestCase):
         with mock.patch.dict(os.environ, {"FLAG": "  "}):
             self.assertFalse(env_bool("FLAG"))
             self.assertTrue(env_bool("FLAG", default=True))
+
+
+class EnvFileTests(SimpleTestCase):
+    """A stale runserver parent must not hide an edited .env value."""
+
+    def write_env(self, directory, text):
+        path = Path(directory) / ".env"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_an_empty_inherited_value_is_filled_from_the_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.write_env(directory, "LOCAL_DB_WRITES=1\n")
+            with mock.patch.dict(os.environ, {"LOCAL_DB_WRITES": ""}):
+                load_env_file(path)
+                self.assertEqual(os.environ["LOCAL_DB_WRITES"], "1")
+
+    def test_a_real_environment_value_still_wins(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.write_env(directory, "LOCAL_DB_WRITES=1\n")
+            with mock.patch.dict(os.environ, {"LOCAL_DB_WRITES": "0"}):
+                load_env_file(path)
+                self.assertEqual(os.environ["LOCAL_DB_WRITES"], "0")
+
+    def test_a_missing_file_leaves_the_environment_alone(self):
+        missing = Path(tempfile.gettempdir()) / "no-such-env-file-here"
+        with mock.patch.dict(os.environ, {"LOCAL_DB_WRITES": ""}):
+            load_env_file(missing)
+            self.assertEqual(os.environ["LOCAL_DB_WRITES"], "")
 
 
 @override_settings(MARKETPLACE_RATE_LIMITS_ENABLED=True)
