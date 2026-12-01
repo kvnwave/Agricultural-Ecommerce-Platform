@@ -15,6 +15,7 @@ class OrderAdmin(admin.ModelAdmin):
         "unit",
         "unit_price",
         "total",
+        "status",
         "created_at",
     )
     list_filter = ("unit", "created_at")
