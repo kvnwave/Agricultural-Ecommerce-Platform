@@ -1,0 +1,40 @@
+{% comment %}
+  The profile's About panel: the facts a buyer checks before messaging. Rating
+  is a placeholder until reviews exist (see Profile-to-add.txt). Expects
+  `profile_user`, `about_location`, `listing_count`, `is_owner`, and `tab`.
+{% endcomment %}
+<section class="mt-6{% if tab != 'about' %} hidden{% endif %}">
+  <div class="rounded-2xl border border-mist bg-paper p-5 shadow-sm">
+    <h2 class="text-h5 font-semibold text-ink">About {{ profile_user.profile.public_name }}</h2>
+
+    <dl class="mt-4 divide-y divide-mist text-sm">
+      <div class="flex items-start justify-between gap-4 py-2.5">
+        <dt class="text-mute">Joined</dt>
+        <dd class="text-right text-ink">{{ profile_user.date_joined|date:"F j, Y" }}</dd>
+      </div>
+      <div class="flex items-start justify-between gap-4 py-2.5">
+        <dt class="text-mute">Location</dt>
+        <dd class="text-right text-ink">{{ about_location|default:"Not shared" }}</dd>
+      </div>
+      <div class="flex items-start justify-between gap-4 py-2.5">
+        <dt class="text-mute">Rating</dt>
+        <dd class="text-right text-ink">No reviews yet</dd>
+      </div>
+      <div class="flex items-start justify-between gap-4 py-2.5">
+        <dt class="text-mute">Account type</dt>
+        <dd class="text-right text-ink">{{ profile_user.profile.get_role_display }}</dd>
+      </div>
+      <div class="flex items-start justify-between gap-4 py-2.5">
+        <dt class="text-mute">{% if is_owner %}Your listings{% else %}Listings{% endif %}</dt>
+        <dd class="text-right text-ink">{{ listing_count }}</dd>
+      </div>
+    </dl>
+  </div>
+
+  {% if is_owner %}
+    <p class="mt-4 text-sm text-mute">
+      This is what buyers see when they open your profile.
+      <a href="?tab=settings" class="text-leaf-deep underline hover:text-leaf">Edit your profile</a>.
+    </p>
+  {% endif %}
+</section>

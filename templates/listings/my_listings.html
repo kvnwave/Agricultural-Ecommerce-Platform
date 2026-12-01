@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
 
-{% load listing_filters static %}
+{% load static %}
 
 {% block title %}Your listings{% endblock %}
 
@@ -17,95 +17,7 @@
     {% if listings %}
       <ul class="mt-6 grid auto-rows-fr grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3">
         {% for listing in listings %}
-          <li class="h-full">
-            <article class="group flex h-full flex-col rounded-2xl bg-paper p-3 shadow-sm transition-shadow hover:shadow-md">
-
-              {# ── Inset image — fixed 4:3 box, object-cover crops any aspect ratio ── #}
-              <div class="relative aspect-[4/3] overflow-hidden rounded-xl">
-                <a href="{% url 'listing_detail' listing.public_id %}" class="block h-full" tabindex="-1" aria-hidden="true">
-                  {% with cover=listing.cover_image %}
-                    {% if cover %}
-                      <img
-                        src="{% if cover.thumbnail %}{{ cover.thumbnail.url }}{% else %}{{ cover.image.url }}{% endif %}"
-                        alt="{{ cover.alt_text|default:listing.title }}"
-                        class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-                      >
-                    {% else %}
-                      <div class="flex h-full w-full items-center justify-center bg-mist">
-                        <svg class="h-10 w-10 text-mute/30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                          <rect x="3" y="3" width="18" height="18" rx="2"/>
-                          <circle cx="8.5" cy="8.5" r="1.5"/>
-                          <path d="m21 15-5-5L5 21"/>
-                        </svg>
-                      </div>
-                    {% endif %}
-                  {% endwith %}
-                </a>
-
-                {# Top-left: timestamp #}
-                <div class="pointer-events-none absolute left-2 top-2">
-                  <span class="rounded-lg bg-black/40 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">
-                    {{ listing.created_at|age_since }}
-                  </span>
-                </div>
-
-                {# Bottom banner: status with the restock note alongside it, as on the browse card #}
-                <div class="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 px-2 py-1 backdrop-blur-sm
-                  {% if listing.status == 'active' %}bg-leaf/90{% else %}bg-ink/75{% endif %}">
-                  <span class="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-white">
-                    {{ listing.get_status_display }}
-                  </span>
-                  {% if listing.status_note %}
-                    <span class="min-w-0 truncate text-[10px] font-medium leading-snug text-white/85" title="{{ listing.status_note }}">
-                      {{ listing.status_note }}
-                    </span>
-                  {% endif %}
-                </div>
-              </div>
-
-              {# ── Card body — 50% of card height ── #}
-              <div class="mt-3 flex flex-1 flex-col gap-2">
-
-                {# Title + price — stacked on phones so the title keeps its width #}
-                <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
-                  <h2 class="min-w-0 truncate text-sm font-semibold leading-snug text-ink sm:flex-1" title="{{ listing.title }}">
-                    <a href="{% url 'listing_detail' listing.public_id %}" class="hover:text-leaf-deep focus-visible:outline-leaf">
-                      {{ listing.title }}
-                    </a>
-                  </h2>
-                  <span class="shrink-0 self-start rounded-full bg-leaf/15 px-2 py-0.5 text-xs font-bold text-leaf-deep ring-1 ring-leaf/20 sm:self-auto">
-                    {% if listing.is_free %}Free{% else %}₱{{ listing.price|floatformat:2 }} / {{ listing.unit }}{% endif %}
-                  </span>
-                </div>
-
-                {# Meta pills — one line, revealed by scrolling sideways #}
-                <div class="flex flex-nowrap gap-1.5 overflow-x-auto">
-                  <span class="shrink-0 whitespace-nowrap rounded-full border border-mist bg-mist px-2.5 py-0.5 text-[11px] font-medium text-mute">
-                    {{ listing.category.name }}
-                  </span>
-                  <span class="shrink-0 whitespace-nowrap rounded-full border border-mist bg-mist px-2.5 py-0.5 text-[11px] font-medium text-mute">
-                    {% if listing.is_sold_out %}Sold out{% else %}Stock {{ listing.stock_quantity|floatformat:"-2" }} {{ listing.get_unit_display }}{% endif %}
-                  </span>
-                  <span class="shrink-0 whitespace-nowrap rounded-full border border-mist bg-mist px-2.5 py-0.5 text-[11px] font-medium text-mute">
-                    {{ listing.likes_total }} saves
-                  </span>
-                </div>
-
-                {# Edit / Delete footer — the restock note lives in the cover banner #}
-                <div class="flex items-center justify-between gap-2 border-t border-mist pt-2.5">
-                  <a href="{% url 'listing_update' listing.public_id %}"
-                     class="rounded-lg bg-leaf/10 px-3 py-1.5 text-xs font-semibold text-leaf-deep transition hover:bg-leaf/20">
-                    Edit
-                  </a>
-                  <a href="{% url 'listing_delete' listing.public_id %}"
-                     class="rounded-lg bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-100">
-                    Delete
-                  </a>
-                </div>
-              </div>
-
-            </article>
-          </li>
+          {% include 'listings/_owner_listing_card.html' with listing=listing %}
         {% endfor %}
       </ul>
 

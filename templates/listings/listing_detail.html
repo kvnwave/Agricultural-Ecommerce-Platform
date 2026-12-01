@@ -115,7 +115,7 @@
         <div class="mt-6 border-t border-mist pt-4 text-sm text-ink/70">
           <p>
             Seller:
-            {{ listing.farmer.profile.public_name }}
+            <a href="{% url 'farmer_profile' listing.farmer.username %}" class="text-leaf-deep underline hover:text-leaf">{{ listing.farmer.profile.public_name }}</a>
           </p>
           {% if user.is_authenticated %}
             {% if can_message %}
