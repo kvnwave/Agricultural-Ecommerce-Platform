@@ -572,7 +572,16 @@ Anatomy, top to bottom:
   at the same spot above the card body.
 - A full-width banner across the bottom of the cover for a sold-out listing:
   a `Sold out` label with the restock `status_note` alongside it in the same
-  strip. The strip spans the cover rather than sitting in the top-left
+  strip. The strip has no background of its own: the `Sold out` label is white
+  over a cover with the shared `.photo-text` soft shadow, and falls back to
+  `text-ink` when the card has no photo, since white on the light placeholder
+  is unreadable. The note is a yellow chip (`bg-restock`, `text-ink`). The
+  timestamp keeps its dark pill (`rounded-lg bg-black/40` + `backdrop-blur`).
+  The owner dashboard card (`_owner_listing_card.html`) is the exception: its
+  status banner keeps a solid bar (`bg-leaf/90` for `active`, `bg-ink/75`
+  otherwise) because a shadow alone left the 10px status hard to read on a
+  photo, and the dashboard exists to show status at a glance.
+  The strip spans the cover rather than sitting in the top-left
   corner because a phone card's cover is only ~139px wide — next to the
   timestamp and the heart there is no room for a note, so the strip wraps
   the note onto its own line there and shows both on one line from `sm` up.

@@ -29,7 +29,7 @@
 
       {# Top-left: timestamp, bounded clear of the 32px cover actions #}
       <div class="pointer-events-none absolute left-2 right-12 top-2">
-        <span class="max-w-full truncate rounded-lg bg-black/40 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">
+        <span class="max-w-full truncate rounded-lg bg-black/40 px-2 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
           {{ listing.created_at|age_since }}
         </span>
       </div>
@@ -63,10 +63,10 @@
 
       {# Bottom banner: sold-out with the restock note alongside it, full width so the note wraps on a phone #}
       {% if listing.is_sold_out %}
-        <div class="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 bg-ink/75 px-2 py-1 backdrop-blur-sm">
-          <span class="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-white">Sold out</span>
+        <div class="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 px-2 py-1">
+          <span class="shrink-0 text-[10px] font-semibold uppercase tracking-wide {% if listing.cover_image %}text-white photo-text{% else %}text-ink{% endif %}">Sold out</span>
           {% if listing.status_note %}
-            <span class="min-w-0 truncate text-[10px] font-medium leading-snug text-white/85" title="{{ listing.status_note }}">
+            <span class="min-w-0 truncate rounded bg-restock px-1.5 text-[10px] font-medium leading-snug text-ink" title="{{ listing.status_note }}">
               {{ listing.status_note }}
             </span>
           {% endif %}

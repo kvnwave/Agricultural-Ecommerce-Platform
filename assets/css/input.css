@@ -9,6 +9,8 @@
   --color-ink: #1D1A1A;
   --color-mist: #E8EDF2;
   --color-mute: #8B8E91;
+  /* Background of the restock note chip in a card's sold-out strip. */
+  --color-restock: #FFEA93;
 
   /* Marketplace brand colours shared by the signed-out auth pages. */
   --color-brand: #7EAD52;
@@ -840,6 +842,14 @@
   width: 0;
   height: 0;
   overflow: hidden;
+}
+
+/* Text straight on a photo ----------------------------------------------
+   Card captions (the timestamp, a sold-out label) have no scrim behind them,
+   so they carry a soft two-layer shadow that keeps white text legible on
+   bright covers without the hard black pill. */
+.photo-text {
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.55), 0 1px 6px rgb(0 0 0 / 0.35);
 }
 
 /* Skip link ------------------------------------------------------------
