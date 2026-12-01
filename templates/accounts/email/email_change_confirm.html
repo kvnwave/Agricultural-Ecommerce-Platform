@@ -1,0 +1,6 @@
+{% extends "email/base_email.html" %}
+{% block headline %}Confirm your new sign-in email{% endblock %}
+{% block lead %}<p style="margin:0;">Open the link below to make this the sign-in address on your account. Until you do, your current address stays in place.</p>{% endblock %}
+{% block cta %}<tr><td style="padding:20px 28px 2px;">{% include "email/_button.html" with url=link label="Confirm this address" %}</td></tr>{% endblock %}
+{% block fallback %}<p style="margin:0;font-size:13px;line-height:1.6;color:#8B8E91;">Or paste this link into your browser:<br><span style="color:#5F8A3A;word-wrap:break-word;">{{ link }}</span></p>{% endblock %}
+{% block footer %}This link expires in 1 hour. If you did not ask to change your email, ignore this message.{% endblock %}

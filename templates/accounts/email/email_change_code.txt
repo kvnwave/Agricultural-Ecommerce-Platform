@@ -1,0 +1,3 @@
+Use this code to change the email address on your account: {{ code }}
+
+It expires in 10 minutes. If you did not ask for this, ignore this message; your address stays the same.

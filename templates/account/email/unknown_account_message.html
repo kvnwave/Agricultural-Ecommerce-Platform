@@ -1,0 +1,5 @@
+{% extends "email/base_email.html" %}
+{% block headline %}No account for that email{% endblock %}
+{% block lead %}<p style="margin:0;">Someone tried to access an account with the email {{ email }}, but {{ current_site.name }} has no account for that address.</p>{% endblock %}
+{% block cta %}<tr><td style="padding:20px 28px 2px;">{% include "email/_button.html" with url=signup_url label="Create an account" %}</td></tr>{% endblock %}
+{% block fallback %}<p style="margin:0;font-size:13px;line-height:1.6;color:#8B8E91;">If it was not you, ignore this message. Nothing has changed.</p>{% endblock %}

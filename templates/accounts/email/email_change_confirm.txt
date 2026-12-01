@@ -1,0 +1,5 @@
+Open this link to make it the sign-in address on your account:
+
+{{ link }}
+
+It expires in 1 hour. Until you open it, your current address stays in place.

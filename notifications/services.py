@@ -11,7 +11,7 @@ from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.sites.models import Site
-from django.core.mail import send_mail
+from django.core.mail import EmailMultiAlternatives
 from django.db import connections, transaction
 from django.template.loader import render_to_string
 from django.urls import reverse
@@ -27,6 +27,26 @@ PREVIEW_LENGTH = 140
 MAX_DELIVERY_ATTEMPTS = 3
 EMAIL_TEMPLATE = "notifications/email/new_message.txt"
 OFFER_EMAIL_TEMPLATE = "notifications/email/new_offer.txt"
+
+
+def send_mail(
+    *,
+    subject,
+    message,
+    html_message,
+    from_email,
+    recipient_list,
+    fail_silently=False,
+):
+    """Send one message with its text and HTML parts together.
+
+    Named after Django's helper because the delivery tests patch this name; the
+    difference is the HTML alternative that every message now carries.
+    """
+
+    email = EmailMultiAlternatives(subject, message, from_email, recipient_list)
+    email.attach_alternative(html_message, "text/html")
+    email.send(fail_silently=fail_silently)
 
 
 def preview(body):
@@ -214,18 +234,16 @@ def send_email(delivery):
         if notification.kind == Notification.Kind.OFFER
         else EMAIL_TEMPLATE
     )
-    body = render_to_string(
-        template,
-        {
-            "notification": notification,
-            "recipient": recipient,
-            "url": absolute_url(notification.url),
-            "profile_url": absolute_url(reverse("profile")),
-        },
-    )
+    context = {
+        "notification": notification,
+        "recipient": recipient,
+        "url": absolute_url(notification.url),
+        "profile_url": absolute_url(reverse("profile")),
+    }
     send_mail(
         subject=notification.title,
-        message=body,
+        message=render_to_string(template, context),
+        html_message=render_to_string(template.replace(".txt", ".html"), context),
         from_email=None,
         recipient_list=[recipient.email],
         fail_silently=False,

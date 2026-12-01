@@ -1,0 +1,6 @@
+{% extends "email/base_email.html" %}
+{% block title %}Your sign-in code{% endblock %}
+{% block headline %}Here is your sign-in code{% endblock %}
+{% block lead %}<p style="margin:0 0 18px;">Enter this code to change the sign-in email on your account.</p><div style="font-size:30px;font-weight:700;letter-spacing:.18em;color:#111111;background:#EDF5E4;border-radius:10px;padding:14px 18px;text-align:center;">{{ code }}</div><p style="margin:18px 0 0;">It expires in 10 minutes. If you did not ask for this, ignore this message; your address stays the same.</p>{% endblock %}
+{% block cta %}{% endblock %}
+{% block fallback %}{% endblock %}
