@@ -164,6 +164,15 @@ class Offer(models.Model):
     )
     # Snapshot of the listing unit ("kg") so the log reads after a deletion.
     unit = models.CharField(max_length=10)
+    # How much the buyer wants at that price. Rows stored before the field
+    # existed keep price-only display; a deal needs a quantity to be a total.
+    quantity = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0.01"))],
+    )
     # Snapshot of the price the buyer countered: keeps the low-offer caution
     # meaningful after the farmer edits or deletes the listing. None is a free
     # listing and is never flagged.
@@ -202,6 +211,15 @@ class Offer(models.Model):
                 condition=models.Q(status="pending"),
                 name="chat_one_pending_offer_per_conversation",
             ),
+            # A stored quantity is always a positive amount; legacy rows keep
+            # NULL rather than a fabricated number.
+            models.CheckConstraint(
+                condition=(
+                    models.Q(quantity__isnull=True)
+                    | models.Q(quantity__gte=Decimal("0.01"))
+                ),
+                name="chat_offer_quantity_positive",
+            ),
         ]
         indexes = [
             models.Index(
@@ -225,5 +243,21 @@ class Offer(models.Model):
             return False
         return self.unit_price < self.listing_price * self.LOW_OFFER_THRESHOLD
 
+    @property
+    def total(self):
+        """What the whole amount costs, or None when no quantity was named."""
+
+        if self.quantity is None:
+            return None
+        return (self.unit_price * self.quantity).quantize(Decimal("0.01"))
+
+    @property
+    def quantity_text(self):
+        """Quantity without trailing zeros, for chat messages and notices."""
+
+        if self.quantity is None:
+            return ""
+        return f"{self.quantity.normalize():f}"
+
     def __str__(self):
-        return f"{self.unit_price} / {self.unit} ({self.status})"
+        return f"{self.quantity_text} {self.unit} at {self.unit_price} ({self.status})"

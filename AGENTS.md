@@ -1076,7 +1076,9 @@ mark means never opened and must count every message.
   `#offer-panel`, so an open thread shows the agreed price and the review
   prompt without a reload. The client never reconstructs the panel itself:
   whether "leave a review" shows depends on whether that viewer already
-  reviewed, which only the server knows. Sending an offer appends no chat
+  reviewed, which only the server knows. An offer carries a quantity: the
+  panel shows the amount and `Offer.total` (price × quantity), and rows stored
+  before the field existed have `quantity=None` and show the price only. Sending an offer appends no chat
   message, so it sends the same refresh as a bare `{"type": "offer"}` frame,
   and the server-rendered panel is also the only place that knows a new offer
   is pending.
@@ -1089,8 +1091,8 @@ mark means never opened and must count every message.
   It never sends email inline, so a slow SMTP server cannot delay the
   WebSocket broadcast.
 
-**Offers.** A buyer can propose a per-unit price inside the thread; the farmer
-accepts or declines. One pending offer per conversation
+**Offers.** A buyer can propose a per-unit price and a quantity inside the
+thread; the farmer accepts or declines. One pending offer per conversation
 (`chat_one_pending_offer_per_conversation`); a thread allows two declines
 (`Conversation.MAX_DECLINED_OFFERS`), after which the buyer can keep messaging
 but send no more offers. An offer below 30 % of the asking price is flagged to

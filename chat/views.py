@@ -315,6 +315,8 @@ def offer_decision_body(offer, accepted):
     """
 
     price = f"₱{offer.unit_price:.2f} / {offer.unit}"
+    if offer.total is not None:
+        price = f"{price} for {offer.quantity_text} {offer.unit} (₱{offer.total:.2f})"
     if accepted:
         body = f"Offer accepted: {price} is the agreed price."
     else:
@@ -404,7 +406,7 @@ def chat_offer_create(request, public_id):
     if not form.is_valid():
         messages.error(
             request,
-            "Enter the price you want to offer, at least ₱0.01.",
+            "Enter how much you want and the price per unit, at least ₱0.01.",
         )
         return redirect(f"{thread_url}?offer=1")
 
@@ -427,6 +429,7 @@ def chat_offer_create(request, public_id):
             buyer=request.user,
             unit_price=form.cleaned_data["unit_price"],
             unit=listing.unit,
+            quantity=form.cleaned_data["quantity"],
             # Free listings have no asking price to compare against.
             listing_price=None if listing.is_free else listing.price,
         )
@@ -504,9 +507,12 @@ def chat_offer_respond(request, public_id, offer_public_id):
     broadcast_message(conversation.pk, message, kind="offer")
 
     if accepted:
+        agreed = f"₱{offer.unit_price:.2f} / {offer.unit}"
+        if offer.total is not None:
+            agreed = f"{agreed} for {offer.quantity_text} {offer.unit}"
         messages.success(
             request,
-            f"Offer accepted. The agreed price is ₱{offer.unit_price:.2f} / {offer.unit}.",
+            f"Offer accepted. The agreed price is {agreed}.",
         )
     elif declines_used >= conversation.MAX_DECLINED_OFFERS:
         messages.info(

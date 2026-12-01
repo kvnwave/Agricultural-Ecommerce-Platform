@@ -5,8 +5,11 @@
   {% if accepted_offer %}
     <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
       <p class="text-sm font-semibold text-ink">
-        Agreed price: ₱{{ accepted_offer.unit_price|floatformat:2 }} / {{ accepted_offer.unit }}
+        Agreed price: ₱{{ accepted_offer.unit_price|floatformat:2 }} / {{ accepted_offer.unit }}{% if accepted_offer.quantity %} for {{ accepted_offer.quantity|floatformat:"-2" }} {{ accepted_offer.unit }}{% endif %}
       </p>
+      {% if accepted_offer.total %}
+        <p class="text-xs text-mute">Total ₱{{ accepted_offer.total|floatformat:2 }}</p>
+      {% endif %}
       <p class="text-xs text-mute">
         Offer accepted{% if accepted_offer.decided_at %} {{ accepted_offer.decided_at|date:"M j, Y" }}{% endif %}
       </p>
@@ -29,8 +32,11 @@
       {% if latest_offer.status == 'pending' %}
         <p class="text-sm font-semibold text-ink">
           {% if user.pk == conversation.buyer_id %}Your offer{% else %}Offer{% endif %}:
-          ₱{{ latest_offer.unit_price|floatformat:2 }} / {{ latest_offer.unit }}
+          ₱{{ latest_offer.unit_price|floatformat:2 }} / {{ latest_offer.unit }}{% if latest_offer.quantity %} for {{ latest_offer.quantity|floatformat:"-2" }} {{ latest_offer.unit }}{% endif %}
         </p>
+        {% if latest_offer.total %}
+          <p class="mt-0.5 text-xs text-mute">Total ₱{{ latest_offer.total|floatformat:2 }}</p>
+        {% endif %}
         <p class="mt-0.5 text-xs text-mute">
           {{ declined_count }} of {{ max_declines }} declines used.
           {% if can_respond %}Accepting finalizes the agreed price.{% else %}Waiting for the seller to respond.{% endif %}
@@ -70,7 +76,7 @@
         {% endif %}
       {% else %}
         <p class="text-sm font-semibold text-ink">
-          Last offer declined: ₱{{ latest_offer.unit_price|floatformat:2 }} / {{ latest_offer.unit }}
+          Last offer declined: ₱{{ latest_offer.unit_price|floatformat:2 }} / {{ latest_offer.unit }}{% if latest_offer.quantity %} for {{ latest_offer.quantity|floatformat:"-2" }} {{ latest_offer.unit }}{% endif %}
         </p>
         <p class="mt-0.5 text-xs text-mute">
           {{ declined_count }} of {{ max_declines }} declines used. The conversation stays open.
@@ -87,6 +93,10 @@
       <form method="post" action="{% url 'chat_offer_create' conversation.public_id %}" class="mt-2">
         {% csrf_token %}
         <div class="flex flex-wrap items-end gap-2">
+          <label for="offer-quantity" class="sr-only">How much you want</label>
+          <input id="offer-quantity" name="quantity" type="number" min="0.01" step="0.01"
+                 inputmode="decimal" placeholder="Qty" required
+                 class="w-24 rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink placeholder:text-mute focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
           <label for="offer-unit-price" class="sr-only">Your price per unit</label>
           <div class="relative">
             <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-mute">₱</span>
@@ -104,6 +114,7 @@
           </button>
         </div>
         <p class="mt-1.5 text-xs text-mute">
+          {% if conversation.listing %}Give the amount and the price per {{ conversation.listing.unit }}.{% endif %}
           Offers below {{ offer_low_threshold }}% of the asking price are flagged to the seller as unusually low.
         </p>
       </form>
@@ -130,7 +141,7 @@
     <ul class="mt-2 space-y-1 border-t border-mist pt-2 text-xs text-mute">
       {% for offer in offers %}
         <li>
-          ₱{{ offer.unit_price|floatformat:2 }} / {{ offer.unit }} · {{ offer.get_status_display }}
+          {% if offer.quantity %}{{ offer.quantity|floatformat:"-2" }} {{ offer.unit }} at {% endif %}₱{{ offer.unit_price|floatformat:2 }} / {{ offer.unit }} · {{ offer.get_status_display }}{% if offer.total %} · ₱{{ offer.total|floatformat:2 }} total{% endif %}
           {% if offer.is_low_offer %}· {{ offer.price_percent }}% of asking{% endif %}
         </li>
       {% endfor %}

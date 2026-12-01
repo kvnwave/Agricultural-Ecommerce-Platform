@@ -370,12 +370,15 @@ class OfferTests(TestCase):
             args=[self.conversation.public_id, offer.public_id],
         )
 
-    def make_offer(self, price="8.00"):
+    def make_offer(self, price="8.00", quantity="5"):
         self.client.force_login(self.buyer)
         # TestCase defers on_commit callbacks; capture them so the farmer's
         # notification is created just as it is after a real request.
         with self.captureOnCommitCallbacks(execute=True):
-            self.client.post(self.create_url, {"unit_price": price})
+            self.client.post(
+                self.create_url,
+                {"unit_price": price, "quantity": quantity},
+            )
         return Offer.objects.order_by("-id").first()
 
     def decline(self, offer):
@@ -433,6 +436,47 @@ class OfferTests(TestCase):
             f"offer:{self.conversation.pk}",
         )
 
+    def test_an_offer_needs_a_quantity(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.post(
+            self.create_url, {"unit_price": "8.00"}, follow=True
+        )
+
+        self.assertFalse(Offer.objects.exists())
+        self.assertContains(
+            response,
+            "Enter how much you want and the price per unit, at least ₱0.01.",
+        )
+
+    def test_total_is_the_price_times_the_quantity(self):
+        offer = self.make_offer("8.00", "5")
+
+        self.assertEqual(offer.quantity, Decimal("5.00"))
+        self.assertEqual(offer.total, Decimal("40.00"))
+        self.assertEqual(offer.quantity_text, "5")
+
+    def test_offer_without_a_quantity_has_no_total(self):
+        offer = Offer.objects.create(
+            conversation=self.conversation,
+            buyer=self.buyer,
+            unit_price=Decimal("8.00"),
+            unit="kg",
+        )
+
+        self.assertIsNone(offer.total)
+        self.assertEqual(offer.quantity_text, "")
+
+    def test_accepted_offer_shows_the_amount_and_total(self):
+        offer = self.make_offer("8.00", "5")
+        self.client.force_login(self.farmer)
+
+        self.client.post(self.respond_url(offer), {"action": "accept"})
+
+        response = self.client.get(self.thread_url)
+        self.assertContains(response, "Agreed price: ₱8.00 / kg for 5 kg")
+        self.assertContains(response, "Total ₱40.00")
+
     def test_low_offer_carries_a_fraud_caution(self):
         self.set_asking_price("100.00")
 
@@ -457,7 +501,9 @@ class OfferTests(TestCase):
         self.make_offer("8.00")
         self.client.force_login(self.buyer)
 
-        response = self.client.post(self.create_url, {"unit_price": "9.00"})
+        response = self.client.post(
+            self.create_url, {"unit_price": "9.00", "quantity": "2"}
+        )
 
         self.assertEqual(response.status_code, 302)
         self.assertEqual(Offer.objects.count(), 1)
@@ -471,7 +517,9 @@ class OfferTests(TestCase):
         first.refresh_from_db()
         self.assertEqual(first.status, Offer.Status.DECLINED)
         self.client.force_login(self.buyer)
-        response = self.client.post(self.create_url, {"unit_price": "9.00"})
+        response = self.client.post(
+            self.create_url, {"unit_price": "9.00", "quantity": "2"}
+        )
         self.assertEqual(response.status_code, 302)
         self.assertEqual(
             Offer.objects.filter(status=Offer.Status.PENDING).count(), 1
@@ -486,7 +534,9 @@ class OfferTests(TestCase):
             self.decline(self.make_offer(price))
 
         self.client.force_login(self.buyer)
-        self.client.post(self.create_url, {"unit_price": "9.50"})
+        self.client.post(
+            self.create_url, {"unit_price": "9.50", "quantity": "2"}
+        )
 
         self.assertEqual(Offer.objects.count(), 2)
         self.assertFalse(
@@ -550,7 +600,9 @@ class OfferTests(TestCase):
         self.assertFalse(response.context["can_respond"])
 
         self.client.force_login(self.buyer)
-        self.client.post(self.create_url, {"unit_price": "6.00"})
+        self.client.post(
+            self.create_url, {"unit_price": "6.00", "quantity": "2"}
+        )
         self.assertEqual(Offer.objects.count(), 1)
 
     def test_decision_is_posted_into_the_conversation(self):
@@ -578,7 +630,8 @@ class OfferTests(TestCase):
             self.client.force_login(user)
             self.assertEqual(
                 self.client.post(
-                    self.create_url, {"unit_price": "5.00"}
+                    self.create_url,
+                    {"unit_price": "5.00", "quantity": "2"},
                 ).status_code,
                 404,
             )
@@ -604,7 +657,10 @@ class OfferTests(TestCase):
 
         for price in ("0", "-1", ""):
             with self.subTest(price=price):
-                self.client.post(self.create_url, {"unit_price": price})
+                self.client.post(
+                    self.create_url,
+                    {"unit_price": price, "quantity": "2"},
+                )
 
         self.assertEqual(Offer.objects.count(), 0)
 
@@ -612,7 +668,9 @@ class OfferTests(TestCase):
     def test_farmer_cannot_create_an_offer(self):
         self.client.force_login(self.farmer)
 
-        response = self.client.post(self.create_url, {"unit_price": "5.00"})
+        response = self.client.post(
+            self.create_url, {"unit_price": "5.00", "quantity": "2"}
+        )
 
         self.assertEqual(response.status_code, 404)
         self.assertEqual(Offer.objects.count(), 0)
@@ -632,11 +690,14 @@ class OfferTests(TestCase):
         for price in ("0.00", "-1.00", "abc", ""):
             with self.subTest(price=price):
                 response = self.client.post(
-                    self.create_url, {"unit_price": price}, follow=True
+                    self.create_url,
+                    {"unit_price": price, "quantity": "2"},
+                    follow=True,
                 )
                 self.assertEqual(response.status_code, 200)
                 self.assertContains(
-                    response, "Enter the price you want to offer"
+                    response,
+                    "Enter how much you want and the price per unit, at least ₱0.01.",
                 )
 
         self.assertEqual(Offer.objects.count(), 0)
@@ -665,7 +726,7 @@ class OfferTests(TestCase):
         with self.captureOnCommitCallbacks(execute=True):
             self.client.post(
                 reverse("chat_offer_create", args=[conversation.public_id]),
-                {"unit_price": "0.50"},
+                {"unit_price": "0.50", "quantity": "3"},
             )
 
         offer = Offer.objects.get(conversation=conversation)
@@ -814,9 +875,13 @@ class OfferTests(TestCase):
     @override_settings(MARKETPLACE_RATE_LIMITS_ENABLED=True, OFFER_RATE=(1, 60))
     def test_offer_rate_limit_returns_429_with_retry_after(self):
         self.client.force_login(self.buyer)
-        self.client.post(self.create_url, {"unit_price": "8.00"})
+        self.client.post(
+            self.create_url, {"unit_price": "8.00", "quantity": "2"}
+        )
 
-        response = self.client.post(self.create_url, {"unit_price": "9.00"})
+        response = self.client.post(
+            self.create_url, {"unit_price": "9.00", "quantity": "2"}
+        )
 
         self.assertEqual(response.status_code, 429)
         self.assertEqual(response["Retry-After"], "60")
@@ -1167,7 +1232,7 @@ class OfferSentRefreshTests(TestCase):
                         "chat_offer_create",
                         args=[self.conversation.public_id],
                     ),
-                    {"unit_price": "8.00"},
+                    {"unit_price": "8.00", "quantity": "2"},
                 )
 
         self.assertRedirects(

@@ -184,6 +184,8 @@ def notify_new_offer(offer_id):
     title = title[: Notification._meta.get_field("title").max_length]
 
     body = f"₱{offer.unit_price:.2f} / {offer.unit}"
+    if offer.total is not None:
+        body = f"{body} for {offer.quantity_text} {offer.unit} (₱{offer.total:.2f})"
     if offer.is_low_offer:
         body = (
             f"{body} — {offer.price_percent}% of your "
