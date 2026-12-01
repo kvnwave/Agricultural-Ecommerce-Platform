@@ -41,6 +41,9 @@
              aria-label="Notifications{% if unread_notifications_count %}, {{ unread_notifications_count }} unread{% endif %}">
             Notifications{% if unread_notifications_count %}<span class="ml-1 rounded-full bg-leaf px-1.5 py-0.5 text-[11px] font-semibold text-white" aria-hidden="true">{{ unread_notifications_count }}</span>{% endif %}
           </a>
+          {% if user.profile.role != 'farmer' %}
+            <a href="{% url 'buyer_orders' %}" class="hover:text-ink">Orders</a>
+          {% endif %}
           {% if user.profile.role == 'farmer' %}
             <a href="{% url 'listing_create' %}" class="rounded-full bg-leaf px-4 py-1.5 font-medium text-white transition hover:bg-leaf-deep">
               Sell produce

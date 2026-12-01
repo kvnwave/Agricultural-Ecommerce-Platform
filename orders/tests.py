@@ -251,6 +251,93 @@ class SalesPageTests(TestCase):
         self.assertContains(response, "In progress")
 
 
+class BuyerOrdersTests(TestCase):
+    """The buyer's mirror page: what was agreed, with which farmer."""
+
+    def setUp(self):
+        self.farmer = make_user("farmer", Profile.Role.FARMER)
+        self.buyer = make_user("buyer", Profile.Role.BUYER)
+        self.url = reverse("buyer_orders")
+
+    def deal(self, buyer=None, farmer=None, title="Tomatoes", price=Decimal("8.00")):
+        buyer = buyer or self.buyer
+        farmer = farmer or self.farmer
+        listing = make_listing(farmer)
+        listing.title = title
+        listing.price = price
+        listing.save(update_fields=["title", "price"])
+        conversation = Conversation.objects.create(
+            listing=listing,
+            listing_title=title,
+            buyer=buyer,
+            farmer=farmer,
+        )
+        offer = Offer.objects.create(
+            conversation=conversation,
+            buyer=buyer,
+            unit_price=price,
+            unit="kg",
+            quantity=Decimal("5.00"),
+            status=Offer.Status.ACCEPTED,
+            decided_at=timezone.now(),
+        )
+        return Order.record(offer)
+
+    def test_the_buyer_sees_the_deal(self):
+        self.deal()
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Tomatoes")
+        self.assertContains(response, "₱40.00")
+        self.assertContains(response, "5 kg at ₱8.00")
+
+    def test_another_buyers_deal_is_hidden(self):
+        other_buyer = make_user("other-buyer", Profile.Role.BUYER)
+        self.deal(buyer=other_buyer, title="Carrots")
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(self.url)
+
+        self.assertNotContains(response, "Carrots")
+        self.assertContains(response, "No orders yet")
+
+    def test_anonymous_visitors_are_sent_to_login(self):
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("account_login"), response.url)
+
+    def test_a_farmer_sees_an_empty_history_not_an_error(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "No orders yet")
+
+    def test_an_unreviewed_deal_is_not_spent_yet(self):
+        self.deal()
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(self.url)
+
+        self.assertContains(response, "₱0.00")
+        self.assertContains(response, "In progress")
+
+    def test_the_nav_link_shows_for_buyers_only(self):
+        self.client.force_login(self.buyer)
+        self.assertContains(self.client.get(reverse("listings")), "Orders")
+
+        self.client.force_login(self.farmer)
+        self.assertNotContains(
+            self.client.get(reverse("listings")),
+            f'href="{self.url}"',
+        )
+
+
 class OrderStatusTests(TestCase):
     """Both reviews complete a deal; seven quiet days leave it semi-completed."""
 
