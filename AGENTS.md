@@ -178,7 +178,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `chat/` | Conversations, messages, WebSocket consumer, inbox and thread views |
 | `notifications/` | In-app notifications, email outbox, and delivery command |
 | `orders/` | The deal recorded when a farmer accepts an offer: snapshot of amount, unit, parties and listing title |
-| `staffpanel/` | Staff-only monitoring of listings, prices and deals; owns no models and reads the other apps |
+| `staffpanel/` | Staff-only monitoring of listings, prices and deals, plus the `PriceFlag` pricing queue |
 | `reviews/` | Ratings tied to an accepted offer; `Follow` itself lives in `accounts/` |
 | `templates/` | Base shell, marketplace pages, account pages, allauth shells |
 | `assets/css/input.css` | Tailwind source and theme tokens |
@@ -211,6 +211,7 @@ must live under `templates/` and extend `base.html`.
 | `listings/my_listings.html` | `my_listings` | Farmer dashboard; still the post-create/edit/delete landing page |
 | `orders/sales.html` | `farmer_sales` | Sales: income, deal counts and the accepted-offer history |
 | `staffpanel/monitor.html` | `staff_monitor` | Staff monitoring: totals, price outliers, latest listings and deals |
+| `staffpanel/flags.html` | `staff_flags` | Pricing queue: open flags with Clear/Actioned, then recently settled |
 | `listings/_owner_listing_card.html` | `my_listings`, profile listings panel | Owner card: status banner, stock/saves pills, Edit/Delete footer |
 | `listings/listing_form.html` | `listing_create`, `listing_update` | Create/edit form |
 | `listings/listing_confirm_delete.html` | `listing_delete` | Delete confirmation |
@@ -474,6 +475,9 @@ one-off notice.
 | `/orders/` | `buyer_orders` | GET | Signed in | Redirects to `profile?tab=orders` |
 | `/orders/sales/` | `farmer_sales` | GET | Farmer | `orders/sales.html` |
 | `/staff/monitor/` | `staff_monitor` | GET | Staff | `staffpanel/monitor.html` |
+| `/staff/flags/` | `staff_flags` | GET | Staff | `staffpanel/flags.html` |
+| `/staff/flags/<int:flag_id>/resolve/` | `staff_flag_resolve` | POST | Staff | Redirects to `staff_flags` |
+| `/staff/listings/<uuid>/flag/` | `staff_flag_price` | POST | Staff | Redirects to `staff_monitor` |
 | `/listings/new/` | `listing_create` | GET, POST | Farmer | `listings/listing_form.html` |
 | `/listings/<uuid>/edit/` | `listing_update` | GET, POST | Owner | `listings/listing_form.html` |
 | `/listings/<uuid>/delete/` | `listing_delete` | GET, POST | Owner | `listings/listing_confirm_delete.html` |
@@ -877,6 +881,23 @@ median, furthest first, capped at the feed size. Free listings have no price
 and are left out of both sides. This is a read-only view: the flagging
 workflow, reports and role management build on top of it, and editing a row
 still happens in the admin.
+
+#### Pricing queue — `/staff/flags/`
+
+Context: `open_flags` (every open `PriceFlag`, oldest first) and
+`settled_flags` (the last 20 settled). The monitor's outlier rows carry a
+**Flag** button and the queue count; a listing that already has an open flag
+shows **Flagged** instead.
+
+`PriceFlag` snapshots `listing_title`, `farmer`, `category_name`, `price`,
+`unit`, `median_price` and `ratio` when it is raised, so editing the listing
+never rewrites the evidence and deleting it leaves the history with
+`listing=NULL`. A partial unique constraint allows **one open flag per
+listing**: a second attempt answers "already flagged" instead of queueing a
+duplicate, and settling the first frees the listing to be flagged again.
+`flag_resolve` accepts `outcome=cleared` (the price is fine) or
+`outcome=actioned` (it was dealt with), records `resolved_by`/`resolved_at`
+and an optional `note`, and refuses an unknown outcome or a second settle.
 
 ### Create listing — `/listings/new/`
 

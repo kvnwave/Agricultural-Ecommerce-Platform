@@ -10,6 +10,7 @@ from listings.models import Category, Listing
 from orders.models import Order
 
 from . import views
+from .models import PriceFlag
 
 
 def make_user(username, role=Profile.Role.BUYER, staff=False):
@@ -173,3 +174,129 @@ class MonitorPanelTests(TestCase):
 
         self.assertContains(response, "No asking price is far")
         self.assertNotContains(response, "9.00×")
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class PriceFlagTests(TestCase):
+    """Flagging a price, and settling it from the queue."""
+
+    def setUp(self):
+        self.staff = make_user("staff", Profile.Role.FARMER, staff=True)
+        self.farmer = make_user("farmer", Profile.Role.FARMER)
+        self.category = Category.objects.create(name="Flag Produce")
+        self.client.force_login(self.staff)
+        self.listing = make_listing(
+            self.farmer,
+            self.category,
+            title="Pricey saffron",
+            price=Decimal("900.00"),
+        )
+        self.flag_url = reverse(
+            "staff_flag_price", args=[self.listing.public_id]
+        )
+
+    def test_staff_flag_a_listing_with_its_evidence(self):
+        response = self.client.post(self.flag_url, follow=True)
+
+        flag = PriceFlag.objects.get()
+        self.assertEqual(flag.status, PriceFlag.Status.OPEN)
+        self.assertEqual(flag.listing, self.listing)
+        self.assertEqual(flag.listing_title, "Pricey saffron")
+        self.assertEqual(flag.price, Decimal("900.00"))
+        self.assertEqual(flag.flagged_by, self.staff)
+        self.assertContains(response, "Pricing queue (1)")
+
+    def test_the_ratio_is_stored_when_a_median_exists(self):
+        for index in range(views.MIN_SAMPLE):
+            make_listing(
+                self.farmer,
+                self.category,
+                title=f"Even {index}",
+                price=Decimal("100.00"),
+            )
+
+        self.client.post(self.flag_url)
+
+        flag = PriceFlag.objects.get()
+        self.assertEqual(flag.median_price, Decimal("100.00"))
+        self.assertEqual(flag.ratio, Decimal("9.00"))
+        self.assertEqual(flag.direction, "above")
+
+    def test_flagging_twice_keeps_one_open_flag(self):
+        self.client.post(self.flag_url)
+        response = self.client.post(self.flag_url, follow=True)
+
+        self.assertEqual(PriceFlag.objects.count(), 1)
+        self.assertContains(response, "already flagged")
+
+    def test_a_non_staff_visitor_cannot_flag(self):
+        buyer = make_user("random-buyer")
+        self.client.force_login(buyer)
+
+        response = self.client.post(self.flag_url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(PriceFlag.objects.exists())
+
+    def test_clearing_a_flag_frees_the_listing_for_a_new_one(self):
+        self.client.post(self.flag_url)
+        flag = PriceFlag.objects.get()
+
+        response = self.client.post(
+            reverse("staff_flag_resolve", args=[flag.pk]),
+            {"outcome": PriceFlag.Status.CLEARED, "note": "Price checked."},
+            follow=True,
+        )
+
+        flag.refresh_from_db()
+        self.assertEqual(flag.status, PriceFlag.Status.CLEARED)
+        self.assertEqual(flag.resolved_by, self.staff)
+        self.assertIsNotNone(flag.resolved_at)
+        self.assertEqual(flag.note, "Price checked.")
+        self.assertContains(response, "Pricey saffron")
+
+        self.client.post(self.flag_url)
+        self.assertEqual(PriceFlag.objects.count(), 2)
+
+    def test_an_unknown_outcome_changes_nothing(self):
+        self.client.post(self.flag_url)
+        flag = PriceFlag.objects.get()
+
+        self.client.post(
+            reverse("staff_flag_resolve", args=[flag.pk]),
+            {"outcome": "maybe"},
+        )
+
+        flag.refresh_from_db()
+        self.assertEqual(flag.status, PriceFlag.Status.OPEN)
+        self.assertIsNone(flag.resolved_at)
+
+    def test_a_settled_flag_is_not_settled_twice(self):
+        self.client.post(self.flag_url)
+        flag = PriceFlag.objects.get()
+        url = reverse("staff_flag_resolve", args=[flag.pk])
+        self.client.post(url, {"outcome": PriceFlag.Status.CLEARED})
+
+        self.client.post(url, {"outcome": PriceFlag.Status.ACTIONED})
+
+        flag.refresh_from_db()
+        self.assertEqual(flag.status, PriceFlag.Status.CLEARED)
+
+    def test_the_queue_lists_open_flags(self):
+        self.client.post(self.flag_url)
+
+        response = self.client.get(reverse("staff_flags"))
+
+        self.assertContains(response, "Pricey saffron")
+        self.assertContains(response, "1 open")
+        self.assertContains(response, "Cleared — price is fine")
+
+    def test_a_deleted_listing_keeps_its_flag_history(self):
+        self.client.post(self.flag_url)
+
+        self.listing.delete()
+
+        flag = PriceFlag.objects.get()
+        self.assertIsNone(flag.listing)
+        self.assertEqual(flag.listing_title, "Pricey saffron")
+        self.assertContains(self.client.get(reverse("staff_flags")), "listing deleted")
