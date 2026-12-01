@@ -99,16 +99,35 @@
           {{ listing.description|linebreaks }}
         </div>
 
-        <h2 class="mt-6 text-h5 font-semibold text-ink">Deal methods</h2>
-        <ul class="mt-2 space-y-1 text-sm text-ink/70">
+        <h2 class="mt-6 text-h5 font-semibold text-ink">Getting your order</h2>
+        <ul class="mt-2 space-y-2 text-sm text-ink/70">
+          <li>
+            <span class="font-medium text-ink">Pickup</span>{% if listing.meetup_location %} — {{ listing.meetup_location }}{% else %} — <span class="text-mute/60 italic">Location not set</span>{% endif %}
+            {% if listing.meetup_notes %}
+              <span class="mt-0.5 block text-xs text-mute">{{ listing.meetup_notes }}</span>
+            {% endif %}
+            {% if not listing.direct_to_market and not listing.delivery %}
+              <span class="mt-0.5 block text-xs text-mute">Contact the farmer to arrange pickup.</span>
+            {% endif %}
+          </li>
           {% if listing.direct_to_market %}
-            <li>Direct to market{% if listing.markets.all %} — {% for market in listing.markets.all %}{{ market.name }}{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</li>
+            <li>
+              <span class="font-medium text-ink">Direct to market</span>
+              {% with markets=listing.markets.all %}
+                {% if markets %}
+                  <ul class="mt-1.5 flex flex-wrap gap-1.5">
+                    {% for market in markets %}
+                      <li class="rounded-full border border-mist bg-mist px-2.5 py-0.5 text-[11px] font-medium text-mute">{{ market.name }}</li>
+                    {% endfor %}
+                  </ul>
+                {% endif %}
+              {% endwith %}
+            </li>
           {% endif %}
           {% if listing.delivery %}
-            <li>Delivery</li>
-          {% endif %}
-          {% if not listing.direct_to_market and not listing.delivery %}
-            <li>Contact the farmer to arrange pickup.</li>
+            <li>
+              <span class="font-medium text-ink">Delivery</span> — arrange the drop-off with the farmer in chat once you agree.
+            </li>
           {% endif %}
         </ul>
 

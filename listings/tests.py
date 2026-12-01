@@ -2242,7 +2242,30 @@ class ListingBrowseTests(TestCase):
         )
 
         self.assertContains(response, "Quezon City")
+        self.assertContains(response, "Pickup")
         self.assertContains(response, "Contact the farmer to arrange pickup.")
+
+    def test_detail_keeps_pickup_when_delivery_is_also_offered(self):
+        listing = self.make_listing(
+            "Delivery tomatoes",
+            direct_to_market=False,
+            delivery=True,
+            meetup_location="Quezon City",
+            meetup_notes="Bring your own crate.",
+        )
+
+        response = self.client.get(
+            reverse("listing_detail", args=[listing.public_id])
+        )
+
+        self.assertContains(response, "Getting your order")
+        self.assertContains(response, "Pickup")
+        self.assertContains(response, "Quezon City")
+        self.assertContains(response, "Bring your own crate.")
+        self.assertContains(
+            response,
+            "arrange the drop-off with the farmer in chat once you agree.",
+        )
 
     def test_owner_detail_shows_edit_and_delete_links(self):
         self.client.force_login(self.farmer)
@@ -2793,10 +2816,11 @@ class MarketSelectionTests(TestCase):
             reverse("listing_detail", args=[listing.public_id])
         )
 
-        self.assertContains(
-            response,
-            "Direct to market — Lucena Public Market, Talipapa sa Bayan",
-        )
+        # Each market is its own pill, so the names are asserted separately.
+        self.assertContains(response, "Getting your order")
+        self.assertContains(response, "Direct to market")
+        self.assertContains(response, "Lucena Public Market")
+        self.assertContains(response, "Talipapa sa Bayan")
 
     def test_a_legacy_listing_keeps_the_bare_label(self):
         listing = self.make_listing(direct_to_market=True)

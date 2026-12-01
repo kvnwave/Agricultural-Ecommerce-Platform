@@ -207,7 +207,10 @@
 
           <div class="market-block">
             <label for="{{ form.direct_to_market.id_for_label }}" class="flex cursor-pointer items-center justify-between gap-4{% if form.direct_to_market.errors %} field-error{% endif %}">
-              <span class="text-sm font-medium">Direct to market</span>
+              <span>
+                <span class="block text-sm font-medium">Direct to market</span>
+                <span class="block text-xs text-mute">Buyers collect at the market you pick below.</span>
+              </span>
               <span class="switch shrink-0">
                 {{ form.direct_to_market }}
                 <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
@@ -238,7 +241,10 @@
 
           <div class="delivery-block">
             <label for="{{ form.delivery.id_for_label }}" class="flex cursor-pointer items-center justify-between gap-4{% if form.delivery.errors %} field-error{% endif %}">
-              <span class="text-sm font-medium">Delivery</span>
+              <span>
+                <span class="block text-sm font-medium">Delivery</span>
+                <span class="block text-xs text-mute">You deliver — agree the drop-off in chat after the order is accepted.</span>
+              </span>
               <span class="switch shrink-0">
                 {{ form.delivery }}
                 <span class="switch-track" aria-hidden="true"><span class="switch-knob"></span></span>
@@ -246,7 +252,7 @@
             </label>
             {% for error in form.delivery.errors %}<p class="text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
 
-            <p class="delivery-note mt-2 text-xs text-mute">Buyers can request delivery — you'll arrange the drop-off details after purchase.</p>
+            <p class="delivery-note mt-2 text-xs text-mute">Buyers see delivery as an option on your listing. Arrange the time and place in chat once you accept their offer.</p>
           </div>
         </section>
 
