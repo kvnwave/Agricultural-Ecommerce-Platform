@@ -305,8 +305,8 @@ must live under `templates/` and extend `base.html`.
 - `Follow` stores (follower, farmer) once. It never sends a notification: its
   only effect is the browse ordering above. The button submits the state it
   wants (`follow=1` / `follow=0`) rather than a flip, so a double click cannot
-  undo it; it keeps the tab through a validated same-origin `next`, and it is
-  capped by `FOLLOW_RATE`.
+  undo it; it keeps the tab through a `tab` field checked against the profile's
+  tabs (never a redirect URL), and it is capped by `FOLLOW_RATE`.
 
 ### Likes and saved listings
 
@@ -419,7 +419,7 @@ one-off notice.
 | `/listings/<uuid>/delete/` | `listing_delete` | GET, POST | Owner | `listings/listing_confirm_delete.html` |
 | `/accounts/` | `profile` | GET, POST | Signed in | `accounts/accounts.html` |
 | `/farmers/<username>/` | `farmer_profile` | GET | Public | `accounts/public_profile.html` |
-| `/farmers/<username>/follow/` | `follow_toggle` | POST | Signed in, not self | Redirects to the submitted same-origin `next`, else `farmer_profile` |
+| `/farmers/<username>/follow/` | `follow_toggle` | POST | Signed in, not self | Redirects to `farmer_profile`, keeping a known `?tab=` |
 | `/accounts/become-farmer/` | `become_farmer` | POST | Signed in | Redirects to `profile` |
 | `/accounts/username/` | `username_change` | GET, POST | Signed in | `accounts/username_change.html`, or `accounts/_username_dialog.html` for htmx |
 | `/accounts/security/email/` | `security_email` | GET, POST | Signed in | `accounts/_security_email.html` (htmx only) |

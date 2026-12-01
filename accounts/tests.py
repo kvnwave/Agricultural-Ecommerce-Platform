@@ -2237,12 +2237,14 @@ class FollowTests(TestCase):
         self.assertNotContains(response, self.url)
         self.assertContains(response, "0 followers")
 
-    def test_the_button_sends_the_state_it_wants(self):
+    def test_the_button_sends_the_state_and_the_tab(self):
         self.client.force_login(self.buyer)
 
-        response = self.client.get(self.shopfront)
+        response = self.client.get(self.shopfront, {"tab": "reviews"})
 
         self.assertContains(response, 'name="follow" value="1"')
+        self.assertContains(response, 'name="tab" value="reviews"')
+        self.assertNotContains(response, 'name="next"')
 
     def test_following_twice_leaves_one_follow(self):
         self.client.force_login(self.buyer)
@@ -2265,20 +2267,21 @@ class FollowTests(TestCase):
         self.client.force_login(self.buyer)
 
         response = self.client.post(
-            self.url,
-            {"follow": "1", "next": f"{self.shopfront}?tab=reviews"},
+            self.url, {"follow": "1", "tab": "reviews"}
         )
 
         self.assertRedirects(response, f"{self.shopfront}?tab=reviews")
 
-    def test_an_offsite_next_is_ignored(self):
+    def test_an_unknown_tab_falls_back_to_the_shopfront(self):
         self.client.force_login(self.buyer)
 
-        response = self.client.post(
-            self.url, {"follow": "1", "next": "https://example.org/phish"}
-        )
+        for tab in ("settings", "https://example.org/phish", "../profile"):
+            response = self.client.post(
+                self.url, {"follow": "1", "tab": tab}
+            )
 
-        self.assertRedirects(response, self.shopfront)
+            self.assertRedirects(response, self.shopfront)
+            Follow.objects.all().delete()
 
     @override_settings(
         FOLLOW_RATE=(2, 60), MARKETPLACE_RATE_LIMITS_ENABLED=True
