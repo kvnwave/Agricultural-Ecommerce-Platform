@@ -3449,3 +3449,61 @@ class DeleteDemoListingsCommandTests(TestCase):
         call_command("delete_demo_listings", stdout=output)
 
         self.assertIn("No demo listings found", output.getvalue())
+
+
+class FollowBoostTests(TestCase):
+    """A follow reorders the signed-in feed and nothing else."""
+
+    def setUp(self):
+        from django.contrib.auth import get_user_model
+        from django.utils import timezone
+
+        from accounts.models import Follow
+        from listings.models import Category, Listing
+
+        self.Follow = Follow
+        self.Listing = Listing
+        self.now = timezone.now()
+        self.followed = create_farmer("followed")
+        self.other = create_farmer("other")
+        self.buyer = get_user_model().objects.create_user(
+            "feedbuyer",
+            email="feedbuyer@example.com",
+            password="temporary-pass-1",
+        )
+        category, _ = Category.objects.get_or_create(name="Tomato")
+        self.older = self._listing(
+            self.followed, "Followed older", category, self.now - timedelta(days=1)
+        )
+        self.newer = self._listing(
+            self.other, "Other newer", category, self.now
+        )
+
+    def _listing(self, farmer, title, category, created_at):
+        listing = self.Listing.objects.create(
+            farmer=farmer,
+            category=category,
+            title=title,
+            description="Sun-ripened tomatoes.",
+            price=Decimal("10.00"),
+            stock_quantity=5,
+            status=self.Listing.Status.ACTIVE,
+        )
+        # auto_now_add ignores a passed value, so pin the timestamp after.
+        self.Listing.objects.filter(pk=listing.pk).update(
+            created_at=created_at
+        )
+        return listing
+
+    def test_a_followed_farmer_comes_first(self):
+        self.Follow.objects.create(follower=self.buyer, farmer=self.followed)
+        self.client.force_login(self.buyer)
+
+        body = self.client.get(reverse("listings")).content
+
+        self.assertLess(body.index(b"Followed older"), body.index(b"Other newer"))
+
+    def test_anonymous_visitors_keep_the_newest_first_order(self):
+        body = self.client.get(reverse("listings")).content
+
+        self.assertLess(body.index(b"Other newer"), body.index(b"Followed older"))

@@ -111,6 +111,36 @@
       });
   }
 
+  // The offer panel is rendered by the server, so a decision cannot be
+  // reconstructed from the message alone ("leave a review" depends on whether
+  // this viewer already reviewed). Fetch the fragment and swap it in.
+  function refreshOfferPanel() {
+    if (!cfg.offer_panel_url) {
+      return;
+    }
+    fetch(cfg.offer_panel_url, {
+      headers: { "X-Requested-With": "XMLHttpRequest" },
+    })
+      .then(function (response) {
+        return response.ok ? response.text() : null;
+      })
+      .then(function (html) {
+        if (!html) {
+          return;
+        }
+        var panel = document.getElementById("offer-panel");
+        var holder = document.createElement("template");
+        holder.innerHTML = html.trim();
+        var fresh = holder.content.firstElementChild;
+        if (panel && fresh) {
+          panel.replaceWith(fresh);
+        }
+      })
+      .catch(function () {
+        // The transcript still shows the decision; a reload fixes the panel.
+      });
+  }
+
   function connect() {
     if (gaveUp) {
       return;
@@ -147,6 +177,12 @@
       }
       if (data.type === "message") {
         appendMessage(data);
+        if (data.kind === "offer") {
+          refreshOfferPanel();
+        }
+      } else if (data.type === "offer") {
+        // A new offer carries no message: only the panel changed.
+        refreshOfferPanel();
       } else if (data.type === "error") {
         setStatus(
           data.code === "rate_limited" ? "Slow down." : "Message not sent."

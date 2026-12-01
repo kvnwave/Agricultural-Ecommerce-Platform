@@ -27,7 +27,7 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods, require_POST
 
-from accounts.models import Profile, User
+from accounts.models import Follow, Profile, User
 from config.throttling import allow as allow_request, client_address
 
 from . import locations as places
@@ -165,6 +165,22 @@ def browse_listings():
     )
 
 
+def with_follow_boost(queryset, user):
+    """Put a signed-in visitor's followed farmers first on the feed.
+
+    Newest-first order stays inside each group and `-id` keeps pagination
+    stable. Anonymous visitors keep the plain order, so the public feed does
+    not change for them, and a visitor with no follows sees today's order.
+    """
+
+    if user is None or not user.is_authenticated:
+        return queryset
+    follows = Follow.objects.filter(follower=user, farmer=OuterRef("farmer"))
+    return queryset.annotate(is_followed=Exists(follows)).order_by(
+        "-is_followed", "-created_at", "-id"
+    )
+
+
 def fuzzy_listing_ids(tokens):
     """IDs of public listings whose words are close to every token.
 
@@ -222,6 +238,7 @@ def listings_view(request):
     categories = list(Category.objects.all())
     listings = browse_listings()
     listings = with_is_liked(with_likes_total(listings), request.user)
+    listings = with_follow_boost(listings, request.user)
 
     query = (request.GET.get("q") or "").strip()[:SEARCH_QUERY_MAX_LENGTH]
     tokens = fuzzy.tokenize(query)
@@ -249,6 +266,7 @@ def listings_view(request):
             if matched_ids:
                 listings = browse_listings().filter(pk__in=matched_ids)
                 listings = with_is_liked(with_likes_total(listings), request.user)
+                listings = with_follow_boost(listings, request.user)
                 fuzzy_applied = True
 
     category_slug = (request.GET.get("category") or "").strip()

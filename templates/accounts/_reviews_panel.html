@@ -1,0 +1,75 @@
+{% comment %}
+  The profile's Reviews tab. Sections are split by the role the person was
+  rated in; the current role's section always renders, the other only when
+  reviews already exist in it. Expects `tab`, `review_sections`,
+  `review_role`, `reviews`, `review_page_obj`, and `is_owner`.
+{% endcomment %}
+<section class="mt-6{% if tab != 'reviews' %} hidden{% endif %}">
+  {% if review_sections|length == 1 %}
+    <h2 class="text-h5 font-semibold text-ink">{{ review_sections.0.label }}</h2>
+  {% endif %}
+  {% if review_sections|length > 1 %}
+    <nav class="flex flex-wrap gap-2" aria-label="Review roles">
+      {% for section in review_sections %}
+        <a href="{% querystring tab='reviews' rrole=section.role rpage=None %}"
+           class="rounded-full border px-3 py-1.5 text-sm font-semibold transition {% if review_role == section.role %}border-leaf bg-leaf/15 text-leaf-deep{% else %}border-mist bg-paper text-mute hover:text-ink{% endif %}"
+           {% if review_role == section.role %}aria-current="page"{% endif %}>
+          {{ section.label }} · {{ section.total }}
+        </a>
+      {% endfor %}
+    </nav>
+  {% endif %}
+
+  {% if reviews %}
+    <ul class="mt-4 space-y-3">
+      {% for review in reviews %}
+        <li class="rounded-2xl border border-mist bg-paper p-4 shadow-sm">
+          <div class="flex items-start justify-between gap-3">
+            <div class="flex min-w-0 items-center gap-2">
+              {% include 'partials/avatar.html' with avatar_user=review.reviewer avatar_class='h-8 w-8' %}
+              <div class="min-w-0">
+                <p class="truncate text-sm font-semibold text-ink">{{ review.reviewer.profile.public_name }}</p>
+                <p class="text-xs text-mute">{{ review.created_at|date:"M j, Y" }}</p>
+              </div>
+            </div>
+            <span class="shrink-0 rounded-full bg-leaf/15 px-2.5 py-0.5 text-xs font-bold text-leaf-deep ring-1 ring-leaf/20">{{ review.rating }} ★</span>
+          </div>
+          {% if review.body %}
+            <p class="mt-3 text-sm text-ink/80">{{ review.body|linebreaksbr }}</p>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+
+    {% if review_page_obj.paginator.num_pages > 1 %}
+      <nav class="mt-6 flex flex-wrap items-center justify-center gap-2 text-sm" aria-label="Review pages">
+        {% if review_page_obj.has_previous %}
+          <a href="{% querystring rpage=review_page_obj.previous_page_number %}"
+             class="rounded-lg border border-mist bg-paper px-3 py-1.5 text-ink transition hover:bg-mist">
+            Previous
+          </a>
+        {% endif %}
+        <span class="rounded-lg bg-leaf px-3 py-1.5 font-medium text-white">
+          Page {{ review_page_obj.number }} of {{ review_page_obj.paginator.num_pages }}
+        </span>
+        {% if review_page_obj.has_next %}
+          <a href="{% querystring rpage=review_page_obj.next_page_number %}"
+             class="rounded-lg border border-mist bg-paper px-3 py-1.5 text-ink transition hover:bg-mist">
+            Next
+          </a>
+        {% endif %}
+      </nav>
+    {% endif %}
+  {% else %}
+    <p class="mt-4 rounded-2xl border border-dashed border-mist bg-paper px-4 py-8 text-center text-sm text-mute">
+      {% if review_sections|length > 1 %}
+        No {{ review_role }} reviews yet.
+      {% elif is_owner %}
+        You have not received any reviews yet.
+      {% else %}
+        This seller has no reviews yet.
+      {% endif %}
+      A review opens once an offer is accepted.
+    </p>
+  {% endif %}
+</section>

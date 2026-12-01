@@ -164,3 +164,45 @@ class Profile(models.Model):
 
     def __str__(self):
         return f"{self.user.get_username()} ({self.get_role_display()})"
+
+
+class Follow(models.Model):
+    """A visitor's standing interest in one farmer.
+
+    Not a subscription: it only tells the browse feed to show this farmer's
+    listings before everyone else's. The pair is unique, so the toggle can
+    never create a second row.
+    """
+
+    follower = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="following",
+    )
+    farmer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="followers",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["follower", "farmer"],
+                name="unique_follow",
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(follower=models.F("farmer")),
+                name="follow_not_self",
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["farmer", "-created_at"],
+                name="follow_farmer_created_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.follower} follows {self.farmer}"

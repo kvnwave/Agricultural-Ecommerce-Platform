@@ -8,17 +8,18 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Count, F, Q
+from django.db.models import Avg, Count, F, Q
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 from accounts.models import Profile
 from config.throttling import allow as allow_request
 from listings.models import Listing
 from listings.views import PUBLIC_LISTING_STATUSES
+from reviews.models import Review
 
 from .forms import OfferForm
 from .models import Conversation, Message, Offer
@@ -106,6 +107,76 @@ def chat_start(request, listing_public_id):
     return redirect(thread_url)
 
 
+def offer_panel_context(request, conversation, offers=None):
+    """Everything `chat/_offer_panel.html` reads.
+
+    Shared by the thread page and the panel fragment, so a refetched panel is
+    byte-for-byte the state the full page would have rendered. The decline cap
+    means a thread holds at most three offers, so one query covers the whole
+    negotiation log and every panel counter.
+    """
+
+    if offers is None:
+        offers = list(
+            conversation.offers.select_related("decided_by").order_by(
+                "-created_at", "-id"
+            )[:10]
+        )
+    latest_offer = offers[0] if offers else None
+    accepted_offer = next(
+        (offer for offer in offers if offer.status == Offer.Status.ACCEPTED),
+        None,
+    )
+    declined_count = sum(
+        1 for offer in offers if offer.status == Offer.Status.DECLINED
+    )
+    # One review per side, unlocked by the accepted offer the panel is showing.
+    my_review = None
+    can_review = False
+    if accepted_offer is not None:
+        my_review = accepted_offer.reviews.filter(
+            reviewer=request.user
+        ).first()
+        can_review = my_review is None
+
+    return {
+        "conversation": conversation,
+        "offers": offers,
+        "latest_offer": latest_offer,
+        "accepted_offer": accepted_offer,
+        "declined_count": declined_count,
+        "max_declines": Conversation.MAX_DECLINED_OFFERS,
+        "can_offer": conversation.can_offer(request.user, offers=offers),
+        "can_respond": bool(
+            latest_offer
+            and latest_offer.status == Offer.Status.PENDING
+            and request.user.pk == conversation.farmer_id
+        ),
+        "my_review": my_review,
+        "can_review": can_review,
+        "other": conversation.other_party(request.user),
+        "offer_low_threshold": int(Offer.LOW_OFFER_THRESHOLD * 100),
+    }
+
+
+@login_required
+@require_GET
+def chat_offer_panel(request, public_id):
+    """The offer panel alone, for an open thread to refresh after a decision."""
+
+    conversation = get_object_or_404(
+        Conversation.objects.select_related("buyer", "farmer", "listing"),
+        public_id=public_id,
+    )
+    if not conversation.is_participant(request.user):
+        raise Http404("Conversation not found.")
+    return render(
+        request,
+        "chat/_offer_panel.html",
+        offer_panel_context(request, conversation),
+    )
+
+
 @login_required
 def chat_thread(request, public_id):
     conversation = get_object_or_404(
@@ -129,52 +200,42 @@ def chat_thread(request, public_id):
         **{conversation.read_field_for(request.user): timezone.now()}
     )
 
-    # The decline cap means a thread holds at most three offers, so one query
-    # covers the whole negotiation log and every panel counter.
-    offers = list(
-        conversation.offers.select_related("decided_by").order_by(
-            "-created_at", "-id"
-        )[:10]
+    panel = offer_panel_context(request, conversation)
+    other = panel["other"]
+    # The counterparty's standing in the role they are playing in this thread,
+    # so a farmer's review of a buyer is visible to the next farmer.
+    counterparty_role = (
+        Review.Role.SELLER
+        if other.pk == conversation.farmer_id
+        else Review.Role.BUYER
     )
-    latest_offer = offers[0] if offers else None
-    accepted_offer = next(
-        (offer for offer in offers if offer.status == Offer.Status.ACCEPTED),
-        None,
-    )
-    declined_count = sum(
-        1 for offer in offers if offer.status == Offer.Status.DECLINED
-    )
-    can_offer = conversation.can_offer(request.user, offers=offers)
-    can_respond = bool(
-        latest_offer
-        and latest_offer.status == Offer.Status.PENDING
-        and request.user.pk == conversation.farmer_id
-    )
+    counterparty_summary = Review.objects.filter(
+        reviewee=other, role=counterparty_role
+    ).aggregate(average=Avg("rating"), total=Count("id"))
 
     return render(
         request,
         "chat/thread.html",
         {
-            "conversation": conversation,
+            **panel,
             # Not ``messages``: that name belongs to Django's flash messages,
             # which base.html renders. Shadowing it hid every redirect error
             # on the thread page, including the offer validation messages.
             "thread_messages": messages,
-            "other": conversation.other_party(request.user),
+            "counterparty_rating": counterparty_summary["average"],
+            "counterparty_review_count": counterparty_summary["total"],
+            "counterparty_role": counterparty_role,
             "has_more": has_more,
-            "offers": offers,
-            "latest_offer": latest_offer,
-            "accepted_offer": accepted_offer,
-            "declined_count": declined_count,
-            "max_declines": Conversation.MAX_DECLINED_OFFERS,
-            "can_offer": can_offer,
-            "can_respond": can_respond,
-            "offer_low_threshold": int(Offer.LOW_OFFER_THRESHOLD * 100),
             "chat_config": {
                 "conversation_id": str(conversation.public_id),
                 "user_id": request.user.pk,
                 "history_url": reverse(
                     "chat_history", args=[conversation.public_id]
+                ),
+                # The panel is server-rendered; a decision message tells the
+                # open thread to refetch this instead of guessing the new state.
+                "offer_panel_url": reverse(
+                    "chat_offer_panel", args=[conversation.public_id]
                 ),
             },
         },
@@ -263,12 +324,43 @@ def offer_decision_body(offer, accepted):
     return body
 
 
-def broadcast_message(conversation_pk, message):
+def broadcast_message(conversation_pk, message, *, kind=None):
     """Push a decision message to open sockets; never fail the farmer's action.
 
     The chat consumer uses the same ``{type: "message"}`` frame, so an open
-    thread shows the accepted or declined offer without a reload. A channel
+    thread shows the accepted or declined offer without a reload. ``kind`` marks
+    the frame as an offer decision, which tells the client to refetch the
+    server-rendered offer panel instead of leaving it on "waiting". A channel
     layer outage must not undo the decision that was already saved.
+    """
+
+    layer = get_channel_layer()
+    if layer is None:
+        return
+    payload = {
+        "type": "message",
+        "id": message.id,
+        "sender_id": message.sender_id,
+        "body": message.body,
+        "created_at": message.created_at.isoformat(),
+    }
+    if kind:
+        payload["kind"] = kind
+    try:
+        async_to_sync(layer.group_send)(
+            f"chat_{conversation_pk}",
+            {"type": "chat.message", "payload": payload},
+        )
+    except Exception:
+        logger.exception("Could not broadcast chat message %s", message.pk)
+
+
+def broadcast_offer_update(conversation_pk):
+    """Ask an open thread to refetch the offer panel; never fail the action.
+
+    Sending an offer appends no chat message, so there is no body to push. The
+    frame only says "the panel changed"; the client fetches the fragment, which
+    is the only place that knows the new state (pending offer, decline counter).
     """
 
     layer = get_channel_layer()
@@ -277,19 +369,10 @@ def broadcast_message(conversation_pk, message):
     try:
         async_to_sync(layer.group_send)(
             f"chat_{conversation_pk}",
-            {
-                "type": "chat.message",
-                "payload": {
-                    "type": "message",
-                    "id": message.id,
-                    "sender_id": message.sender_id,
-                    "body": message.body,
-                    "created_at": message.created_at.isoformat(),
-                },
-            },
+            {"type": "chat.message", "payload": {"type": "offer"}},
         )
     except Exception:
-        logger.exception("Could not broadcast chat message %s", message.pk)
+        logger.exception("Could not broadcast offer update for %s", conversation_pk)
 
 
 @login_required
@@ -348,6 +431,9 @@ def chat_offer_create(request, public_id):
             listing_price=None if listing.is_free else listing.price,
         )
         transaction.on_commit(lambda: notify_new_offer(offer.pk))
+
+    # The seller's open thread must see the new offer without a reload.
+    broadcast_offer_update(conversation.pk)
 
     messages.success(request, "Your offer was sent to the seller.")
     return redirect(thread_url)
@@ -415,7 +501,7 @@ def chat_offer_respond(request, public_id, offer_public_id):
             lambda: notify_new_message(message.pk)
         )
 
-    broadcast_message(conversation.pk, message)
+    broadcast_message(conversation.pk, message, kind="offer")
 
     if accepted:
         messages.success(

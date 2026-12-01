@@ -8,6 +8,11 @@ urlpatterns = [
     path("<uuid:public_id>/", views.chat_thread, name="chat_thread"),
     path("<uuid:public_id>/history/", views.chat_history, name="chat_history"),
     path(
+        "<uuid:public_id>/offer-panel/",
+        views.chat_offer_panel,
+        name="chat_offer_panel",
+    ),
+    path(
         "<uuid:public_id>/offer/",
         views.chat_offer_create,
         name="chat_offer_create",

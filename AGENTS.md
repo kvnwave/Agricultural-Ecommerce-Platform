@@ -44,6 +44,7 @@ buyers browse and save them.
 | Farmer listings: create, edit, delete, up to 5 photos | Done |
 | Browse, search, filter, like/save listings | Done |
 | Sold-out status with restock note | Done |
+| Reviews (accepted-offer ratings) and farmer follows | Done |
 | Marketplace frontend templates | Present and passing |
 | Buyer/farmer chat (Channels WebSocket) | Done |
 | Notifications (in-app + email outbox) | Backend done; SMS deferred |
@@ -160,6 +161,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `listings/management/commands/import_public_markets.py` | Idempotent market snapshot loader; `--fetch --save` refreshes it from Overpass |
 | `chat/` | Conversations, messages, WebSocket consumer, inbox and thread views |
 | `notifications/` | In-app notifications, email outbox, and delivery command |
+| `reviews/` | Ratings tied to an accepted offer; `Follow` itself lives in `accounts/` |
 | `templates/` | Base shell, marketplace pages, account pages, allauth shells |
 | `assets/css/input.css` | Tailwind source and theme tokens |
 | `static/css_output/output.css` | Built CSS; committed and CI-checked |
@@ -194,14 +196,16 @@ must live under `templates/` and extend `base.html`.
 | `listings/listing_confirm_delete.html` | `listing_delete` | Delete confirmation |
 | `partials/pagination.html` | Browse, saved, dashboard | Expects `page_obj` |
 | `partials/flash.html` | `base.html` and `account/base_auth.html` | Level-aware message stack in one fixed top-center slot; every message is rendered server-side, plus the icon sprite `flash.js` also references |
-| `partials/form_errors.html` | Listing, profile, username forms | Top-of-form error summary; expects `form` |
+| `partials/form_errors.html` | Listing, profile, username, review forms | Top-of-form error summary; expects `form` |
 | `partials/avatar.html` | Profile and seller displays | Expects `avatar_user` or current `user`; `avatar_class` overrides the default `h-10 w-10` |
-| `accounts/accounts.html` | `profile_view` | Owner shopfront: header, Listings / About / Settings tabs, edit-profile dialog |
-| `accounts/public_profile.html` | `farmer_profile` | Read-only seller shopfront: header, Listings / About tabs, public listings |
-| `accounts/_profile_header.html` | Both profile pages | Banner, avatar, name, handle, joined, location, role; expects `profile_user`, `is_owner`, `about_location` |
-| `accounts/_profile_tabs.html` | Both profile pages | `?tab=` strip; Settings only for the owner |
+| `accounts/accounts.html` | `profile_view` | Owner shopfront: header, Listings / About / Reviews / Settings tabs, edit-profile dialog |
+| `accounts/public_profile.html` | `farmer_profile` | Read-only seller shopfront: header, Listings / About / Reviews tabs, public listings |
+| `accounts/_profile_header.html` | Both profile pages | Banner, avatar, name, handle, joined, location, role, rating, follower count and Follow button; expects `profile_user`, `is_owner`, `about_location`, `profile_rating`, `profile_review_count`, `follower_count`, `is_following` |
+| `accounts/_profile_tabs.html` | Both profile pages | `?tab=` strip; Listings / About / Reviews, plus Settings for the owner |
 | `accounts/_profile_listings.html` | Both profile pages | Listings grid, count, pagination and empty state |
-| `accounts/_about_panel.html` | Both profile pages | Joined, location, rating placeholder, role, listing count |
+| `accounts/_about_panel.html` | Both profile pages | Joined, location, rating, role, listing count |
+| `accounts/_reviews_panel.html` | Both profile pages | Reviews tab: "As a seller" / "As a buyer" sections, entries, `?rpage=` pagination, empty state |
+| `reviews/review_form.html` | `review_create` | Star pills and optional note for an accepted offer |
 | `accounts/_profile_form.html` | `accounts.html` | Edit-profile dialog body (`ProfileForm`; avatar, cover, preferences) |
 | `accounts/username_change.html` | `username_change` | Username form and cooldown (the no-JS page) |
 | `accounts/_profile_settings.html` | `profile`, `security_card` | Owner-only Security card; also the fragment the card refetches after a dialog saves |
@@ -285,6 +289,25 @@ must live under `templates/` and extend `base.html`.
 - Photos are stored under `listings/<public_id>/<uuid>.<ext>`; the thumbnail
   gets its own random name in the same folder and is deleted with the photo.
 
+### Reviews and follows
+
+- A `Review` belongs to an accepted `Offer`; the offer is the proof of the
+  deal. Pending and declined offers cannot be reviewed.
+- Each side reviews once per offer: buyer → seller (`role="seller"`) and farmer
+  → buyer (`role="buyer"`). The role is a snapshot written at creation, so a
+  later role change never refiles an old review.
+- A review is 1–5 stars plus optional text (1000 characters) and is never
+  editable. The form is capped by `REVIEW_RATE`.
+- The profile header and About row show the average for the profile's current
+  role. The Reviews tab always shows that role's section and adds the other
+  only when reviews already exist in it, so a buyer who was rated and later
+  started selling keeps both headings.
+- `Follow` stores (follower, farmer) once. It never sends a notification: its
+  only effect is the browse ordering above. The button submits the state it
+  wants (`follow=1` / `follow=0`) rather than a flip, so a double click cannot
+  undo it; it keeps the tab through a `tab` field checked against the profile's
+  tabs (never a redirect URL), and it is capped by `FOLLOW_RATE`.
+
 ### Likes and saved listings
 
 - A user can like a listing once. The like endpoint toggles it.
@@ -308,7 +331,9 @@ must live under `templates/` and extend `base.html`.
   number falls back to the last page.
 - Pagination is 24 items per page on browse, saved, and farmer dashboard.
 - Ordering is newest first with `-id` as a tiebreaker so pagination stays
-  stable.
+  stable. A signed-in visitor's browse feed puts the farmers they follow first
+  (`-is_followed, -created_at, -id`); anonymous visitors and visitors with no
+  follows get the plain newest-first order.
 
 ### Currency and time
 
@@ -394,6 +419,7 @@ one-off notice.
 | `/listings/<uuid>/delete/` | `listing_delete` | GET, POST | Owner | `listings/listing_confirm_delete.html` |
 | `/accounts/` | `profile` | GET, POST | Signed in | `accounts/accounts.html` |
 | `/farmers/<username>/` | `farmer_profile` | GET | Public | `accounts/public_profile.html` |
+| `/farmers/<username>/follow/` | `follow_toggle` | POST | Signed in, not self | Redirects to `farmer_profile`, keeping a known `?tab=` |
 | `/accounts/become-farmer/` | `become_farmer` | POST | Signed in | Redirects to `profile` |
 | `/accounts/username/` | `username_change` | GET, POST | Signed in | `accounts/username_change.html`, or `accounts/_username_dialog.html` for htmx |
 | `/accounts/security/email/` | `security_email` | GET, POST | Signed in | `accounts/_security_email.html` (htmx only) |
@@ -407,9 +433,11 @@ one-off notice.
 | `/chat/start/<listing-uuid>/` | `chat_start` | POST | Buyer, not the owner | Redirects to `chat_thread` |
 | `/chat/<uuid>/` | `chat_thread` | GET | Participant | `chat/thread.html` |
 | `/chat/<uuid>/history/` | `chat_history` | GET | Participant | JSON (`before`/`after` cursor) |
+| `/chat/<uuid>/offer-panel/` | `chat_offer_panel` | GET | Participant | `chat/_offer_panel.html` fragment |
 | `/chat/<uuid>/offer/` | `chat_offer_create` | POST | Buyer participant | Redirects to `chat_thread` |
 | `/chat/<uuid>/offer/<offer-uuid>/respond/` | `chat_offer_respond` | POST | Farmer participant | Redirects to `chat_thread` |
 | `/notifications/` | `notifications` | GET | Signed in | `notifications/notifications.html` |
+| `/reviews/<offer-uuid>/new/` | `review_create` | GET, POST | Participant of an accepted offer | `reviews/review_form.html` |
 | `/control-panel/` | `admin:index` | GET | Staff | Django admin; path configurable |
 
 allauth owns login, signup, logout, email verification, password reset, email
@@ -845,7 +873,12 @@ return 405. On success: "Your listing has been deleted." and redirect to
 ### Profile — `/accounts/`
 
 Context: `form` (`ProfileForm`), `cooldown_ends` (datetime or `None`; always
-`None` for staff).
+`None` for staff), and the review values shared with `farmer_profile`:
+`seller_rating`, `seller_review_count`, `buyer_rating`, `buyer_review_count`,
+`profile_rating`, `profile_review_count`, `review_sections`, `review_role`,
+`reviews`, `review_page_obj`, plus `follower_count`. Tabs are `listings`,
+`about`, `reviews`, `settings`; reviews paginate with `?rpage=` (10 per page)
+and switch role with `?rrole=`. `farmer_profile` additionally gets `is_following`.
 
 `ProfileForm` edits `display_name`, `avatar`, `email_notifications`, and
 `show_google_avatar`. Use `enctype="multipart/form-data"` and
@@ -988,6 +1021,16 @@ mark means never opened and must count every message.
 - **History** `/chat/<uuid>/history/`: JSON for the script. Exactly one of
   `?before=<id>` (50 older, ascending, `has_more`) or `?after=<id>` (200 newer);
   a non-integer or missing cursor returns 400. It does not mark the thread read.
+- **Offer panel** `/chat/<uuid>/offer-panel/`: the server-rendered panel alone,
+  participants only. A decision broadcasts its message frame with
+  `"kind": "offer"`, and `static/js/chat.js` refetches this fragment and swaps
+  `#offer-panel`, so an open thread shows the agreed price and the review
+  prompt without a reload. The client never reconstructs the panel itself:
+  whether "leave a review" shows depends on whether that viewer already
+  reviewed, which only the server knows. Sending an offer appends no chat
+  message, so it sends the same refresh as a bare `{"type": "offer"}` frame,
+  and the server-rendered panel is also the only place that knows a new offer
+  is pending.
 - **WebSocket** `/ws/chat/<uuid>/`: `ChatConsumer`. The sender is always
   `scope["user"]`; 2000-character cap; 5 messages per 5 seconds per connection;
   messages are saved before broadcast; malformed JSON is answered with an error
@@ -1004,9 +1047,7 @@ accepts or declines. One pending offer per conversation
 but send no more offers. An offer below 30 % of the asking price is flagged to
 the farmer as unusually low. Both actions are `POST`, limited by `OFFER_RATE`,
 and write the decision as a chat message (which uses the normal notification
-and email path), so the transcript keeps the agreed price. Accepting does
-**not** change the listing's price or status: the `Offer` row (`unit_price`,
-`status`, `decided_at`, `decided_by`) is the audit record.
+and email path), so the transcript keeps the agreed price. Accepting does **not** change the listing's price or status: the `Offer` row (`unit_price`, `status`, `decided_at`, `decided_by`) is the audit record. An accepted offer also turns the offer panel into a review prompt on both sides: "Offer accepted — leave a review" until that person has reviewed the other, then "You rated <name> N ★".
 
 ### Notifications — `/notifications/`
 

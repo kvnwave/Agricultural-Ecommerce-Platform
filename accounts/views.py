@@ -1,6 +1,7 @@
 import hashlib
 import secrets
 from datetime import datetime, timedelta
+from urllib.parse import urlencode
 
 from allauth.account.models import EmailAddress
 from allauth.account.views import EmailView, PasswordChangeView, PasswordSetView
@@ -13,10 +14,11 @@ from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.paginator import Paginator
 from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
+from django.db.models import Avg, Count
 from django.utils import timezone
 from django.http import (
     Http404,
@@ -31,17 +33,20 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from config.throttling import allow as allow_request
 from listings.models import Listing
 from listings.views import LISTINGS_PER_PAGE, with_is_liked, with_likes_total
+from reviews.models import Review
 
 from . import usernames
 from .emails import send_account_email
 from .forms import ProfileForm, SOCIAL_SIGNUP_ROLE_SESSION_KEY, UsernameChangeForm
-from .models import Profile
+from .models import Follow, Profile
 
 # Profile tabs are server-rendered and selected with `?tab=`. The settings tab
 # exists only on the owner page; the public page has listings and about.
-PROFILE_TABS = ("listings", "about", "settings")
-PUBLIC_PROFILE_TABS = ("listings", "about")
+PROFILE_TABS = ("listings", "about", "reviews", "settings")
+PUBLIC_PROFILE_TABS = ("listings", "about", "reviews")
 PUBLIC_LISTING_STATUSES = (Listing.Status.ACTIVE, Listing.Status.SOLD_OUT)
+# Reviews are prose, so fewer fit comfortably than a grid of cards.
+REVIEWS_PER_PAGE = 10
 
 # Django message levels mapped onto the four levels `X-Flash-Level` accepts.
 _FLASH_LEVELS = {
@@ -135,6 +140,85 @@ def _profile_location(user):
     )
 
 
+def _review_summary(user):
+    """Rating average and count per role, in one grouped query."""
+
+    rows = (
+        Review.objects.filter(reviewee=user)
+        .values("role")
+        .annotate(average=Avg("rating"), total=Count("id"))
+    )
+    return {row["role"]: row for row in rows}
+
+
+def _review_context(user, params):
+    """The review sections a profile shows, and the one being listed.
+
+    The section for the person's current role is always present; the other
+    appears only when reviews already exist in it, so a buyer who was rated
+    and later started selling keeps both headings.
+    """
+
+    summary = _review_summary(user)
+    primary = (
+        Review.Role.SELLER
+        if user.profile.role == Profile.Role.FARMER
+        else Review.Role.BUYER
+    )
+    other = (
+        Review.Role.BUYER if primary == Review.Role.SELLER else Review.Role.SELLER
+    )
+    roles = [primary]
+    if summary.get(other, {}).get("total"):
+        roles.append(other)
+
+    labels = {
+        Review.Role.SELLER: "As a seller",
+        Review.Role.BUYER: "As a buyer",
+    }
+    sections = [
+        {
+            "role": role,
+            "label": labels[role],
+            "average": (summary.get(role) or {}).get("average"),
+            "total": (summary.get(role) or {}).get("total", 0),
+        }
+        for role in roles
+    ]
+
+    requested = (params.get("rrole") or "").strip()
+    active = requested if requested in roles else primary
+    active_page = Paginator(
+        Review.objects.filter(reviewee=user, role=active).select_related(
+            "reviewer__profile"
+        ),
+        REVIEWS_PER_PAGE,
+    ).get_page(params.get("rpage"))
+
+    seller_row = summary.get(Review.Role.SELLER) or {}
+    buyer_row = summary.get(Review.Role.BUYER) or {}
+    primary_row = summary.get(primary) or {}
+    return {
+        "seller_rating": seller_row.get("average"),
+        "seller_review_count": seller_row.get("total", 0),
+        "buyer_rating": buyer_row.get("average"),
+        "buyer_review_count": buyer_row.get("total", 0),
+        # The header and About row show the role this profile represents.
+        "profile_rating": primary_row.get("average"),
+        "profile_review_count": primary_row.get("total", 0),
+        # Which heading an empty state belongs to, and whether the other role
+        # has something to show, so "no reviews" never contradicts it.
+        "rating_role_label": (
+            "seller" if primary == Review.Role.SELLER else "buyer"
+        ),
+        "other_role_review_count": (summary.get(other) or {}).get("total", 0),
+        "review_sections": sections,
+        "review_role": active,
+        "review_page_obj": active_page,
+        "reviews": active_page.object_list,
+    }
+
+
 @login_required
 def profile_view(request):
     profile = request.user.profile
@@ -186,6 +270,10 @@ def profile_view(request):
         "about_location": _profile_location(request.user),
     }
     context.update(_security_context(request))
+    context.update(_review_context(request.user, request.GET))
+    context["follower_count"] = Follow.objects.filter(
+        farmer=request.user
+    ).count()
     return render(request, "accounts/accounts.html", context)
 
 
@@ -221,19 +309,77 @@ def public_profile(request, username):
         LISTINGS_PER_PAGE,
     ).get_page(request.GET.get("page"))
 
-    return render(
-        request,
-        "accounts/public_profile.html",
-        {
-            "profile_user": profile_user,
-            "is_owner": False,
-            "tab": tab,
-            "page_obj": page_obj,
-            "listings": page_obj.object_list,
-            "listing_count": page_obj.paginator.count,
-            "about_location": _profile_location(profile_user),
-        },
+    context = {
+        "profile_user": profile_user,
+        "is_owner": False,
+        "tab": tab,
+        "page_obj": page_obj,
+        "listings": page_obj.object_list,
+        "listing_count": page_obj.paginator.count,
+        "about_location": _profile_location(profile_user),
+        "follower_count": Follow.objects.filter(farmer=profile_user).count(),
+        # A farmer previewing their own shopfront sees the count, never a
+        # button that would 403 against themselves.
+        "can_follow": (
+            request.user.is_authenticated
+            and request.user.pk != profile_user.pk
+        ),
+        "is_following": (
+            request.user.is_authenticated
+            and Follow.objects.filter(
+                follower=request.user, farmer=profile_user
+            ).exists()
+        ),
+    }
+    context.update(_review_context(profile_user, request.GET))
+    return render(request, "accounts/public_profile.html", context)
+
+
+@login_required
+@require_POST
+def follow_toggle(request, username):
+    """Follow or unfollow a seller. Only the visitor's own feed changes."""
+
+    farmer = get_object_or_404(
+        get_user_model().objects.select_related("profile"),
+        username__iexact=username,
+        is_active=True,
     )
+    if farmer.profile.role != Profile.Role.FARMER:
+        raise Http404("No seller with that username.")
+    if farmer.pk == request.user.pk:
+        raise PermissionDenied("You cannot follow yourself.")
+
+    limit, window = settings.FOLLOW_RATE
+    if not allow_request("follow", request.user.pk, limit=limit, window=window):
+        response = HttpResponse(
+            "Too many follow changes. Try again later.", status=429
+        )
+        response["Retry-After"] = str(window)
+        return response
+
+    # The button submits the state it wants, not "flip", so a double click or a
+    # retried request lands on the same result. A page rendered before the
+    # field existed keeps the old toggle behavior.
+    desired = request.POST.get("follow")
+    follow = Follow.objects.filter(follower=request.user, farmer=farmer).first()
+    name = farmer.profile.public_name
+    if desired == "1" or (desired is None and follow is None):
+        Follow.objects.get_or_create(follower=request.user, farmer=farmer)
+        if follow is None:
+            messages.success(request, f"You now follow {name}.")
+    elif follow is not None:
+        follow.delete()
+        messages.info(request, f"You stopped following {name}.")
+
+    # Stay on the tab the button was clicked from. The form sends a tab name,
+    # never a URL: the value is checked against this page's tabs, so the
+    # redirect target is always built here from `reverse`.
+    tab = request.POST.get("tab", "")
+    target = reverse("farmer_profile", args=[farmer.username])
+    if tab in PUBLIC_PROFILE_TABS:
+        target = f"{target}?{urlencode({'tab': tab})}"
+    return redirect(target)
 
 
 @login_required
