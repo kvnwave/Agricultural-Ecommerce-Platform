@@ -69,12 +69,14 @@ Current routes and templates
   between the pills and the tabs, so it can be inserted in accounts.html before
   _profile_tabs.html.
 
-5. Cover photo
---------------
-- The banner is currently the CSS class `.profile-cover` in assets/css/input.css.
-- To let owners pick a cover: add `Profile.cover` (ImageField, same scrub_image path as
-  the avatar) and a field in ProfileForm, then swap the banner div for an <img> with the
-  CSS pattern as the empty fallback.
+5. Cover photo  (DONE)
+-----------------------
+- `Profile.cover` (ImageField, `covers/<user_id>/`) is uploaded from the edit-profile
+  modal's Cover photo row, using the avatar rules (5 MB, 12 MP, EXIF scrubbed,
+  `remove_cover` clears it) and is deleted with the profile.
+- `_profile_header.html` renders an `object-cover` <img> when the cover is set and falls
+  back to the `.profile-cover` CSS pattern otherwise. No server-side crop: the banner
+  centre-crops a tall upload.
 
 6. Seller-specific search and filters (reference: search + Filters / Status / Categories)
 ---------------------------------------------------------------------------------------

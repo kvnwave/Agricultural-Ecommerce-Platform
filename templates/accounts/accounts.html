@@ -50,20 +50,19 @@
             class="profile-dialog{% if edit_open %} profile-dialog--static{% endif %}"
             {% if edit_open %}open{% endif %}
             aria-labelledby="edit-profile-title">
-      <div class="p-5 sm:p-6">
-        <div class="flex items-start justify-between gap-4">
-          <div>
-            <h2 id="edit-profile-title" class="text-h5 font-semibold text-ink">Edit profile</h2>
-            <p class="mt-1 text-sm text-mute">This is what buyers see on your shopfront.</p>
-          </div>
-          <a href="?tab=listings"
-             data-close-edit-profile
-             class="shrink-0 rounded-xl border border-mist px-3 py-1.5 text-sm font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
-            Close
-          </a>
-        </div>
-        {% include 'accounts/_profile_form.html' %}
+      <div class="flex items-center justify-between gap-3 border-b border-mist px-5 py-4 sm:px-6">
+        <h2 id="edit-profile-title" class="text-h6 font-semibold text-ink">Edit profile</h2>
+        <a href="?tab=listings"
+           data-close-edit-profile
+           aria-label="Close"
+           class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-mute transition hover:bg-mist hover:text-ink">
+          <svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M6 6 18 18"/>
+            <path d="M18 6 6 18"/>
+          </svg>
+        </a>
       </div>
+      {% include 'accounts/_profile_form.html' %}
     </dialog>
   </main>
 {% endblock %}

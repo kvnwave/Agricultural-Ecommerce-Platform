@@ -193,7 +193,7 @@ class UsernameChangeForm(forms.Form):
 
 
 class AvatarField(forms.ImageField):
-    """Reject oversized avatars before Django hands the file to Pillow."""
+    """Reject oversized profile images before Django hands the file to Pillow."""
 
     def clean(self, data, initial=None):
         if isinstance(data, UploadedFile) and data.size > MAX_IMAGE_BYTES:
@@ -202,10 +202,29 @@ class AvatarField(forms.ImageField):
 
 
 class ProfileForm(forms.ModelForm):
+    # Plain FileInput, not ClearableFileInput: the dialog shows the photo
+    # itself, so Django's "Currently: <filename>", Clear checkbox and "Change:"
+    # label would only be noise. Clearing the cover is its own checkbox.
     avatar = AvatarField(
         required=False,
-        widget=forms.ClearableFileInput(
-            attrs={"accept": "image/*", "class": "mt-2 block w-full text-sm text-fg"}
+        widget=forms.FileInput(attrs={"accept": "image/*", "class": "sr-only"}),
+    )
+    cover = AvatarField(
+        required=False,
+        widget=forms.FileInput(attrs={"accept": "image/*", "class": "sr-only"}),
+    )
+    remove_avatar = forms.BooleanField(
+        required=False,
+        label="Remove profile photo",
+        widget=forms.CheckboxInput(
+            attrs={"class": "h-4 w-4 rounded border-mist text-leaf focus:ring-leaf"}
+        ),
+    )
+    remove_cover = forms.BooleanField(
+        required=False,
+        label="Remove cover photo",
+        widget=forms.CheckboxInput(
+            attrs={"class": "h-4 w-4 rounded border-mist text-leaf focus:ring-leaf"}
         ),
     )
 
@@ -214,6 +233,9 @@ class ProfileForm(forms.ModelForm):
         fields = (
             "display_name",
             "avatar",
+            "remove_avatar",
+            "cover",
+            "remove_cover",
             "email_notifications",
             "show_google_avatar",
         )
@@ -249,6 +271,7 @@ class ProfileForm(forms.ModelForm):
         # ``_post_clean`` replaces the field before ``save`` runs, so keep the
         # stored name now and delete it only after the new one commits.
         self._old_avatar = self.instance.avatar.name if self.instance.pk else ""
+        self._old_cover = self.instance.cover.name if self.instance.pk else ""
 
     def clean_display_name(self):
         return (self.cleaned_data.get("display_name") or "").strip()
@@ -259,22 +282,42 @@ class ProfileForm(forms.ModelForm):
             return avatar
         return scrub_image(avatar)
 
+    def clean_cover(self):
+        cover = self.cleaned_data.get("cover")
+        if not cover or not isinstance(cover, UploadedFile):
+            return cover
+        return scrub_image(cover)
+
     def save(self, commit=True):
         profile = super().save(commit=commit)
         if not commit:
             return profile
 
-        old_avatar = self._old_avatar
-        if old_avatar and old_avatar != profile.avatar.name:
-            storage = profile.avatar.storage
-            transaction.on_commit(
-                lambda: storage.delete(old_avatar),
-                robust=True,
-            )
+        if self.cleaned_data.get("remove_avatar"):
+            profile.avatar = ""
+            profile.save(update_fields=["avatar", "updated_at"])
+        if self.cleaned_data.get("remove_cover"):
+            profile.cover = ""
+            profile.save(update_fields=["cover", "updated_at"])
+
+        self._delete_replaced(profile.avatar, self._old_avatar)
+        self._delete_replaced(profile.cover, self._old_cover)
 
         # The URL was cached before the upload replaced or cleared the file.
         profile.__dict__.pop("avatar_url", None)
         return profile
+
+    @staticmethod
+    def _delete_replaced(field, old_name):
+        """Remove the previous file once the new row has committed."""
+
+        if not old_name or old_name == field.name:
+            return
+        storage = field.storage
+        transaction.on_commit(
+            lambda name=old_name, storage=storage: storage.delete(name),
+            robust=True,
+        )
 
 
 class ResetPasswordForm(AllauthResetPasswordForm):

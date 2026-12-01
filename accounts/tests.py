@@ -992,6 +992,72 @@ class AvatarTests(TestCase):
         self.assertTrue(self.user.profile.avatar)
         self.assertTrue(Path(self.user.profile.avatar.path).exists())
 
+    def test_edit_dialog_shows_no_current_file_text(self):
+        """The photo controls must not print the stored filename or a Clear box."""
+
+        self.user.profile.avatar.save("me.png", ContentFile(image_bytes()))
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse("profile"), {"tab": "settings", "edit": "1"}
+        )
+
+        body = response.content.decode()
+        self.assertNotIn("Currently:", body)
+        self.assertNotIn("id_avatar-clear", body)
+        self.assertNotIn("id_cover-clear", body)
+
+    def test_profile_view_uploads_a_cover_photo(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse("profile"),
+            {
+                "cover": SimpleUploadedFile(
+                    "cover.png", image_bytes(), content_type="image/png"
+                )
+            },
+        )
+
+        self.assertRedirects(response, reverse("profile"))
+        self.user.profile.refresh_from_db()
+        self.assertTrue(self.user.profile.cover)
+
+        page = self.client.get(reverse("profile"))
+        self.assertContains(page, self.user.profile.cover.url)
+
+    def test_cover_photo_can_be_removed(self):
+        profile = self.user.profile
+        profile.cover.save("cover.png", ContentFile(image_bytes()))
+        name = profile.cover.name
+        storage = profile.cover.storage
+
+        self.client.force_login(self.user)
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                reverse("profile"), {"remove_cover": "on"}
+            )
+
+        self.assertRedirects(response, reverse("profile"))
+        profile.refresh_from_db()
+        self.assertFalse(profile.cover)
+        self.assertFalse(storage.exists(name))
+
+    def test_profile_view_rejects_an_oversized_cover(self):
+        self.client.force_login(self.user)
+        oversized = SimpleUploadedFile(
+            "huge.png",
+            image_bytes() + b"0" * (5 * 1024 * 1024),
+            content_type="image/png",
+        )
+
+        response = self.client.post(reverse("profile"), {"cover": oversized})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Choose an image smaller than 5 MB.")
+        self.user.profile.refresh_from_db()
+        self.assertFalse(self.user.profile.cover)
+
     def test_replacing_avatar_refreshes_the_cached_url(self):
         profile = self.user.profile
         self.assertEqual(profile.avatar_url, "")
@@ -1042,7 +1108,7 @@ class AvatarTests(TestCase):
         old_name = profile.avatar.name
         storage = profile.avatar.storage
 
-        form = ProfileForm(data={"avatar-clear": "on"}, instance=profile)
+        form = ProfileForm(data={"remove_avatar": "on"}, instance=profile)
 
         self.assertTrue(form.is_valid())
         with self.captureOnCommitCallbacks(execute=True):

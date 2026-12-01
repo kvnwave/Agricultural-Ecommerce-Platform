@@ -14,6 +14,12 @@ def avatar_upload_path(instance, filename):
     return f"avatars/{instance.user_id}/{uuid.uuid4().hex}{Path(filename).suffix.lower()}"
 
 
+def cover_upload_path(instance, filename):
+    """The profile banner, stored beside the avatar of the same user."""
+
+    return f"covers/{instance.user_id}/{uuid.uuid4().hex}{Path(filename).suffix.lower()}"
+
+
 class User(AbstractUser):
     """Django admin and permissions assume a username; allauth logs in by email."""
 
@@ -108,6 +114,11 @@ class Profile(models.Model):
         upload_to=avatar_upload_path,
         blank=True,
         help_text="Shown instead of your Google photo.",
+    )
+    cover = models.ImageField(
+        upload_to=cover_upload_path,
+        blank=True,
+        help_text="Banner image behind your profile photo.",
     )
     show_google_avatar = models.BooleanField(
         default=False,
