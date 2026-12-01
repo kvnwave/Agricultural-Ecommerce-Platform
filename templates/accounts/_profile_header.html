@@ -5,7 +5,11 @@
 {% endcomment %}
 {% with seller=profile_user.profile %}
   <section class="overflow-hidden rounded-2xl border border-mist bg-paper shadow-sm">
-    <div class="profile-cover h-32 sm:h-40"></div>
+    {% if seller.cover %}
+      <img src="{{ seller.cover.url }}" alt="" class="h-32 w-full object-cover sm:h-40">
+    {% else %}
+      <div class="profile-cover h-32 sm:h-40"></div>
+    {% endif %}
 
     <div class="px-4 pb-5 sm:px-6">
       <div class="relative z-10 -mt-12 sm:-mt-14">
