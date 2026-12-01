@@ -121,6 +121,9 @@ INSTALLED_APPS = [
     'chat',
     'listings',
     'notifications',
+    # A deal becomes an order the moment a farmer accepts an offer. Sales,
+    # order history and reports read those rows, never the negotiation log.
+    'orders',
     # Ratings live beside the marketplace record, not inside accounts: a review
     # is about a deal, and the deal is chat's offer.
     'reviews',

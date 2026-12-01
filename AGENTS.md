@@ -177,6 +177,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `listings/data/demo_photo_credits.json` | Attribution for every Commons file the seed commands stored (author, licence, file page) |
 | `chat/` | Conversations, messages, WebSocket consumer, inbox and thread views |
 | `notifications/` | In-app notifications, email outbox, and delivery command |
+| `orders/` | The deal recorded when a farmer accepts an offer: snapshot of amount, unit, parties and listing title |
 | `reviews/` | Ratings tied to an accepted offer; `Follow` itself lives in `accounts/` |
 | `templates/` | Base shell, marketplace pages, account pages, allauth shells |
 | `assets/css/input.css` | Tailwind source and theme tokens |
@@ -1101,7 +1102,14 @@ thread; the farmer accepts or declines. One pending offer per conversation
 but send no more offers. An offer below 30 % of the asking price is flagged to
 the farmer as unusually low. Both actions are `POST`, limited by `OFFER_RATE`,
 and write the decision as a chat message (which uses the normal notification
-and email path), so the transcript keeps the agreed price. Accepting does **not** change the listing's price or status: the `Offer` row (`unit_price`, `quantity`, `status`, `decided_at`, `decided_by`) is the audit record.
+and email path), so the transcript keeps the agreed price. Accepting does **not** change the listing's price or status: the `Offer` row
+(`unit_price`, `quantity`, `status`, `decided_at`, `decided_by`) is the audit
+record. It **does** create the deal: `orders.Order.record(offer)` runs inside
+the locked acceptance and writes one row per offer (`OneToOneField`), holding
+`quantity`, `unit`, `unit_price`, `total`, both parties and a `listing_title`
+snapshot. Deleting the listing later nulls `Order.listing` and keeps the money
+facts; an offer stored before quantities existed records no order. The row is
+read-only in the admin and `PROTECT`s its offer, conversation and users.
 
 An offer above the listing's published stock is allowed, never refused. The
 buyer gets a caution under the quantity field (`offer-stock.js`, driven by

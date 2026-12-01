@@ -20,6 +20,7 @@ from accounts.models import Profile
 from config.throttling import allow as allow_request
 from listings.models import Listing
 from listings.views import PUBLIC_LISTING_STATUSES
+from orders.models import Order
 from reviews.models import Review
 
 from .forms import OfferForm
@@ -483,6 +484,13 @@ def chat_offer_respond(request, public_id, offer_public_id):
         offer.decided_at = timezone.now()
         offer.decided_by = request.user
         offer.save(update_fields=["status", "decided_at", "decided_by"])
+
+        if accepted:
+            # The accepted offer is the deal. Attach the locked thread so the
+            # order snapshots the row this transaction is holding, and a
+            # replayed accept finds the order it already created.
+            offer.conversation = locked
+            Order.record(offer)
 
         # Recording the decision as a message reuses the chat notification,
         # email outbox, and live socket instead of adding a second pipeline.
