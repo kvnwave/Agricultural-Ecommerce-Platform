@@ -2,9 +2,13 @@
   The profile edit form. Included once, inside the edit-profile dialog in
   accounts.html, and posts to `profile`. Expects `form` (ProfileForm).
 
-  Layout follows the reference: the photo column on the left (avatar, upload
-  hint, Add image), the fields on the right, the cover photo across the width,
-  and the actions in the footer.
+  Layout follows the reference: the photo column on the left (avatar, size
+  hint, Upload image), the fields on the right, the cover photo across the
+  width, and the actions in the footer.
+
+  The avatar input has exactly one text label. The `+` badge over the photo is
+  a second, icon-only label so the badge stays clickable; with no text it adds
+  nothing to the input's accessible name, which comes from `Upload image`.
 {% endcomment %}
 <form method="post" enctype="multipart/form-data">
   {% csrf_token %}
@@ -19,18 +23,16 @@
           <label for="{{ form.avatar.id_for_label }}"
                  title="Upload image"
                  class="absolute -bottom-0.5 -right-0.5 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-ink text-white ring-2 ring-paper transition hover:bg-ink/80 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-leaf">
-            <span class="sr-only">Upload image</span>
             <svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <path d="M12 5v14"/>
               <path d="M5 12h14"/>
             </svg>
           </label>
         </div>
-        <p class="mt-2 text-xs font-semibold text-ink">Upload image</p>
-        <p class="text-[11px] text-mute">Max file size: 5 MB</p>
+        <p class="mt-2 text-[11px] text-mute">Max file size: 5 MB</p>
         <label for="{{ form.avatar.id_for_label }}"
                class="mt-1 cursor-pointer rounded-xl border border-mist px-3 py-1.5 text-xs font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
-          Add image
+          Upload image
         </label>
         {{ form.avatar }}
         {% if user.profile.avatar %}
