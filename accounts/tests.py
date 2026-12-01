@@ -1903,7 +1903,14 @@ class SecurityDialogTests(TestCase):
         self.assertContains(response, 'name="account"')
         self.assertNotContains(response, "<html")
 
+    @override_settings(
+        SOCIALACCOUNT_PROVIDERS={
+            "google": {"APP": {"client_id": "test", "secret": "test"}}
+        }
+    )
     def test_removing_the_google_account_disconnects_it(self):
+        # allauth's DisconnectForm resolves the provider app before removing
+        # the row, so the test supplies the credentials CI does not have.
         account = SocialAccount.objects.create(
             user=self.user, provider="google", uid="google-1", extra_data={}
         )
