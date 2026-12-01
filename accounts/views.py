@@ -76,7 +76,7 @@ def _redirect_to_reauthentication(response):
     """Follow an allauth reauthentication trip from inside an htmx dialog."""
 
     if isinstance(response, (HttpResponseRedirect, HttpResponsePermanentRedirect)):
-        location = response["Location"]
+        location = response.get("Location", "")
         if "reauthenticate" in location:
             return HttpResponse(status=204, headers={"HX-Redirect": location})
     return response
@@ -292,10 +292,13 @@ class SecurityEmailView(EmailView):
     def _htmx_result(self, response):
         """Re-render the dialog instead of redirecting back to itself."""
 
+        # A reauthentication trip must leave the dialog, not be swapped into
+        # it, so resolve that before deciding how to answer.
+        response = _redirect_to_reauthentication(response)
         if not isinstance(
             response, (HttpResponseRedirect, HttpResponsePermanentRedirect)
         ):
-            return _redirect_to_reauthentication(response)
+            return response
         headers = _flash_headers(self.request)
         headers["HX-Trigger"] = "security-changed"
         # The address list is fresh; the add field should be blank again.
@@ -389,6 +392,7 @@ EMAIL_CHANGE_OTP_TTL = 600
 EMAIL_CHANGE_OTP_ATTEMPTS = 5
 EMAIL_CHANGE_LINK_TTL = 3600
 EMAIL_CHANGE_VERIFIED_KEY = "email_change_verified_at"
+EMAIL_CHANGE_RESEND_SECONDS = 60
 
 
 def _email_change_otp_key(user_id):
@@ -401,6 +405,33 @@ def _email_change_link_key(token):
 
 def _hash_code(user_id, code):
     return hashlib.sha256(f"{user_id}:{code}".encode("utf-8")).hexdigest()
+
+
+def _email_change_resend_key(user_id):
+    return f"email-change-sent:{user_id}"
+
+
+def _email_change_resend_wait(user_id):
+    """Seconds left on the resend cooldown, or zero."""
+
+    sent_at = cache.get(_email_change_resend_key(user_id))
+    if not sent_at:
+        return 0
+    elapsed = timezone.now().timestamp() - sent_at
+    return max(0, int(EMAIL_CHANGE_RESEND_SECONDS - elapsed))
+
+
+def _mask_email(email):
+    """`j***e@example.com`: recognisable without naming the full address."""
+
+    local, _, domain = (email or "").partition("@")
+    if not domain or not local:
+        return email or ""
+    if len(local) <= 2:
+        masked = local[:1] + "*"
+    else:
+        masked = local[0] + "*" * (len(local) - 2) + local[-1]
+    return f"{masked}@{domain}"
 
 
 def _from_address():
@@ -480,7 +511,15 @@ def security_email_change(request):
     if step == "warn":
         context["step"] = "warn"
     elif request.method == "POST" and step == "send-code":
-        if not allow_request("email-change", user.pk, limit=5, window=600):
+        wait = _email_change_resend_wait(user.pk)
+        if wait:
+            context["step"] = "code"
+            context["notice"] = (
+                f"We emailed a 6-digit code to {_mask_email(user.email)}."
+            )
+            context["error"] = f"Wait {wait} seconds before asking for a new code."
+            context["resend_available_in"] = wait
+        elif not allow_request("email-change", user.pk, limit=5, window=600):
             context["step"] = "warn"
             context["error"] = "Too many requests. Try again in a few minutes."
         else:
@@ -491,8 +530,16 @@ def security_email_change(request):
                 EMAIL_CHANGE_OTP_TTL,
             )
             _send_email_code(user, code)
+            cache.set(
+                _email_change_resend_key(user.pk),
+                timezone.now().timestamp(),
+                EMAIL_CHANGE_RESEND_SECONDS,
+            )
             context["step"] = "code"
-            context["notice"] = f"We emailed a 6-digit code to {user.email}."
+            context["notice"] = (
+                f"We emailed a 6-digit code to {_mask_email(user.email)}."
+            )
+            context["resend_available_in"] = EMAIL_CHANGE_RESEND_SECONDS
     elif request.method == "POST" and step == "verify-code":
         stored = cache.get(_email_change_otp_key(user.pk))
         code = (request.POST.get("code") or "").strip()
@@ -508,7 +555,10 @@ def security_email_change(request):
             cache.set(_email_change_otp_key(user.pk), stored, EMAIL_CHANGE_OTP_TTL)
             context["step"] = "code"
             context["error"] = "That code is not right. Try again."
-            context["notice"] = f"We emailed a 6-digit code to {user.email}."
+            context["notice"] = (
+                f"We emailed a 6-digit code to {_mask_email(user.email)}."
+            )
+            context["resend_available_in"] = _email_change_resend_wait(user.pk)
         else:
             cache.delete(_email_change_otp_key(user.pk))
             request.session[EMAIL_CHANGE_VERIFIED_KEY] = timezone.now().isoformat()
@@ -550,6 +600,7 @@ def security_email_change(request):
                 request.session.pop(EMAIL_CHANGE_VERIFIED_KEY, None)
                 context["step"] = "sent"
                 context["new_email"] = new_email
+                context["new_email_display"] = _mask_email(new_email)
     elif _email_change_verified(request):
         # A confirmed code stays open for ten minutes: returning to the step
         # (or reopening the dialog) resumes at the new-address form.
