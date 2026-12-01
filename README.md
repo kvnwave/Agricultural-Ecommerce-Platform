@@ -198,15 +198,70 @@ Optional:
 
 ### Email
 
-Local development prints email to the console. Production requires:
+Local development prints email to the console. Production sends through Gmail
+SMTP, which signs SPF and DKIM for the sending address, so verification and
+notification mail lands in the inbox instead of the spam folder.
 
-| Variable | Purpose |
+To deliver real mail from `runserver` while `DEBUG` stays on, set
+`EMAIL_SMTP_IN_DEBUG=True`. The same SMTP backend production uses is then
+selected in development, so mail actually leaves the machine. Leave it unset
+for ordinary work so nothing is sent by accident.
+
+| Variable | Value for Gmail |
 | --- | --- |
-| `EMAIL_HOST` | SMTP hostname. |
-| `DEFAULT_FROM_EMAIL` | Sender address accepted by the provider. |
-| `EMAIL_PORT` | Defaults to `587`. |
-| `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` | SMTP credentials, if required. |
-| `EMAIL_USE_TLS`, `EMAIL_USE_SSL` | STARTTLS (default) or implicit TLS. Set only one. |
+| `EMAIL_HOST` | `smtp.gmail.com` |
+| `EMAIL_PORT` | `587` (STARTTLS; `465` requires `EMAIL_USE_TLS=False` and `EMAIL_USE_SSL=True`) |
+| `EMAIL_HOST_USER` | The Gmail address itself. It has to match the address in `DEFAULT_FROM_EMAIL`, or Gmail rejects or rewrites the sender. |
+| `EMAIL_HOST_PASSWORD` | A 16-character **App Password** from Google Account → Security → App passwords. Not the account password; 2-Step Verification must be on. |
+| `DEFAULT_FROM_EMAIL` | `AgriCommerce <the same gmail address>`. |
+| `EMAIL_USE_TLS`, `EMAIL_USE_SSL` | `True` and `False` for port 587. Set only one. |
+| `EMAIL_SMTP_IN_DEBUG` | `True` to send through SMTP while `DEBUG=True`; unset keeps the console backend. |
+
+Gmail caps a single account at 500 messages a day. Mailjet remains the better
+choice once a domain exists: with its SPF and DKIM records in place, a
+`sender@yourdomain` address authenticates properly and needs no Google App
+Password. A Gmail address relayed through Mailjet lands in spam instead, because
+Mailjet cannot align DKIM for a domain it does not control.
+
+Every message is multipart — a plain-text part plus the branded HTML part built
+from `templates/email/base_email.html`. Account overrides live in
+`templates/account/email/`, the security mails in `templates/accounts/email/`,
+and chat notifications in `templates/notifications/email/`.
+
+Links inside email are absolute and come from the `django.contrib.sites` row.
+For a demo the row points at the presenting machine's LAN address
+(`192.168.x.x:8000`); set it back to the public domain at deployment, or every
+link in every email breaks.
+
+To check the credentials without a deployment, send one message through the
+same backend production uses:
+
+```bash
+python manage.py shell <<'PY'
+import os
+from django.conf import settings
+from django.core.mail import EmailMessage
+from django.core.mail.backends.smtp import EmailBackend
+
+with EmailBackend(
+    host=os.environ["EMAIL_HOST"],
+    port=int(os.environ.get("EMAIL_PORT", 587)),
+    username=os.environ["EMAIL_HOST_USER"],
+    password=os.environ["EMAIL_HOST_PASSWORD"],
+    use_tls=True,
+    timeout=10,
+) as backend:
+    sent = backend.send_messages(
+        [EmailMessage("AgriCommerce test", "It works.", settings.DEFAULT_FROM_EMAIL, ["you@example.com"])]
+    )
+print("sent:", sent)
+PY
+```
+
+A `535 5.7.8 Username and Password not accepted` there means the App Password
+is wrong rather than the network being unreachable. App Passwords are 16
+lowercase letters; one missing character fails exactly this way, and a pasted
+value that still contains the display spaces fails too.
 
 Notification email is queued in the database. Run
 `python manage.py send_notification_emails` from a scheduler every 1–2 minutes;
@@ -347,7 +402,7 @@ Removal is permanent, including the stored photos.
 ## Deployment
 
 1. Set `DEBUG=False`, a unique `SECRET_KEY`, `ALLOWED_HOSTS`, and `CSRF_TRUSTED_ORIGINS`. If the app sits behind a proxy that terminates TLS, set `TRUST_X_FORWARDED_PROTO=True` and make the proxy **replace** `X-Forwarded-Proto` with its own scheme; a forwarded client value would let plain HTTP bypass the HTTPS redirect. Leave it off when the app is exposed directly.
-2. Configure `EMAIL_HOST`, `DEFAULT_FROM_EMAIL`, and credentials. allauth sends verification links, so signup fails without working SMTP.
+2. Configure `EMAIL_HOST`, `DEFAULT_FROM_EMAIL`, and credentials (the Mailjet values above). allauth sends verification links, so signup fails without working SMTP, and the app refuses to boot when `EMAIL_HOST` or `DEFAULT_FROM_EMAIL` is empty with `DEBUG=False`.
 3. Point `DATABASE_URL` at the Supabase transaction pooler (port 6543) and `DIRECT_URL` at the **Session pooler** string (port 5432). The free tier has no IPv4 add-on and the direct connection is IPv6-only, so the session pooler is the only option that works from an IPv4 host. The web process only ever uses `DATABASE_URL`.
 4. Run migrations on the direct connection: `python manage.py migrate --settings=config.settings_direct`. Then load the committed snapshots on the same direct connection: `python manage.py import_psgc --settings=config.settings_direct` and `python manage.py import_public_markets --settings=config.settings_direct`. Both are idempotent; without them the Location autocomplete and the "Direct to market" panel render their empty states.
 5. Create the shared cache table on the direct connection: `python manage.py createcachetable --settings=config.settings_direct`. allauth's login throttles use it.

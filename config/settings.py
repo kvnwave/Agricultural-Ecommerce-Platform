@@ -158,6 +158,9 @@ ACCOUNT_ADAPTER = 'accounts.adapters.AccountAdapter'
 USERNAME_CHANGE_COOLDOWN_DAYS = 7
 # Email is the account identifier, so an unverified address cannot log in.
 ACCOUNT_EMAIL_VERIFICATION = 'mandatory'
+# Subjects are written in the templates, so allauth must not prefix them with
+# its bracketed site name.
+ACCOUNT_EMAIL_SUBJECT_PREFIX = ""
 # One address per account: the email is the login identifier here, not a list
 # of mailboxes. allauth hides its "add email" form once this is reached.
 ACCOUNT_MAX_EMAIL_ADDRESSES = 1
@@ -478,7 +481,10 @@ smtp_use_tls = env_bool("EMAIL_USE_TLS", default=True)
 smtp_use_ssl = env_bool("EMAIL_USE_SSL")
 DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "")
 
-if DEBUG:
+# A DEBUG run prints messages to the console. ``EMAIL_SMTP_IN_DEBUG=True``
+# opts that run into the SMTP backend above instead, so a demo can deliver
+# real mail without turning DEBUG off. Unset, nothing leaves the machine.
+if DEBUG and not env_bool("EMAIL_SMTP_IN_DEBUG"):
     MAILERS = {
         "default": {
             "BACKEND": "django.core.mail.backends.console.EmailBackend",

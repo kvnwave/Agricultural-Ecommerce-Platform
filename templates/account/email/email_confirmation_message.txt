@@ -1,0 +1,9 @@
+Hi {{ user.get_short_name|default:user.email }},
+
+Confirm this is your email address for {{ current_site.name }} ({{ current_site.domain }}):
+
+{{ activate_url }}
+
+The link is valid for 3 days. If you did not sign up, ignore this message and no account will be activated.
+
+{{ current_site.name }}
