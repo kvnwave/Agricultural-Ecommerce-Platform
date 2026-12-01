@@ -417,3 +417,102 @@ class ReportTests(TestCase):
 
         self.assertEqual(response.status_code, 302)
         self.assertIn(reverse("admin:login"), response.url)
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class AccountManagementTests(TestCase):
+    """Staff changing a role or suspending an account."""
+
+    def setUp(self):
+        self.staff = make_user("staff", Profile.Role.FARMER, staff=True)
+        self.farmer = make_user("farmer", Profile.Role.FARMER)
+        self.buyer = make_user("shopper")
+        self.category = Category.objects.create(name="Account Produce")
+        self.listing = make_listing(
+            self.farmer, self.category, title="Suspended carrots"
+        )
+        self.client.force_login(self.staff)
+
+    def test_the_page_lists_accounts_for_staff_only(self):
+        page = self.client.get(reverse("staff_users"))
+        self.assertContains(page, "shopper@example.com")
+        self.assertContains(page, "farmer@example.com")
+
+        self.client.force_login(self.buyer)
+        self.assertEqual(
+            self.client.get(reverse("staff_users")).status_code, 302
+        )
+
+    def test_the_role_filter_narrows_the_list(self):
+        response = self.client.get(reverse("staff_users"), {"role": "buyer"})
+
+        self.assertContains(response, "shopper@example.com")
+        self.assertNotContains(response, "farmer@example.com")
+
+    def test_search_finds_an_account_by_email(self):
+        response = self.client.get(reverse("staff_users"), {"q": "shopper@"})
+
+        self.assertContains(response, "shopper@example.com")
+        self.assertNotContains(response, "farmer@example.com")
+
+    def test_suspending_an_account_hides_its_listings(self):
+        response = self.client.post(
+            reverse("staff_user_status", args=[self.farmer.pk]), follow=True
+        )
+
+        self.farmer.refresh_from_db()
+        self.assertFalse(self.farmer.is_active)
+        self.assertContains(response, "suspended")
+
+        browse = self.client.get(reverse("listings"))
+        self.assertNotContains(browse, "Suspended carrots")
+
+    def test_reinstating_brings_the_listings_back(self):
+        self.client.post(reverse("staff_user_status", args=[self.farmer.pk]))
+        self.client.post(reverse("staff_user_status", args=[self.farmer.pk]))
+
+        self.farmer.refresh_from_db()
+        self.assertTrue(self.farmer.is_active)
+        self.assertContains(self.client.get(reverse("listings")), "Suspended carrots")
+
+    def test_staff_cannot_suspend_themselves(self):
+        self.client.post(reverse("staff_user_status", args=[self.staff.pk]))
+
+        self.staff.refresh_from_db()
+        self.assertTrue(self.staff.is_active)
+
+    def test_changing_a_role(self):
+        self.client.post(
+            reverse("staff_user_role", args=[self.buyer.pk]),
+            {"role": Profile.Role.FARMER},
+        )
+
+        self.buyer.profile.refresh_from_db()
+        self.assertEqual(self.buyer.profile.role, Profile.Role.FARMER)
+
+    def test_an_unknown_role_changes_nothing(self):
+        self.client.post(
+            reverse("staff_user_role", args=[self.buyer.pk]),
+            {"role": "admin"},
+        )
+
+        self.buyer.profile.refresh_from_db()
+        self.assertEqual(self.buyer.profile.role, Profile.Role.BUYER)
+
+    def test_a_non_staff_visitor_cannot_change_anything(self):
+        self.client.force_login(self.buyer)
+
+        status = self.client.post(
+            reverse("staff_user_status", args=[self.farmer.pk])
+        )
+        role = self.client.post(
+            reverse("staff_user_role", args=[self.farmer.pk]),
+            {"role": Profile.Role.BUYER},
+        )
+
+        self.assertEqual(status.status_code, 302)
+        self.assertEqual(role.status_code, 302)
+        self.farmer.refresh_from_db()
+        self.farmer.profile.refresh_from_db()
+        self.assertTrue(self.farmer.is_active)
+        self.assertEqual(self.farmer.profile.role, Profile.Role.FARMER)

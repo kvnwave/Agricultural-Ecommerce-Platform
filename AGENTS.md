@@ -213,6 +213,7 @@ must live under `templates/` and extend `base.html`.
 | `staffpanel/monitor.html` | `staff_monitor` | Staff monitoring: totals, price outliers, latest listings and deals |
 | `staffpanel/flags.html` | `staff_flags` | Pricing queue: open flags with Clear/Actioned, then recently settled |
 | `staffpanel/reports.html` | `staff_reports` | Complaint queue: open reports with Resolved/Dismissed, then recently settled |
+| `staffpanel/users.html` | `staff_users` | Accounts: search and role/status filters, role switch and suspend/reinstate |
 | `staffpanel/report_form.html` | `report_create` | Reporter-facing form: subject summary plus one message box |
 | `listings/_owner_listing_card.html` | `my_listings`, profile listings panel | Owner card: status banner, stock/saves pills, Edit/Delete footer |
 | `listings/listing_form.html` | `listing_create`, `listing_update` | Create/edit form |
@@ -478,6 +479,9 @@ one-off notice.
 | `/orders/sales/` | `farmer_sales` | GET | Farmer | `orders/sales.html` |
 | `/staff/monitor/` | `staff_monitor` | GET | Staff | `staffpanel/monitor.html` |
 | `/staff/flags/` | `staff_flags` | GET | Staff | `staffpanel/flags.html` |
+| `/staff/users/` | `staff_users` | GET | Staff | `staffpanel/users.html` |
+| `/staff/users/<int:user_id>/status/` | `staff_user_status` | POST | Staff | Redirects to `staff_users` |
+| `/staff/users/<int:user_id>/role/` | `staff_user_role` | POST | Staff | Redirects to `staff_users` |
 | `/staff/reports/` | `staff_reports` | GET | Staff | `staffpanel/reports.html` |
 | `/staff/reports/<int:report_id>/resolve/` | `staff_report_resolve` | POST | Staff | Redirects to `staff_reports` |
 | `/reports/new/` | `report_create` | GET, POST | Signed in | `staffpanel/report_form.html` |
@@ -906,6 +910,21 @@ duplicate, and settling the first frees the listing to be flagged again.
 `flag_resolve` accepts `outcome=cleared` (the price is fine) or
 `outcome=actioned` (it was dealt with), records `resolved_by`/`resolved_at`
 and an optional `note`, and refuses an unknown outcome or a second settle.
+
+#### Accounts — `/staff/users/`
+
+Context: `page_obj`, `accounts` (25 per page, newest first), `roles`,
+`selected_role`, `selected_status`, `query`, `suspended_count`. `q` is trimmed
+to 100 characters and searched across email, username and display name; `role`
+is a `Profile.Role` value and `status` is `active` or `suspended`, each ignored
+when unknown.
+
+`user_status` flips `is_active`: a suspended account cannot sign in, and browse
+already leaves out listings whose farmer is inactive, so their produce leaves
+the marketplace without being deleted — reinstating brings it back.
+`user_role` switches `profile.role` between buyer and farmer. Both refuse the
+staff member's own account, and `user_status` refuses a superuser, so the panel
+cannot lock out the person using it.
 
 #### Reports and disputes — `/staff/reports/`
 

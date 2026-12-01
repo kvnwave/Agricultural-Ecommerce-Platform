@@ -7,7 +7,8 @@ from statistics import median
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.contrib.admin.views.decorators import staff_member_required
-from django.db.models import Count, Sum
+from django.core.paginator import Paginator
+from django.db.models import Count, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
@@ -351,3 +352,99 @@ def report_resolve(request, report_id):
         % (report.subject_label, report.get_status_display().lower()),
     )
     return redirect("staff_reports")
+
+
+@staff_member_required
+def users(request):
+    """Find an account by name or email, and act on its role or status."""
+
+    role = request.GET.get("role") or ""
+    state = request.GET.get("status") or ""
+    query = (request.GET.get("q") or "").strip()[:100]
+
+    accounts = User.objects.select_related("profile").order_by(
+        "-date_joined", "-id"
+    )
+    if role in Profile.Role.values:
+        accounts = accounts.filter(profile__role=role)
+    if state == "suspended":
+        accounts = accounts.filter(is_active=False)
+    elif state == "active":
+        accounts = accounts.filter(is_active=True)
+    if query:
+        accounts = accounts.filter(
+            Q(email__icontains=query)
+            | Q(username__icontains=query)
+            | Q(profile__display_name__icontains=query)
+        )
+
+    page_obj = Paginator(accounts, 25).get_page(request.GET.get("page"))
+    return render(
+        request,
+        "staffpanel/users.html",
+        {
+            "page_obj": page_obj,
+            "accounts": page_obj.object_list,
+            "roles": Profile.Role.choices,
+            "selected_role": role,
+            "selected_status": state,
+            "query": query,
+            "suspended_count": User.objects.filter(is_active=False).count(),
+        },
+    )
+
+
+@staff_member_required
+@require_POST
+def user_status(request, user_id):
+    """Suspend or reinstate one account.
+
+    A suspended account cannot sign in, and browse already leaves out listings
+    whose farmer is inactive, so suspension takes their produce off the
+    marketplace without deleting any of it.
+    """
+
+    account = get_object_or_404(User, pk=user_id)
+    if account.pk == request.user.pk:
+        messages.error(request, "You cannot change your own account status.")
+        return redirect("staff_users")
+    if account.is_superuser:
+        messages.error(request, "Superusers cannot be suspended here.")
+        return redirect("staff_users")
+
+    account.is_active = not account.is_active
+    account.save(update_fields=["is_active"])
+    messages.success(
+        request,
+        "%s is now %s."
+        % (
+            account.profile.public_name,
+            "active" if account.is_active else "suspended",
+        ),
+    )
+    return redirect("staff_users")
+
+
+@staff_member_required
+@require_POST
+def user_role(request, user_id):
+    """Switch one account between buyer and farmer."""
+
+    account = get_object_or_404(User.objects.select_related("profile"), pk=user_id)
+    if account.pk == request.user.pk:
+        messages.error(request, "You cannot change your own role.")
+        return redirect("staff_users")
+
+    role = request.POST.get("role")
+    if role not in Profile.Role.values:
+        messages.error(request, "Choose buyer or farmer.")
+        return redirect("staff_users")
+
+    profile = account.profile
+    profile.role = role
+    profile.save(update_fields=["role"])
+    messages.success(
+        request,
+        "%s is now a %s." % (profile.public_name, profile.get_role_display().lower()),
+    )
+    return redirect("staff_users")

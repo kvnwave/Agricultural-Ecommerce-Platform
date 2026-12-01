@@ -5,6 +5,17 @@ from . import views
 urlpatterns = [
     path("monitor/", views.monitor, name="staff_monitor"),
     path("flags/", views.flags, name="staff_flags"),
+    path("users/", views.users, name="staff_users"),
+    path(
+        "users/<int:user_id>/status/",
+        views.user_status,
+        name="staff_user_status",
+    ),
+    path(
+        "users/<int:user_id>/role/",
+        views.user_role,
+        name="staff_user_role",
+    ),
     path("reports/", views.reports, name="staff_reports"),
     path(
         "reports/<int:report_id>/resolve/",
