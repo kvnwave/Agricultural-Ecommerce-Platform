@@ -208,6 +208,7 @@ must live under `templates/` and extend `base.html`.
 | `listings/liked_listings.html` | `liked_listings` | Saved page shell; the grid lives in `_saved_results.html` |
 | `listings/_saved_results.html` | `liked_listings` and its fragment response | Saved grid, pagination and empty state; swapped in by `static/js/listing-likes.js` |
 | `listings/my_listings.html` | `my_listings` | Farmer dashboard; still the post-create/edit/delete landing page |
+| `orders/sales.html` | `farmer_sales` | Sales: income, deal counts and the accepted-offer history |
 | `listings/_owner_listing_card.html` | `my_listings`, profile listings panel | Owner card: status banner, stock/saves pills, Edit/Delete footer |
 | `listings/listing_form.html` | `listing_create`, `listing_update` | Create/edit form |
 | `listings/listing_confirm_delete.html` | `listing_delete` | Delete confirmation |
@@ -441,6 +442,7 @@ one-off notice.
 | `/listings/<uuid>/like/` | `listing_like_toggle` | POST | Signed in | `listings/_like_button.html` for htmx, otherwise redirect |
 | `/listings/liked/` | `liked_listings` | any (use GET) | Signed in | `listings/liked_listings.html` |
 | `/listings/mine/` | `my_listings` | any (use GET) | Farmer | `listings/my_listings.html` |
+| `/orders/sales/` | `farmer_sales` | GET | Farmer | `orders/sales.html` |
 | `/listings/new/` | `listing_create` | GET, POST | Farmer | `listings/listing_form.html` |
 | `/listings/<uuid>/edit/` | `listing_update` | GET, POST | Owner | `listings/listing_form.html` |
 | `/listings/<uuid>/delete/` | `listing_delete` | GET, POST | Owner | `listings/listing_confirm_delete.html` |
@@ -789,6 +791,21 @@ beside it from `sm` up, and category/stock/saves as a `flex-nowrap`
 `overflow-x-auto` pill row that stays on one line. The Edit/Delete footer row
 follows the content (no `mt-auto`), so a listing with or without a restock
 note keeps the same footer spacing; the note itself is in the cover banner.
+
+### Sales — `/orders/sales/`
+
+Farmer only (`farmer_required`, so a signed-in buyer gets 403). Context:
+`page_obj`, `orders` (24 per page, newest accepted deal first), `income`,
+`completed_count`, `semi_completed_count`, `agreed_count`. Each row carries the
+listing title (linked when the listing still exists), the buyer's public name,
+quantity and unit, unit price, total and a status badge.
+
+`income` sums `total` over **completed and semi-completed** deals only; an
+`agreed` deal is accepted but unfinished, so it is counted in the `In progress`
+card instead of the money. The status comes from `Order.status`; the view
+annotates `reviews_count` so a page of deals costs one query, and totals are
+summed in Python — revisit if a seller ever holds thousands of deals. The page
+is reached from the Sales button on `/listings/mine/`.
 
 ### Create listing — `/listings/new/`
 

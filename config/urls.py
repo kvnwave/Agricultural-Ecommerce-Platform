@@ -104,6 +104,8 @@ urlpatterns = [
     path('categories/', include('listings.category_urls')),
     path('listings/', include('listings.urls')),
     path('notifications/', include('notifications.urls')),
+    # Deals a farmer's accepted offers produced.
+    path('orders/', include('orders.urls')),
     path('reviews/', include('reviews.urls')),
 ] + static(settings.STATIC_URL, document_root=settings.STATIC_ROOT) + static(
     settings.MEDIA_URL, document_root=settings.MEDIA_ROOT

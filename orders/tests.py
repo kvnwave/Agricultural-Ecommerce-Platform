@@ -128,6 +128,129 @@ class OrderRecordTests(TestCase):
         self.assertEqual(order.total, Decimal("40.00"))
 
 
+class SalesPageTests(TestCase):
+    """The farmer's sales page reads the deals their offers produced."""
+
+    def setUp(self):
+        self.farmer = make_user("farmer", Profile.Role.FARMER)
+        self.buyer = make_user("buyer", Profile.Role.BUYER)
+        self.url = reverse("farmer_sales")
+
+    def deal(
+        self,
+        farmer=None,
+        buyer=None,
+        title="Tomatoes",
+        quantity=Decimal("5.00"),
+        price=Decimal("8.00"),
+    ):
+        farmer = farmer or self.farmer
+        buyer = buyer or self.buyer
+        listing = make_listing(farmer)
+        listing.title = title
+        listing.price = price
+        listing.save(update_fields=["title", "price"])
+        conversation = Conversation.objects.create(
+            listing=listing,
+            listing_title=title,
+            buyer=buyer,
+            farmer=farmer,
+        )
+        offer = Offer.objects.create(
+            conversation=conversation,
+            buyer=buyer,
+            unit_price=price,
+            unit="kg",
+            quantity=quantity,
+            status=Offer.Status.ACCEPTED,
+            decided_at=timezone.now(),
+        )
+        return Order.record(offer)
+
+    def review_both_sides(self, offer):
+        Review.objects.create(
+            offer=offer,
+            reviewer=offer.buyer,
+            reviewee=offer.conversation.farmer,
+            role=Review.Role.SELLER,
+            rating=5,
+        )
+        Review.objects.create(
+            offer=offer,
+            reviewer=offer.conversation.farmer,
+            reviewee=offer.buyer,
+            role=Review.Role.BUYER,
+            rating=5,
+        )
+
+    def test_the_farmer_sees_the_deal_and_income(self):
+        self.deal()
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Tomatoes")
+        self.assertContains(response, "₱40.00")
+        self.assertContains(response, "5 kg at ₱8.00")
+
+    def test_another_farmers_deal_is_hidden(self):
+        other_farmer = make_user("other", Profile.Role.FARMER)
+        other_buyer = make_user("other-buyer", Profile.Role.BUYER)
+        self.deal(farmer=other_farmer, buyer=other_buyer, title="Carrots")
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(self.url)
+
+        self.assertNotContains(response, "Carrots")
+        self.assertContains(response, "No sales yet")
+
+    def test_a_buyer_cannot_open_the_sales_page(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_anonymous_visitors_are_sent_to_login(self):
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("account_login"), response.url)
+
+    def test_no_deals_shows_the_empty_state(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(self.url)
+
+        self.assertContains(response, "No sales yet")
+
+    def test_completed_and_semi_completed_deals_are_told_apart(self):
+        done = self.deal(title="Tomatoes")
+        self.review_both_sides(done.offer)
+        stale = self.deal(title="Squash")
+        Order.objects.filter(pk=stale.pk).update(
+            created_at=timezone.now() - timedelta(days=8)
+        )
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(self.url)
+
+        self.assertContains(response, "Completed")
+        self.assertContains(response, "Semi-completed")
+        # Both deals are settled, so both count toward income.
+        self.assertContains(response, "₱80.00")
+
+    def test_an_unreviewed_deal_does_not_count_as_income(self):
+        self.deal()
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(self.url)
+
+        self.assertContains(response, "₱0.00")
+        self.assertContains(response, "In progress")
+
+
 class OrderStatusTests(TestCase):
     """Both reviews complete a deal; seven quiet days leave it semi-completed."""
 

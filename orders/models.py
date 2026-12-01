@@ -135,9 +135,22 @@ class Order(models.Model):
 
     @property
     def is_completed(self):
-        """Both sides reviewed: the buyer and the farmer each filed one."""
+        """Both sides reviewed: the buyer and the farmer each filed one.
 
+        The sales page annotates ``reviews_count`` so a page of deals costs one
+        query; a single order falls back to reading its reviews.
+        """
+
+        counted = getattr(self, "reviews_count", None)
+        if counted is not None:
+            return counted >= 2
         return {self.buyer_id, self.farmer_id} <= self.reviewed_by
+
+    @property
+    def status_label(self):
+        """The human label for the derived status, for badges and admin."""
+
+        return self.Status(self.status).label
 
     @property
     def status(self):
