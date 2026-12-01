@@ -362,8 +362,9 @@ Do not add a second header, navigation, or logout form. The navigation shows:
   user's unread count.
 - My listings and "Sell produce" only for signed-in farmers.
 - "Start selling", Saved, Profile, and Log out for signed-in buyers. "Start
-  selling" opens the profile page's upgrade section (`#start-selling`); the
-  header has no second "Become a farmer" link.
+  selling" opens the profile page's upgrade section (`#start-selling`). The
+  browse page carries no duplicate "Saved listings" / "Sell produce" /
+  "Become a farmer" link row; the header is the only navigation.
 - Log in and Sign up for anonymous visitors.
 
 ### Feedback and error display
@@ -470,6 +471,12 @@ Context:
 | `selected_pricing` | string | Submitted pricing value |
 | `category_banners` | list | Up to three categories matching the search, linked above the results |
 | `fuzzy_applied` | boolean | True when the typo fallback produced the results |
+
+The page renders the heading and the listing grid only: there is no search or
+filter card for now, so the browse page has no controls of its own. The view
+still honours `q`, `category`, `condition`, `pricing`, and the
+`X-Listings-Fragment` fragment request, so a filter link elsewhere keeps
+working; only the form is gone.
 
 Use `{% url 'listing_detail' listing.public_id %}` for cards,
 `{% url 'liked_listings' %}` for saved, and `{% url 'my_listings' %}` for the

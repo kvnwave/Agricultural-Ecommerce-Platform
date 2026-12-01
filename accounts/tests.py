@@ -1451,7 +1451,7 @@ class RoleUpgradeTests(TestCase):
 
         response = self.client.get(reverse("listings"))
 
-        self.assertContains(response, "Become a farmer")
+        self.assertContains(response, "Start selling")
         self.assertNotContains(response, "Sell produce")
 
 
