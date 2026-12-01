@@ -368,7 +368,8 @@ Do not add a second header, navigation, or logout form. The navigation shows:
   Messages opens the chat inbox at `/chat/`, so buyers and farmers can return
   to a conversation without starting a new inquiry. Notifications shows the
   user's unread count.
-- My listings and "Sell produce" only for signed-in farmers.
+- "Sell produce" only for signed-in farmers. The dashboard is reached from the
+  profile page's Listings tab; there is no separate "My listings" nav link.
 - "Start selling", Saved, Profile, and Log out for signed-in buyers. "Start
   selling" opens the profile page's upgrade section (`#start-selling`). The
   browse page carries no duplicate "Saved listings" / "Sell produce" /
@@ -1477,8 +1478,8 @@ product behavior; do not weaken them to make a UI change pass:
   `LOCATION_SUGGEST_RATE`.
 - Social signup start returns 404 when the provider has no credentials.
 - The signup page links Google through `social_signup_start` for each role.
-- Navigation shows "Sell produce" and "My listings" only for farmers; buyers
-  see "Start selling" instead.
+- Navigation shows "Sell produce" only for farmers; buyers see "Start selling"
+  instead, and no role sees a "My listings" nav link.
 
 ## Backend conventions
 
