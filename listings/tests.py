@@ -2082,6 +2082,60 @@ class ListingBrowseTests(TestCase):
         self.assertContains(paid_response, self.active.title)
         self.assertNotContains(paid_response, self.free.title)
 
+    def test_browse_filters_by_location(self):
+        self.make_listing("Lucena eggplant", meetup_location="Lucena City")
+
+        response = self.client.get(reverse("listings"), {"location": "lucena"})
+
+        self.assertContains(response, "Lucena eggplant")
+        self.assertNotContains(response, self.active.title)
+
+    def test_browse_filters_by_price_range(self):
+        response = self.client.get(
+            reverse("listings"),
+            {"min_price": "90", "max_price": "110"},
+        )
+
+        self.assertContains(response, self.active.title)
+        self.assertNotContains(response, self.sold_out.title)  # ₱80.00
+        self.assertNotContains(response, self.free.title)
+
+    def test_a_price_range_leaves_out_free_listings(self):
+        response = self.client.get(reverse("listings"), {"min_price": "1"})
+
+        self.assertContains(response, self.sold_out.title)
+        self.assertNotContains(response, self.free.title)
+
+    def test_an_unusable_price_is_ignored(self):
+        for raw in ("abc", "-5", ""):
+            with self.subTest(raw=raw):
+                response = self.client.get(
+                    reverse("listings"), {"min_price": raw}
+                )
+
+                self.assertEqual(response.status_code, 200)
+                self.assertContains(response, self.active.title)
+                self.assertContains(response, self.free.title)
+
+    def test_the_filter_form_carries_the_current_values(self):
+        response = self.client.get(
+            reverse("listings"),
+            {
+                "q": "tomatoes",
+                "category": self.category.slug,
+                "location": "Public market",
+                "min_price": "10",
+                "condition": Listing.Condition.FRESH,
+                "pricing": "paid",
+            },
+        )
+
+        self.assertContains(response, f'value="{self.category.slug}" selected')
+        self.assertContains(response, 'name="location"')
+        self.assertContains(response, 'name="min_price"')
+        self.assertContains(response, "Apply filters")
+        self.assertContains(response, self.active.title)
+
     def test_browse_ignores_unknown_condition(self):
         response = self.client.get(
             reverse("listings"),

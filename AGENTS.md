@@ -346,6 +346,14 @@ must live under `templates/` and extend `base.html`.
 - `condition` must be one of `fresh`, `ripe`, `blemished`, `overripe`,
   `processing`; unknown values are ignored.
 - `pricing` is `free` or `paid`; other values are ignored.
+- `location` is trimmed to 100 characters and matched as a case-insensitive
+  substring of `meetup_location`, so `lucena` finds "Lucena City". It does not
+  search the rest of the address, the notes, or the markets.
+- `min_price` and `max_price` are non-negative decimal amounts, inclusive. A
+  value that does not parse — letters, a negative number, an empty string — is
+  ignored rather than rejected. The range compares `price`, which is NULL on a
+  free listing, so a price range never returns free listings; use `pricing=free`
+  for those.
 - `page` is an integer. A non-integer falls back to page 1; an out-of-range
   number falls back to the last page.
 - Pagination is 24 items per page on browse, saved, and farmer dashboard.
@@ -500,14 +508,21 @@ Context:
 | `selected_category` | string | Submitted category slug |
 | `selected_condition` | string | Submitted condition value |
 | `selected_pricing` | string | Submitted pricing value |
+| `selected_location` | string | Trimmed `location`, cut to 100 characters |
+| `min_price` | `Decimal` or `None` | Parsed floor for `price`; `None` when ignored |
+| `max_price` | `Decimal` or `None` | Parsed ceiling for `price`; `None` when ignored |
 | `category_banners` | list | Up to three categories matching the search, linked above the results |
 | `fuzzy_applied` | boolean | True when the typo fallback produced the results |
 
-The page renders the heading and the listing grid only: there is no search or
-filter card for now, so the browse page has no controls of its own. The view
-still honours `q`, `category`, `condition`, `pricing`, and the
-`X-Listings-Fragment` fragment request, so a filter link elsewhere keeps
-working; only the form is gone.
+The page is a heading, one GET filter form, and the results grid. The form
+submits to `{% url 'listings' %}` with `role="search"`: a search input (`q`)
+with the primary Search button, then a grid of Category, Location, a Price
+per unit min–max pair, Condition, and Price tag (`pricing`) controls, with a
+`Reset` link back to `/listings/` and an `Apply filters` button. Every control
+is prefilled from the context values above so the page shows the filters in
+force. It is a plain form: no htmx, no JavaScript, and the fragment header is
+unused by this page — a filter change is a full navigation, and
+`{% querystring %}` in the pagination partial keeps the filters across pages.
 
 Use `{% url 'listing_detail' listing.public_id %}` for cards,
 `{% url 'liked_listings' %}` for saved, and `{% url 'my_listings' %}` for the

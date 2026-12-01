@@ -1,5 +1,6 @@
 import math
 from datetime import timedelta
+from decimal import Decimal, InvalidOperation
 from functools import wraps
 from urllib.parse import urlencode
 
@@ -154,6 +155,22 @@ def farmer_required(view_func):
     return wrapped
 
 
+def parse_price(raw):
+    """A non-negative peso amount from a query string, or ``None``.
+
+    Anything unparseable is ignored rather than rejected, so a stray character
+    in a URL never turns browse into an error page.
+    """
+
+    try:
+        value = Decimal(str(raw).strip())
+    except (InvalidOperation, ValueError):
+        return None
+    if not value.is_finite() or value < 0:
+        return None
+    return value
+
+
 def browse_listings():
     """Public listings with the joins and ordering every browse query needs."""
 
@@ -291,6 +308,20 @@ def listings_view(request):
     elif pricing == "paid":
         listings = listings.filter(is_free=False)
 
+    location_query = (request.GET.get("location") or "").strip()[
+        :SEARCH_QUERY_MAX_LENGTH
+    ]
+    if location_query:
+        listings = listings.filter(meetup_location__icontains=location_query)
+
+    # A price range never matches a free listing, whose price is NULL.
+    min_price = parse_price(request.GET.get("min_price"))
+    max_price = parse_price(request.GET.get("max_price"))
+    if min_price is not None:
+        listings = listings.filter(price__gte=min_price)
+    if max_price is not None:
+        listings = listings.filter(price__lte=max_price)
+
     page_obj = Paginator(listings, LISTINGS_PER_PAGE).get_page(
         request.GET.get("page")
     )
@@ -316,6 +347,9 @@ def listings_view(request):
             "selected_category": category_slug,
             "selected_condition": condition,
             "selected_pricing": pricing,
+            "selected_location": location_query,
+            "min_price": min_price,
+            "max_price": max_price,
             "category_banners": search_banners(tokens, categories),
             "fuzzy_applied": fuzzy_applied,
         },
