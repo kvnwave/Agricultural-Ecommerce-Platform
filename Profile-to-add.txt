@@ -29,7 +29,8 @@ Current routes and templates
   `form`, `cooldown_ends`, `mfa_enabled` and must keep redirecting a successful
   POST to reverse("profile") with no query string.
 
-1. Reviews and ratings  (highest priority; the UI already has placeholder slots)
+1. Reviews and ratings  (DONE — see docs/superpowers/specs/2026-12-01-ratings-and-follow-design.md;
+   ratings on browse cards are still open)
 -------------------------------------------------------------------------------
 - Add a `reviews` app or a Review model:
     listing or conversation FK, reviewer FK, seller FK, rating 1-5, body, created_at.
@@ -62,7 +63,8 @@ Current routes and templates
   the display name in _profile_header.html.
 - Do not fake the Facebook/phone/email badge row from the reference.
 
-4. Profile visitors / followers
+4. Profile visitors (followers DONE: accounts.Follow, follow_toggle, and the
+   browse feed priority; only the visitors card is still open)
 -------------------------------
 - Add a ProfileView (profile FK, viewer FK or session key, viewed_at) with a per-day
   unique constraint, then show "N profile visitors" in a card on the owner page.

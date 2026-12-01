@@ -43,7 +43,7 @@ from .forms import (
     SOCIAL_SIGNUP_ROLE_SESSION_KEY,
     SocialSignupForm,
 )
-from .models import Profile, UsernameHistory, User
+from .models import Follow, Profile, UsernameHistory, User
 
 
 def image_bytes():
@@ -2155,3 +2155,84 @@ class EmailChangeTests(TestCase):
         self.assertEqual(address.email, "buyer@example.com")
         self.assertTrue(address.verified)
         self.assertEqual(EmailAddress.objects.filter(user=self.user).count(), 1)
+
+
+class FollowTests(TestCase):
+    """The follow toggle and the count it feeds on the shopfront."""
+
+    def setUp(self):
+        self.farmer = User.objects.create_user(
+            "seller",
+            email="seller@example.com",
+            password="temporary-pass-1",
+        )
+        self.farmer.profile.role = Profile.Role.FARMER
+        self.farmer.profile.save(update_fields=["role"])
+        self.buyer = User.objects.create_user(
+            "shopper",
+            email="shopper@example.com",
+            password="temporary-pass-1",
+        )
+        self.url = reverse("follow_toggle", args=[self.farmer.username])
+        self.shopfront = reverse("farmer_profile", args=[self.farmer.username])
+
+    def test_follow_then_unfollow(self):
+        self.client.force_login(self.buyer)
+
+        self.assertRedirects(self.client.post(self.url), self.shopfront)
+        self.assertTrue(
+            Follow.objects.filter(
+                follower=self.buyer, farmer=self.farmer
+            ).exists()
+        )
+
+        self.assertRedirects(self.client.post(self.url), self.shopfront)
+        self.assertFalse(
+            Follow.objects.filter(
+                follower=self.buyer, farmer=self.farmer
+            ).exists()
+        )
+
+    def test_shopfront_shows_the_count_and_the_following_state(self):
+        Follow.objects.create(follower=self.buyer, farmer=self.farmer)
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(self.shopfront)
+
+        self.assertContains(response, "1 follower")
+        self.assertContains(response, "Following")
+
+    def test_anonymous_visitors_get_a_login_link(self):
+        response = self.client.get(self.shopfront)
+
+        self.assertContains(response, "Log in to follow")
+        self.assertNotContains(response, "Following")
+
+    def test_anonymous_post_redirects_to_login(self):
+        response = self.client.post(self.url)
+
+        self.assertRedirects(
+            response,
+            f"{reverse('account_login')}?next={self.url}",
+        )
+
+    def test_you_cannot_follow_yourself(self):
+        self.client.force_login(self.farmer)
+
+        self.assertEqual(self.client.post(self.url).status_code, 403)
+
+    def test_a_buyer_cannot_be_followed(self):
+        buyer_profile = reverse(
+            "farmer_profile", args=[self.buyer.username]
+        )
+        self.client.force_login(self.farmer)
+
+        self.assertEqual(self.client.get(buyer_profile).status_code, 404)
+
+    def test_the_owner_previewing_their_shopfront_gets_no_follow_button(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(self.shopfront)
+
+        self.assertNotContains(response, self.url)
+        self.assertContains(response, "0 followers")

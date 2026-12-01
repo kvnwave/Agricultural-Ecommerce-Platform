@@ -18,7 +18,13 @@
       </div>
       <div class="flex items-start justify-between gap-4 py-2.5">
         <dt class="text-mute">Rating</dt>
-        <dd class="text-right text-ink">No reviews yet</dd>
+        <dd class="text-right text-ink">
+          {% if profile_review_count %}
+            {{ profile_rating|floatformat:1 }} ★ · {{ profile_review_count }} review{{ profile_review_count|pluralize }}
+          {% else %}
+            No reviews yet
+          {% endif %}
+        </dd>
       </div>
       <div class="flex items-start justify-between gap-4 py-2.5">
         <dt class="text-mute">Account type</dt>

@@ -42,6 +42,12 @@ urlpatterns = [
         accounts_views.public_profile,
         name='farmer_profile',
     ),
+    # A follow only reorders the visitor's own browse feed; it never notifies.
+    path(
+        'farmers/<str:username>/follow/',
+        accounts_views.follow_toggle,
+        name='follow_toggle',
+    ),
     path(
         'accounts/become-farmer/',
         accounts_views.become_farmer,
@@ -98,6 +104,7 @@ urlpatterns = [
     path('categories/', include('listings.category_urls')),
     path('listings/', include('listings.urls')),
     path('notifications/', include('notifications.urls')),
+    path('reviews/', include('reviews.urls')),
 ] + static(settings.STATIC_URL, document_root=settings.STATIC_ROOT) + static(
     settings.MEDIA_URL, document_root=settings.MEDIA_ROOT
 )
