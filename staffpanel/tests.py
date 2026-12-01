@@ -1,0 +1,573 @@
+from decimal import Decimal
+
+from django.test import TestCase, override_settings
+from django.urls import reverse
+from django.utils import timezone
+
+from accounts.models import Profile, User
+from chat.models import Conversation, Offer
+from listings.models import Category, Listing
+from orders.models import Order
+
+from . import views
+from .models import PriceFlag, Report
+
+
+def make_user(username, role=Profile.Role.BUYER, staff=False):
+    user = User.objects.create_user(
+        username=username,
+        email=f"{username}@example.com",
+        password="temporary-pass-1",
+    )
+    user.profile.role = role
+    user.profile.save(update_fields=["role"])
+    if staff:
+        user.is_staff = True
+        user.save(update_fields=["is_staff"])
+    return user
+
+
+def make_listing(
+    farmer,
+    category,
+    title="Tomatoes",
+    price=Decimal("100.00"),
+    status=Listing.Status.ACTIVE,
+):
+    return Listing.objects.create(
+        farmer=farmer,
+        category=category,
+        title=title,
+        description="Fresh from the farm.",
+        price=price,
+        stock_quantity=Decimal("10"),
+        meetup_location="Public market",
+        status=status,
+    )
+
+
+# The panel tests are about the panel, not about staff enrolment: the
+# StaffMFARequiredMiddleware would otherwise redirect every staff request to
+# the authenticator setup page. That middleware has its own tests.
+@override_settings(STAFF_MFA_REQUIRED=False)
+class MonitorAccessTests(TestCase):
+    def setUp(self):
+        self.url = reverse("staff_monitor")
+        self.staff = make_user("staff", Profile.Role.FARMER, staff=True)
+        self.buyer = make_user("buyer")
+
+    def test_anonymous_visitors_are_sent_to_the_admin_login(self):
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("admin:login"), response.url)
+
+    def test_a_signed_in_non_staff_visitor_is_sent_to_the_admin_login(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("admin:login"), response.url)
+
+    def test_the_staff_link_shows_only_for_staff(self):
+        self.client.force_login(self.buyer)
+        self.assertNotContains(self.client.get(reverse("listings")), self.url)
+
+        self.client.force_login(self.staff)
+        self.assertContains(self.client.get(reverse("listings")), self.url)
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class MonitorPanelTests(TestCase):
+    def setUp(self):
+        self.staff = make_user("staff", Profile.Role.FARMER, staff=True)
+        self.farmer = make_user("farmer", Profile.Role.FARMER)
+        self.buyer = make_user("buyer")
+        self.category = Category.objects.create(name="Monitor Produce")
+        self.client.force_login(self.staff)
+
+    def deal(self, listing, price=Decimal("100.00")):
+        conversation = Conversation.objects.create(
+            listing=listing,
+            listing_title=listing.title,
+            buyer=self.buyer,
+            farmer=listing.farmer,
+        )
+        offer = Offer.objects.create(
+            conversation=conversation,
+            buyer=self.buyer,
+            unit_price=price,
+            unit="kg",
+            quantity=Decimal("1.50"),
+            status=Offer.Status.ACCEPTED,
+            decided_at=timezone.now(),
+        )
+        return Order.record(offer)
+
+    def test_staff_see_the_feeds_and_totals(self):
+        listing = make_listing(self.farmer, self.category, title="Monitor eggplant")
+        self.deal(listing)
+
+        response = self.client.get(reverse("staff_monitor"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Monitor eggplant")
+        self.assertContains(response, "₱150.00")  # 1.5 kg at ₱100.00
+        self.assertContains(response, "Active listings")
+        self.assertContains(response, "Farmers")
+
+    def test_a_price_far_from_the_category_median_is_listed(self):
+        for index in range(views.MIN_SAMPLE):
+            make_listing(self.farmer, self.category, title=f"Even {index}")
+        make_listing(
+            self.farmer,
+            self.category,
+            title="Suspicious saffron",
+            price=Decimal("900.00"),
+        )
+
+        response = self.client.get(reverse("staff_monitor"))
+
+        self.assertContains(response, "Suspicious saffron")
+        self.assertContains(response, "9.00×")
+        self.assertNotContains(response, "No asking price is far")
+
+    def test_a_price_near_the_median_is_not_flagged(self):
+        for index in range(views.MIN_SAMPLE + 1):
+            make_listing(self.farmer, self.category, title=f"Even {index}")
+
+        response = self.client.get(reverse("staff_monitor"))
+
+        self.assertContains(response, "No asking price is far")
+
+    def test_a_category_needs_enough_listings_for_its_median(self):
+        make_listing(self.farmer, self.category, title="Cheap one", price=Decimal("5.00"))
+        make_listing(
+            self.farmer,
+            self.category,
+            title="Wild one",
+            price=Decimal("5000.00"),
+        )
+
+        response = self.client.get(reverse("staff_monitor"))
+
+        # The listing still shows in the latest-listings feed; what must not
+        # appear is the outlier table, which only renders with a median.
+        self.assertContains(response, "Wild one")
+        self.assertNotContains(response, "Category median")
+        self.assertContains(response, "No asking price is far")
+
+    def test_drafts_stay_out_of_the_price_sample(self):
+        for index in range(views.MIN_SAMPLE):
+            make_listing(self.farmer, self.category, title=f"Draft {index}",
+                         status=Listing.Status.DRAFT)
+        make_listing(
+            self.farmer,
+            self.category,
+            title="Draft saffron",
+            price=Decimal("900.00"),
+            status=Listing.Status.DRAFT,
+        )
+
+        response = self.client.get(reverse("staff_monitor"))
+
+        self.assertContains(response, "No asking price is far")
+        self.assertNotContains(response, "9.00×")
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class PriceFlagTests(TestCase):
+    """Flagging a price, and settling it from the queue."""
+
+    def setUp(self):
+        self.staff = make_user("staff", Profile.Role.FARMER, staff=True)
+        self.farmer = make_user("farmer", Profile.Role.FARMER)
+        self.category = Category.objects.create(name="Flag Produce")
+        self.client.force_login(self.staff)
+        self.listing = make_listing(
+            self.farmer,
+            self.category,
+            title="Pricey saffron",
+            price=Decimal("900.00"),
+        )
+        self.flag_url = reverse(
+            "staff_flag_price", args=[self.listing.public_id]
+        )
+
+    def test_staff_flag_a_listing_with_its_evidence(self):
+        response = self.client.post(self.flag_url, follow=True)
+
+        flag = PriceFlag.objects.get()
+        self.assertEqual(flag.status, PriceFlag.Status.OPEN)
+        self.assertEqual(flag.listing, self.listing)
+        self.assertEqual(flag.listing_title, "Pricey saffron")
+        self.assertEqual(flag.price, Decimal("900.00"))
+        self.assertEqual(flag.flagged_by, self.staff)
+        self.assertContains(response, "Pricing queue (1)")
+
+    def test_the_ratio_is_stored_when_a_median_exists(self):
+        for index in range(views.MIN_SAMPLE):
+            make_listing(
+                self.farmer,
+                self.category,
+                title=f"Even {index}",
+                price=Decimal("100.00"),
+            )
+
+        self.client.post(self.flag_url)
+
+        flag = PriceFlag.objects.get()
+        self.assertEqual(flag.median_price, Decimal("100.00"))
+        self.assertEqual(flag.ratio, Decimal("9.00"))
+        self.assertEqual(flag.direction, "above")
+
+    def test_flagging_twice_keeps_one_open_flag(self):
+        self.client.post(self.flag_url)
+        response = self.client.post(self.flag_url, follow=True)
+
+        self.assertEqual(PriceFlag.objects.count(), 1)
+        self.assertContains(response, "already flagged")
+
+    def test_a_non_staff_visitor_cannot_flag(self):
+        buyer = make_user("random-buyer")
+        self.client.force_login(buyer)
+
+        response = self.client.post(self.flag_url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(PriceFlag.objects.exists())
+
+    def test_clearing_a_flag_frees_the_listing_for_a_new_one(self):
+        self.client.post(self.flag_url)
+        flag = PriceFlag.objects.get()
+
+        response = self.client.post(
+            reverse("staff_flag_resolve", args=[flag.pk]),
+            {"outcome": PriceFlag.Status.CLEARED, "note": "Price checked."},
+            follow=True,
+        )
+
+        flag.refresh_from_db()
+        self.assertEqual(flag.status, PriceFlag.Status.CLEARED)
+        self.assertEqual(flag.resolved_by, self.staff)
+        self.assertIsNotNone(flag.resolved_at)
+        self.assertEqual(flag.note, "Price checked.")
+        self.assertContains(response, "Pricey saffron")
+
+        self.client.post(self.flag_url)
+        self.assertEqual(PriceFlag.objects.count(), 2)
+
+    def test_an_unknown_outcome_changes_nothing(self):
+        self.client.post(self.flag_url)
+        flag = PriceFlag.objects.get()
+
+        self.client.post(
+            reverse("staff_flag_resolve", args=[flag.pk]),
+            {"outcome": "maybe"},
+        )
+
+        flag.refresh_from_db()
+        self.assertEqual(flag.status, PriceFlag.Status.OPEN)
+        self.assertIsNone(flag.resolved_at)
+
+    def test_a_settled_flag_is_not_settled_twice(self):
+        self.client.post(self.flag_url)
+        flag = PriceFlag.objects.get()
+        url = reverse("staff_flag_resolve", args=[flag.pk])
+        self.client.post(url, {"outcome": PriceFlag.Status.CLEARED})
+
+        self.client.post(url, {"outcome": PriceFlag.Status.ACTIONED})
+
+        flag.refresh_from_db()
+        self.assertEqual(flag.status, PriceFlag.Status.CLEARED)
+
+    def test_the_queue_lists_open_flags(self):
+        self.client.post(self.flag_url)
+
+        response = self.client.get(reverse("staff_flags"))
+
+        self.assertContains(response, "Pricey saffron")
+        self.assertContains(response, "1 open")
+        self.assertContains(response, "Cleared — price is fine")
+
+    def test_a_deleted_listing_keeps_its_flag_history(self):
+        self.client.post(self.flag_url)
+
+        self.listing.delete()
+
+        flag = PriceFlag.objects.get()
+        self.assertIsNone(flag.listing)
+        self.assertEqual(flag.listing_title, "Pricey saffron")
+        self.assertContains(self.client.get(reverse("staff_flags")), "listing deleted")
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class ReportTests(TestCase):
+    """Filing a complaint, and settling it from the staff queue."""
+
+    def setUp(self):
+        self.staff = make_user("staff", Profile.Role.FARMER, staff=True)
+        self.farmer = make_user("farmer", Profile.Role.FARMER)
+        self.buyer = make_user("buyer")
+        self.category = Category.objects.create(name="Report Produce")
+        self.listing = make_listing(self.farmer, self.category, title="Reported okra")
+        self.url = reverse("report_create") + f"?listing={self.listing.public_id}"
+
+    def test_a_buyer_reports_a_listing(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.post(
+            self.url,
+            {"message": "The photo does not match what arrived."},
+            follow=True,
+        )
+
+        report = Report.objects.get()
+        self.assertEqual(report.kind, Report.Kind.LISTING)
+        self.assertEqual(report.subject_label, "Reported okra")
+        self.assertEqual(report.listing, self.listing)
+        self.assertEqual(report.reporter, self.buyer)
+        self.assertEqual(report.status, Report.Status.OPEN)
+        self.assertContains(response, "Thanks — staff will review your report.")
+
+    def test_a_short_message_is_refused(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.post(self.url, {"message": "bad"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Report.objects.exists())
+        self.assertContains(response, "Add a little more detail")
+
+    def test_a_farmer_cannot_report_their_own_listing(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(Report.objects.exists())
+
+    def test_an_anonymous_visitor_is_sent_to_login(self):
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("account_login"), response.url)
+
+    def test_an_account_can_be_reported(self):
+        self.client.force_login(self.buyer)
+
+        self.client.post(
+            reverse("report_create") + f"?user={self.farmer.username}",
+            {"message": "Kept asking me to pay outside the app."},
+        )
+
+        report = Report.objects.get()
+        self.assertEqual(report.kind, Report.Kind.USER)
+        self.assertEqual(report.reported_user, self.farmer)
+
+    def test_the_queue_lists_open_reports_and_settles_them(self):
+        Report.objects.create(
+            reporter=self.buyer,
+            kind=Report.Kind.LISTING,
+            listing=self.listing,
+            subject_label="Reported okra",
+            message="The photo does not match.",
+        )
+        self.client.force_login(self.staff)
+
+        queue = self.client.get(reverse("staff_reports"))
+        self.assertContains(queue, "Reported okra")
+        self.assertContains(queue, "1 open")
+
+        report = Report.objects.get()
+        response = self.client.post(
+            reverse("staff_report_resolve", args=[report.pk]),
+            {"outcome": Report.Status.RESOLVED, "note": "Seller warned."},
+            follow=True,
+        )
+
+        report.refresh_from_db()
+        self.assertEqual(report.status, Report.Status.RESOLVED)
+        self.assertEqual(report.resolution, "Seller warned.")
+        self.assertEqual(report.resolved_by, self.staff)
+        self.assertIsNotNone(report.resolved_at)
+        self.assertContains(response, "Seller warned.")
+
+    def test_an_unknown_outcome_changes_nothing(self):
+        report = Report.objects.create(
+            reporter=self.buyer,
+            subject_label="Something",
+            message="A complaint.",
+        )
+        self.client.force_login(self.staff)
+
+        self.client.post(
+            reverse("staff_report_resolve", args=[report.pk]),
+            {"outcome": "ignored"},
+        )
+
+        report.refresh_from_db()
+        self.assertEqual(report.status, Report.Status.OPEN)
+
+    def test_a_non_staff_visitor_cannot_open_the_queue(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("staff_reports"))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("admin:login"), response.url)
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class AccountManagementTests(TestCase):
+    """Staff changing a role or suspending an account."""
+
+    def setUp(self):
+        self.staff = make_user("staff", Profile.Role.FARMER, staff=True)
+        self.farmer = make_user("farmer", Profile.Role.FARMER)
+        self.buyer = make_user("shopper")
+        self.category = Category.objects.create(name="Account Produce")
+        self.listing = make_listing(
+            self.farmer, self.category, title="Suspended carrots"
+        )
+        self.client.force_login(self.staff)
+
+    def test_the_page_lists_accounts_for_staff_only(self):
+        page = self.client.get(reverse("staff_users"))
+        self.assertContains(page, "shopper@example.com")
+        self.assertContains(page, "farmer@example.com")
+
+        self.client.force_login(self.buyer)
+        self.assertEqual(
+            self.client.get(reverse("staff_users")).status_code, 302
+        )
+
+    def test_the_role_filter_narrows_the_list(self):
+        response = self.client.get(reverse("staff_users"), {"role": "buyer"})
+
+        self.assertContains(response, "shopper@example.com")
+        self.assertNotContains(response, "farmer@example.com")
+
+    def test_search_finds_an_account_by_email(self):
+        response = self.client.get(reverse("staff_users"), {"q": "shopper@"})
+
+        self.assertContains(response, "shopper@example.com")
+        self.assertNotContains(response, "farmer@example.com")
+
+    def test_suspending_an_account_hides_its_listings(self):
+        response = self.client.post(
+            reverse("staff_user_status", args=[self.farmer.pk]), follow=True
+        )
+
+        self.farmer.refresh_from_db()
+        self.assertFalse(self.farmer.is_active)
+        self.assertContains(response, "suspended")
+
+        browse = self.client.get(reverse("listings"))
+        self.assertNotContains(browse, "Suspended carrots")
+
+    def test_reinstating_brings_the_listings_back(self):
+        self.client.post(reverse("staff_user_status", args=[self.farmer.pk]))
+        self.client.post(reverse("staff_user_status", args=[self.farmer.pk]))
+
+        self.farmer.refresh_from_db()
+        self.assertTrue(self.farmer.is_active)
+        self.assertContains(self.client.get(reverse("listings")), "Suspended carrots")
+
+    def test_staff_cannot_suspend_themselves(self):
+        self.client.post(reverse("staff_user_status", args=[self.staff.pk]))
+
+        self.staff.refresh_from_db()
+        self.assertTrue(self.staff.is_active)
+
+    def test_changing_a_role(self):
+        self.client.post(
+            reverse("staff_user_role", args=[self.buyer.pk]),
+            {"role": Profile.Role.FARMER},
+        )
+
+        self.buyer.profile.refresh_from_db()
+        self.assertEqual(self.buyer.profile.role, Profile.Role.FARMER)
+
+    def test_an_unknown_role_changes_nothing(self):
+        self.client.post(
+            reverse("staff_user_role", args=[self.buyer.pk]),
+            {"role": "admin"},
+        )
+
+        self.buyer.profile.refresh_from_db()
+        self.assertEqual(self.buyer.profile.role, Profile.Role.BUYER)
+
+    def test_a_non_staff_visitor_cannot_change_anything(self):
+        self.client.force_login(self.buyer)
+
+        status = self.client.post(
+            reverse("staff_user_status", args=[self.farmer.pk])
+        )
+        role = self.client.post(
+            reverse("staff_user_role", args=[self.farmer.pk]),
+            {"role": Profile.Role.BUYER},
+        )
+
+        self.assertEqual(status.status_code, 302)
+        self.assertEqual(role.status_code, 302)
+        self.farmer.refresh_from_db()
+        self.farmer.profile.refresh_from_db()
+        self.assertTrue(self.farmer.is_active)
+        self.assertEqual(self.farmer.profile.role, Profile.Role.FARMER)
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class AnalyticsTests(TestCase):
+    """The system report page: totals over a chosen window."""
+
+    def setUp(self):
+        self.staff = make_user("staff", Profile.Role.FARMER, staff=True)
+        self.farmer = make_user("farmer", Profile.Role.FARMER)
+        self.buyer = make_user("buyer")
+        self.category = Category.objects.create(name="Analytics Produce")
+        listing = make_listing(self.farmer, self.category, title="Analytics melon")
+        conversation = Conversation.objects.create(
+            listing=listing,
+            listing_title=listing.title,
+            buyer=self.buyer,
+            farmer=self.farmer,
+        )
+        offer = Offer.objects.create(
+            conversation=conversation,
+            buyer=self.buyer,
+            unit_price=Decimal("100.00"),
+            unit="kg",
+            quantity=Decimal("1.50"),
+            status=Offer.Status.ACCEPTED,
+            decided_at=timezone.now(),
+        )
+        Order.record(offer)
+        self.client.force_login(self.staff)
+
+    def test_staff_see_the_totals(self):
+        response = self.client.get(reverse("staff_analytics"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "System reports")
+        self.assertContains(response, "₱150.00")  # the agreed value
+        self.assertContains(response, "Analytics Produce")  # the category table
+
+    def test_the_window_is_validated(self):
+        fallback = self.client.get(reverse("staff_analytics"), {"days": "abc"})
+        self.assertEqual(fallback.context["days"], 30)
+
+        too_wide = self.client.get(reverse("staff_analytics"), {"days": "9999"})
+        self.assertEqual(too_wide.context["days"], 30)
+
+        week = self.client.get(reverse("staff_analytics"), {"days": "7"})
+        self.assertEqual(week.context["days"], 7)
+
+    def test_a_non_staff_visitor_is_sent_away(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("staff_analytics"))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("admin:login"), response.url)

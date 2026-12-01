@@ -9,9 +9,14 @@
   <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 py-8"{% for message in messages %}{% if 'listing-created' in message.tags %} data-clear-listing-draft="{{ user.pk }}"{% endif %}{% endfor %}>
     <div class="flex flex-wrap items-center justify-between gap-4">
       <h1 class="text-h3 font-semibold text-ink">Your listings</h1>
-      <a href="{% url 'listing_create' %}" class="rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
-        + Sell
-      </a>
+      <div class="flex flex-wrap items-center gap-2">
+        <a href="{% url 'farmer_sales' %}" class="rounded-xl border border-mist bg-paper px-4 py-2.5 text-sm font-semibold text-ink transition hover:bg-mist/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+          Sales
+        </a>
+        <a href="{% url 'listing_create' %}" class="rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+          + Sell
+        </a>
+      </div>
     </div>
 
     {% if listings %}

@@ -10,6 +10,7 @@ from django.contrib.auth.models import AnonymousUser
 from django.db import IntegrityError, transaction
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from accounts.models import Profile, User
 from listings.models import Category, Listing
@@ -370,12 +371,15 @@ class OfferTests(TestCase):
             args=[self.conversation.public_id, offer.public_id],
         )
 
-    def make_offer(self, price="8.00"):
+    def make_offer(self, price="8.00", quantity="5"):
         self.client.force_login(self.buyer)
         # TestCase defers on_commit callbacks; capture them so the farmer's
         # notification is created just as it is after a real request.
         with self.captureOnCommitCallbacks(execute=True):
-            self.client.post(self.create_url, {"unit_price": price})
+            self.client.post(
+                self.create_url,
+                {"unit_price": price, "quantity": quantity},
+            )
         return Offer.objects.order_by("-id").first()
 
     def decline(self, offer):
@@ -433,6 +437,95 @@ class OfferTests(TestCase):
             f"offer:{self.conversation.pk}",
         )
 
+    def test_an_offer_needs_a_quantity(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.post(
+            self.create_url, {"unit_price": "8.00"}, follow=True
+        )
+
+        self.assertFalse(Offer.objects.exists())
+        self.assertContains(
+            response,
+            "Enter how much you want and the price per unit, at least ₱0.01.",
+        )
+
+    def test_total_is_the_price_times_the_quantity(self):
+        offer = self.make_offer("8.00", "5")
+
+        self.assertEqual(offer.quantity, Decimal("5.00"))
+        self.assertEqual(offer.total, Decimal("40.00"))
+        self.assertEqual(offer.quantity_text, "5")
+
+    def test_offer_without_a_quantity_has_no_total(self):
+        offer = Offer.objects.create(
+            conversation=self.conversation,
+            buyer=self.buyer,
+            unit_price=Decimal("8.00"),
+            unit="kg",
+        )
+
+        self.assertIsNone(offer.total)
+        self.assertEqual(offer.quantity_text, "")
+
+    def test_accepted_offer_shows_the_amount_and_total(self):
+        offer = self.make_offer("8.00", "5")
+        self.client.force_login(self.farmer)
+
+        self.client.post(self.respond_url(offer), {"action": "accept"})
+
+        response = self.client.get(self.thread_url)
+        self.assertContains(response, "Agreed price: ₱8.00 / kg for 5 kg")
+        self.assertContains(response, "Total ₱40.00")
+
+    def test_offer_within_stock_is_not_flagged(self):
+        offer = self.make_offer("8.00", "5")
+
+        self.assertFalse(offer.exceeds_stock)
+
+    def test_offer_above_stock_is_flagged(self):
+        offer = self.make_offer("8.00", "12")
+
+        self.assertTrue(offer.exceeds_stock)
+
+    def test_legacy_offer_without_quantity_is_not_flagged(self):
+        offer = Offer.objects.create(
+            conversation=self.conversation,
+            buyer=self.buyer,
+            unit_price=Decimal("8.00"),
+            unit="kg",
+        )
+
+        self.assertFalse(offer.exceeds_stock)
+
+    def test_buyer_sees_the_stock_caution_under_the_quantity(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(self.thread_url)
+
+        self.assertContains(response, "data-offer-stock-warning")
+        self.assertContains(response, "proceed with caution")
+        self.assertContains(response, 'data-listing-stock="5"')
+
+    def test_farmer_sees_the_over_stock_warning_and_dialog(self):
+        self.make_offer("8.00", "12")
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(self.thread_url)
+
+        self.assertContains(response, "but only 5 kg is published")
+        self.assertContains(response, "offer-stock-dialog")
+        self.assertContains(response, "Accept anyway")
+        self.assertContains(response, "Update stock")
+
+    def test_within_stock_offer_opens_no_dialog(self):
+        self.make_offer("8.00", "2")
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(self.thread_url)
+
+        self.assertNotContains(response, "offer-stock-dialog")
+
     def test_low_offer_carries_a_fraud_caution(self):
         self.set_asking_price("100.00")
 
@@ -457,7 +550,9 @@ class OfferTests(TestCase):
         self.make_offer("8.00")
         self.client.force_login(self.buyer)
 
-        response = self.client.post(self.create_url, {"unit_price": "9.00"})
+        response = self.client.post(
+            self.create_url, {"unit_price": "9.00", "quantity": "2"}
+        )
 
         self.assertEqual(response.status_code, 302)
         self.assertEqual(Offer.objects.count(), 1)
@@ -471,7 +566,9 @@ class OfferTests(TestCase):
         first.refresh_from_db()
         self.assertEqual(first.status, Offer.Status.DECLINED)
         self.client.force_login(self.buyer)
-        response = self.client.post(self.create_url, {"unit_price": "9.00"})
+        response = self.client.post(
+            self.create_url, {"unit_price": "9.00", "quantity": "2"}
+        )
         self.assertEqual(response.status_code, 302)
         self.assertEqual(
             Offer.objects.filter(status=Offer.Status.PENDING).count(), 1
@@ -486,7 +583,9 @@ class OfferTests(TestCase):
             self.decline(self.make_offer(price))
 
         self.client.force_login(self.buyer)
-        self.client.post(self.create_url, {"unit_price": "9.50"})
+        self.client.post(
+            self.create_url, {"unit_price": "9.50", "quantity": "2"}
+        )
 
         self.assertEqual(Offer.objects.count(), 2)
         self.assertFalse(
@@ -550,7 +649,9 @@ class OfferTests(TestCase):
         self.assertFalse(response.context["can_respond"])
 
         self.client.force_login(self.buyer)
-        self.client.post(self.create_url, {"unit_price": "6.00"})
+        self.client.post(
+            self.create_url, {"unit_price": "6.00", "quantity": "2"}
+        )
         self.assertEqual(Offer.objects.count(), 1)
 
     def test_decision_is_posted_into_the_conversation(self):
@@ -578,7 +679,8 @@ class OfferTests(TestCase):
             self.client.force_login(user)
             self.assertEqual(
                 self.client.post(
-                    self.create_url, {"unit_price": "5.00"}
+                    self.create_url,
+                    {"unit_price": "5.00", "quantity": "2"},
                 ).status_code,
                 404,
             )
@@ -604,7 +706,10 @@ class OfferTests(TestCase):
 
         for price in ("0", "-1", ""):
             with self.subTest(price=price):
-                self.client.post(self.create_url, {"unit_price": price})
+                self.client.post(
+                    self.create_url,
+                    {"unit_price": price, "quantity": "2"},
+                )
 
         self.assertEqual(Offer.objects.count(), 0)
 
@@ -612,7 +717,9 @@ class OfferTests(TestCase):
     def test_farmer_cannot_create_an_offer(self):
         self.client.force_login(self.farmer)
 
-        response = self.client.post(self.create_url, {"unit_price": "5.00"})
+        response = self.client.post(
+            self.create_url, {"unit_price": "5.00", "quantity": "2"}
+        )
 
         self.assertEqual(response.status_code, 404)
         self.assertEqual(Offer.objects.count(), 0)
@@ -632,11 +739,14 @@ class OfferTests(TestCase):
         for price in ("0.00", "-1.00", "abc", ""):
             with self.subTest(price=price):
                 response = self.client.post(
-                    self.create_url, {"unit_price": price}, follow=True
+                    self.create_url,
+                    {"unit_price": price, "quantity": "2"},
+                    follow=True,
                 )
                 self.assertEqual(response.status_code, 200)
                 self.assertContains(
-                    response, "Enter the price you want to offer"
+                    response,
+                    "Enter how much you want and the price per unit, at least ₱0.01.",
                 )
 
         self.assertEqual(Offer.objects.count(), 0)
@@ -665,7 +775,7 @@ class OfferTests(TestCase):
         with self.captureOnCommitCallbacks(execute=True):
             self.client.post(
                 reverse("chat_offer_create", args=[conversation.public_id]),
-                {"unit_price": "0.50"},
+                {"unit_price": "0.50", "quantity": "3"},
             )
 
         offer = Offer.objects.get(conversation=conversation)
@@ -814,9 +924,13 @@ class OfferTests(TestCase):
     @override_settings(MARKETPLACE_RATE_LIMITS_ENABLED=True, OFFER_RATE=(1, 60))
     def test_offer_rate_limit_returns_429_with_retry_after(self):
         self.client.force_login(self.buyer)
-        self.client.post(self.create_url, {"unit_price": "8.00"})
+        self.client.post(
+            self.create_url, {"unit_price": "8.00", "quantity": "2"}
+        )
 
-        response = self.client.post(self.create_url, {"unit_price": "9.00"})
+        response = self.client.post(
+            self.create_url, {"unit_price": "9.00", "quantity": "2"}
+        )
 
         self.assertEqual(response.status_code, 429)
         self.assertEqual(response["Retry-After"], "60")
@@ -842,6 +956,94 @@ class OfferTests(TestCase):
         response = self.client.get(self.thread_url)
         self.assertTrue(response.context["can_respond"])
         self.assertFalse(response.context["can_offer"])
+
+
+class OfferStockUpdateTests(TestCase):
+    """The farmer's other answer to an over-stock offer: raise the stock."""
+
+    def setUp(self):
+        self.farmer = create_farmer("farmer")
+        self.buyer = create_buyer("buyer")
+        self.listing = create_listing(self.farmer)
+        self.conversation = create_conversation(self.listing, self.buyer)
+        self.offer = Offer.objects.create(
+            conversation=self.conversation,
+            buyer=self.buyer,
+            unit_price=Decimal("8.00"),
+            unit="kg",
+            quantity=Decimal("12.00"),
+        )
+        self.stock_url = reverse(
+            "chat_offer_stock",
+            args=[self.conversation.public_id, self.offer.public_id],
+        )
+
+    def test_the_farmer_raises_the_stock(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(
+            self.stock_url, {"stock_quantity": "20"}, follow=True
+        )
+
+        self.listing.refresh_from_db()
+        self.assertEqual(self.listing.stock_quantity, Decimal("20.00"))
+        self.assertContains(response, "Stock updated to 20 kg.")
+
+    def test_restocking_a_sold_out_listing_reopens_it(self):
+        self.listing.status = Listing.Status.SOLD_OUT
+        self.listing.stock_quantity = Decimal("0")
+        self.listing.sold_out_at = timezone.now()
+        self.listing.status_note = "Back in January."
+        self.listing.save()
+
+        self.client.force_login(self.farmer)
+        self.client.post(self.stock_url, {"stock_quantity": "15"})
+
+        self.listing.refresh_from_db()
+        self.assertEqual(self.listing.status, Listing.Status.ACTIVE)
+        self.assertEqual(self.listing.stock_quantity, Decimal("15.00"))
+        self.assertIsNone(self.listing.sold_out_at)
+        self.assertEqual(self.listing.status_note, "")
+
+    def test_the_buyer_cannot_change_the_stock(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.post(self.stock_url, {"stock_quantity": "50"})
+
+        self.assertEqual(response.status_code, 404)
+        self.listing.refresh_from_db()
+        self.assertEqual(self.listing.stock_quantity, Decimal("5.00"))
+
+    def test_a_non_number_is_refused(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(
+            self.stock_url, {"stock_quantity": "a lot"}, follow=True
+        )
+
+        self.listing.refresh_from_db()
+        self.assertEqual(self.listing.stock_quantity, Decimal("5.00"))
+        self.assertContains(response, "Enter the available stock above zero.")
+
+    def test_zero_is_refused_because_an_active_listing_needs_stock(self):
+        self.client.force_login(self.farmer)
+
+        self.client.post(self.stock_url, {"stock_quantity": "0"})
+
+        self.listing.refresh_from_db()
+        self.assertEqual(self.listing.stock_quantity, Decimal("5.00"))
+        self.assertEqual(self.listing.status, Listing.Status.ACTIVE)
+
+    def test_a_deleted_listing_cannot_be_restocked(self):
+        self.conversation.listing = None
+        self.conversation.save(update_fields=["listing"])
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(
+            self.stock_url, {"stock_quantity": "9"}, follow=True
+        )
+
+        self.assertContains(response, "This listing was deleted")
 
 
 class RecordingLayer:
@@ -1167,7 +1369,7 @@ class OfferSentRefreshTests(TestCase):
                         "chat_offer_create",
                         args=[self.conversation.public_id],
                     ),
-                    {"unit_price": "8.00"},
+                    {"unit_price": "8.00", "quantity": "2"},
                 )
 
         self.assertRedirects(

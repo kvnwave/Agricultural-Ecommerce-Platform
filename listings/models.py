@@ -8,6 +8,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models, transaction
+from django.db.models import Case, F, Value, When
 from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 from django.utils import timezone
@@ -274,11 +275,16 @@ class ListingQuerySet(models.QuerySet):
 
     def mark_active(self):
         now = timezone.now()
-        # Active listings must have stock; a sold-out row has zero, so give
-        # the farmer a starting unit rather than letting the constraint fail.
-        self.filter(stock_quantity=0).update(stock_quantity=Decimal("1"))
+        # The two constraints bite in opposite directions: a sold-out row must
+        # hold no stock and an active row needs some. Raising the stock and
+        # then changing the status trips the sold-out rule, so both fields move
+        # in one statement: a zero stock becomes a single starting unit.
         return self.update(
             status="active",
+            stock_quantity=Case(
+                When(stock_quantity=0, then=Value(Decimal("1"))),
+                default=F("stock_quantity"),
+            ),
             sold_out_at=None,
             status_note="",
             updated_at=now,

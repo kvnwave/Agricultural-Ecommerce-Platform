@@ -1,5 +1,7 @@
 import os
+import tempfile
 from html.parser import HTMLParser
+from pathlib import Path
 from unittest import mock
 
 from django.conf import settings
@@ -13,7 +15,7 @@ from storages.backends.s3 import S3Storage
 
 from config import settings as base_settings
 from config.channels import channel_layer_settings
-from config.env import env_bool
+from config.env import env_bool, load_env_file
 from config.ratelimit import _fallback_counts
 from config.throttling import allow as allow_request
 from config.database import (
@@ -179,6 +181,35 @@ class EnvBoolTests(SimpleTestCase):
             self.assertTrue(env_bool("FLAG", default=True))
 
 
+class EnvFileTests(SimpleTestCase):
+    """A stale runserver parent must not hide an edited .env value."""
+
+    def write_env(self, directory, text):
+        path = Path(directory) / ".env"
+        path.write_text(text, encoding="utf-8")
+        return path
+
+    def test_an_empty_inherited_value_is_filled_from_the_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.write_env(directory, "LOCAL_DB_WRITES=1\n")
+            with mock.patch.dict(os.environ, {"LOCAL_DB_WRITES": ""}):
+                load_env_file(path)
+                self.assertEqual(os.environ["LOCAL_DB_WRITES"], "1")
+
+    def test_a_real_environment_value_still_wins(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = self.write_env(directory, "LOCAL_DB_WRITES=1\n")
+            with mock.patch.dict(os.environ, {"LOCAL_DB_WRITES": "0"}):
+                load_env_file(path)
+                self.assertEqual(os.environ["LOCAL_DB_WRITES"], "0")
+
+    def test_a_missing_file_leaves_the_environment_alone(self):
+        missing = Path(tempfile.gettempdir()) / "no-such-env-file-here"
+        with mock.patch.dict(os.environ, {"LOCAL_DB_WRITES": ""}):
+            load_env_file(missing)
+            self.assertEqual(os.environ["LOCAL_DB_WRITES"], "")
+
+
 @override_settings(MARKETPLACE_RATE_LIMITS_ENABLED=True)
 class ThrottleTests(SimpleTestCase):
     def setUp(self):
@@ -271,6 +302,22 @@ class RequestRateLimitTests(TestCase):
         self.assertEqual(response.status_code, 429)
         self.assertIn("Too many requests", response.content.decode())
         self.assertEqual(response.headers["Retry-After"], "60")
+
+    def test_each_window_starts_a_fresh_count(self):
+        """Past the cap, the block ends with the window, not 5 minutes later.
+
+        ``cache.incr`` re-saves a row with the backend's default timeout, so a
+        counter keyed only by identity stayed alive long after its window and
+        kept answering 429 to a client that waited the advertised ``Retry-After``.
+        """
+
+        with override_settings(REQUEST_RATE_LIMIT_ANONYMOUS=(1, 60)):
+            with mock.patch("config.ratelimit._now", return_value=10000.0):
+                self.assertEqual(self.client.get(reverse("home")).status_code, 200)
+                self.assertEqual(self.client.get(reverse("home")).status_code, 429)
+
+            with mock.patch("config.ratelimit._now", return_value=10061.0):
+                self.assertEqual(self.client.get(reverse("home")).status_code, 200)
 
     def test_health_check_is_exempt_from_the_cap(self):
         for _ in range(5):

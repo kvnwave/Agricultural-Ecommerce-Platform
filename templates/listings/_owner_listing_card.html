@@ -73,6 +73,17 @@
         </span>
       </div>
 
+      {# One-tap status: the two states a farmer changes between deliveries #}
+      {% if listing.status == 'active' or listing.status == 'sold_out' %}
+        <form method="post" action="{% url 'listing_status' listing.public_id %}">
+          {% csrf_token %}
+          <button type="submit"
+                  class="w-full rounded-lg border border-mist px-3 py-1.5 text-xs font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+            {% if listing.status == 'sold_out' %}Mark available{% else %}Mark sold out{% endif %}
+          </button>
+        </form>
+      {% endif %}
+
       {# Edit / Delete footer — the restock note lives in the cover banner #}
       <div class="flex items-center justify-between gap-2 border-t border-mist pt-2.5">
         <a href="{% url 'listing_update' listing.public_id %}"

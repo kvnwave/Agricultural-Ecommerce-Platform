@@ -135,7 +135,10 @@ Use `python manage.py createsuperuser` for staff access.
   deployment's data, and in that combination `DEBUG` installs
   `config.local_db_guard`, which refuses POST, PUT, PATCH and DELETE until
   `LOCAL_DB_WRITES=1` is set, so a stray click cannot change the shared
-  database. Management commands are not covered by that guard. **Tests never
+  database. Management commands are not covered by that guard. A running
+  server keeps the `.env` it started with: `config.env.load_env_file` fills a
+  value the process inherited empty, so switching the guard off takes a fresh
+  `runserver`, not the autoreloader's restart. **Tests never
   follow this choice:** `config.settings_test` pins SQLite, because Django's
   test runner creates and drops a test database and Supabase will not hand one
   out.
@@ -174,6 +177,8 @@ Use `python manage.py createsuperuser` for staff access.
 | `listings/data/demo_photo_credits.json` | Attribution for every Commons file the seed commands stored (author, licence, file page) |
 | `chat/` | Conversations, messages, WebSocket consumer, inbox and thread views |
 | `notifications/` | In-app notifications, email outbox, and delivery command |
+| `orders/` | The deal recorded when a farmer accepts an offer: snapshot of amount, unit, parties and listing title |
+| `staffpanel/` | Staff-only monitoring of listings, prices and deals, plus the `PriceFlag` pricing queue and the `Report` complaint queue |
 | `reviews/` | Ratings tied to an accepted offer; `Follow` itself lives in `accounts/` |
 | `templates/` | Base shell, marketplace pages, account pages, allauth shells |
 | `assets/css/input.css` | Tailwind source and theme tokens |
@@ -204,6 +209,13 @@ must live under `templates/` and extend `base.html`.
 | `listings/liked_listings.html` | `liked_listings` | Saved page shell; the grid lives in `_saved_results.html` |
 | `listings/_saved_results.html` | `liked_listings` and its fragment response | Saved grid, pagination and empty state; swapped in by `static/js/listing-likes.js` |
 | `listings/my_listings.html` | `my_listings` | Farmer dashboard; still the post-create/edit/delete landing page |
+| `orders/sales.html` | `farmer_sales` | Sales: income, deal counts and the accepted-offer history |
+| `staffpanel/monitor.html` | `staff_monitor` | Staff monitoring: totals, price outliers, latest listings and deals |
+| `staffpanel/flags.html` | `staff_flags` | Pricing queue: open flags with Clear/Actioned, then recently settled |
+| `staffpanel/reports.html` | `staff_reports` | Complaint queue: open reports with Resolved/Dismissed, then recently settled |
+| `staffpanel/users.html` | `staff_users` | Accounts: search and role/status filters, role switch and suspend/reinstate |
+| `staffpanel/analytics.html` | `staff_analytics` | System report: users, products, prices and transactions over 7/30/90 days |
+| `staffpanel/report_form.html` | `report_create` | Reporter-facing form: subject summary plus one message box |
 | `listings/_owner_listing_card.html` | `my_listings`, profile listings panel | Owner card: status banner, stock/saves pills, Edit/Delete footer |
 | `listings/listing_form.html` | `listing_create`, `listing_update` | Create/edit form |
 | `listings/listing_confirm_delete.html` | `listing_delete` | Delete confirmation |
@@ -218,6 +230,7 @@ must live under `templates/` and extend `base.html`.
 | `accounts/_profile_listings.html` | Both profile pages | Listings grid, count, pagination and empty state |
 | `accounts/_about_panel.html` | Both profile pages | Joined, location, rating, role, listing count |
 | `accounts/_reviews_panel.html` | Both profile pages | Reviews tab: "As a seller" / "As a buyer" sections, entries, `?rpage=` pagination, empty state |
+| `accounts/_orders_panel.html` | `profile` (buyers) | Orders tab: spent, deal counts, accepted-offer list, `?page=` pagination, empty state |
 | `reviews/review_form.html` | `review_create` | Star pills and optional note for an accepted offer |
 | `accounts/_profile_form.html` | `accounts.html` | Edit-profile dialog body (`ProfileForm`; avatar, cover, preferences) |
 | `accounts/username_change.html` | `username_change` | Username form and cooldown (the no-JS page) |
@@ -283,7 +296,14 @@ must live under `templates/` and extend `base.html`.
   `active` or `draft` clears it and the restock note. Archiving a sold-out
   listing keeps `sold_out_at` for the planned notification job. A database
   check constraint enforces the invariant; use `Listing.objects.mark_sold_out()`
-  / `mark_active()` for bulk changes.
+  / `mark_active()` for bulk changes. Both update status and stock in one
+  statement, because a sold-out row may hold no stock and an active row must:
+  `mark_active()` raises a zero stock to one unit as it switches, and never in
+  a separate statement the sold-out constraint would reject.
+- The farmer dashboard's card carries a one-tap `Mark sold out` / `Mark
+  available` form (`listing_status`, POST, owner-scoped) for the two states a
+  farmer changes between deliveries. Drafts and archived listings have no
+  switch; they still go through the edit form.
 - Free and paid are mutually exclusive: `is_free=True` requires `price=None`;
   `is_free=False` requires a price of at least `0.01`. A database constraint
   enforces this.
@@ -340,6 +360,21 @@ must live under `templates/` and extend `base.html`.
 - `condition` must be one of `fresh`, `ripe`, `blemished`, `overripe`,
   `processing`; unknown values are ignored.
 - `pricing` is `free` or `paid`; other values are ignored.
+- `location` is trimmed to 100 characters and matched as a case-insensitive
+  substring of `meetup_location`, so `lucena` finds "Lucena City". On top of
+  that the text is resolved through the PSGC table
+  (`listings.locations.match_location`, the listing form's ranking without its
+  centroid requirement) and the place's canonical name is matched too. That is
+  what makes a barangay query work: the form stores "Market View, Lucena City,
+  Quezon", so `market view` and a near miss such as `markit view` both find it,
+  and so does `lucena city`, which every label in that city carries. It does
+  not search the notes or the markets, and it never widens to a parent: a
+  barangay query does not return listings that name only its city.
+- `min_price` and `max_price` are non-negative decimal amounts, inclusive. A
+  value that does not parse — letters, a negative number, an empty string — is
+  ignored rather than rejected. The range compares `price`, which is NULL on a
+  free listing, so a price range never returns free listings; use `pricing=free`
+  for those.
 - `page` is an integer. A non-integer falls back to page 1; an out-of-range
   number falls back to the last page.
 - Pagination is 24 items per page on browse, saved, and farmer dashboard.
@@ -387,6 +422,9 @@ Do not add a second header, navigation, or logout form. The navigation shows:
   selling" opens the profile page's upgrade section (`#start-selling`). The
   browse page carries no duplicate "Saved listings" / "Sell produce" /
   "Become a farmer" link row; the header is the only navigation.
+- Staff for staff accounts only: opens `/staff/monitor/`. A staff account must
+  enrol an authenticator before any page loads, because
+  `StaffMFARequiredMiddleware` redirects it to the TOTP setup page.
 - Log in and Sign up for anonymous visitors.
 
 ### Feedback and error display
@@ -435,8 +473,22 @@ one-off notice.
 | `/listings/locations/` | `location_suggestions` | GET | Signed in | JSON (`q`; PSGC place suggestions for the listing form) |
 | `/listings/markets/` | `nearby_markets` | GET | Signed in | JSON (`location`; nearest `PublicMarket` rows for the listing form) |
 | `/listings/<uuid>/like/` | `listing_like_toggle` | POST | Signed in | `listings/_like_button.html` for htmx, otherwise redirect |
+| `/listings/<uuid>/status/` | `listing_status` | POST | Owner | Redirects to `my_listings` |
 | `/listings/liked/` | `liked_listings` | any (use GET) | Signed in | `listings/liked_listings.html` |
 | `/listings/mine/` | `my_listings` | any (use GET) | Farmer | `listings/my_listings.html` |
+| `/orders/` | `buyer_orders` | GET | Signed in | Redirects to `profile?tab=orders` |
+| `/orders/sales/` | `farmer_sales` | GET | Farmer | `orders/sales.html` |
+| `/staff/monitor/` | `staff_monitor` | GET | Staff | `staffpanel/monitor.html` |
+| `/staff/flags/` | `staff_flags` | GET | Staff | `staffpanel/flags.html` |
+| `/staff/analytics/` | `staff_analytics` | GET | Staff | `staffpanel/analytics.html` |
+| `/staff/users/` | `staff_users` | GET | Staff | `staffpanel/users.html` |
+| `/staff/users/<int:user_id>/status/` | `staff_user_status` | POST | Staff | Redirects to `staff_users` |
+| `/staff/users/<int:user_id>/role/` | `staff_user_role` | POST | Staff | Redirects to `staff_users` |
+| `/staff/reports/` | `staff_reports` | GET | Staff | `staffpanel/reports.html` |
+| `/staff/reports/<int:report_id>/resolve/` | `staff_report_resolve` | POST | Staff | Redirects to `staff_reports` |
+| `/reports/new/` | `report_create` | GET, POST | Signed in | `staffpanel/report_form.html` |
+| `/staff/flags/<int:flag_id>/resolve/` | `staff_flag_resolve` | POST | Staff | Redirects to `staff_flags` |
+| `/staff/listings/<uuid>/flag/` | `staff_flag_price` | POST | Staff | Redirects to `staff_monitor` |
 | `/listings/new/` | `listing_create` | GET, POST | Farmer | `listings/listing_form.html` |
 | `/listings/<uuid>/edit/` | `listing_update` | GET, POST | Owner | `listings/listing_form.html` |
 | `/listings/<uuid>/delete/` | `listing_delete` | GET, POST | Owner | `listings/listing_confirm_delete.html` |
@@ -491,14 +543,20 @@ Context:
 | `selected_category` | string | Submitted category slug |
 | `selected_condition` | string | Submitted condition value |
 | `selected_pricing` | string | Submitted pricing value |
+| `selected_location` | string | Trimmed `location`, cut to 100 characters |
+| `min_price` | `Decimal` or `None` | Parsed floor for `price`; `None` when ignored |
+| `max_price` | `Decimal` or `None` | Parsed ceiling for `price`; `None` when ignored |
 | `category_banners` | list | Up to three categories matching the search, linked above the results |
 | `fuzzy_applied` | boolean | True when the typo fallback produced the results |
 
 The page renders the heading and the listing grid only: there is no search or
-filter card for now, so the browse page has no controls of its own. The view
-still honours `q`, `category`, `condition`, `pricing`, and the
+filter card while the design is being finalized in Figma, so the browse page
+has no controls of its own. The view still honours `q`, `category`,
+`condition`, `pricing`, `location`, `min_price`, `max_price`, and the
 `X-Listings-Fragment` fragment request, so a filter link elsewhere keeps
-working; only the form is gone.
+working; only the form is absent. When the design lands, the controls build a
+plain GET form and `{% querystring %}` in the pagination partial already keeps
+every filter across pages.
 
 Use `{% url 'listing_detail' listing.public_id %}` for cards,
 `{% url 'liked_listings' %}` for saved, and `{% url 'my_listings' %}` for the
@@ -692,6 +750,9 @@ Photos:
 {% endfor %}
 ```
 
+A signed-in non-owner sees "Report this listing" under the chat buttons, linking
+to `report_create?listing=<uuid>`.
+
 Anonymous login link:
 
 ```django
@@ -785,6 +846,118 @@ beside it from `sm` up, and category/stock/saves as a `flex-nowrap`
 `overflow-x-auto` pill row that stays on one line. The Edit/Delete footer row
 follows the content (no `mt-auto`), so a listing with or without a restock
 note keeps the same footer spacing; the note itself is in the cover banner.
+
+### Orders — the profile's `?tab=orders`
+
+The buyer's purchase history lives on the profile, not on a page of its own:
+the **Orders** tab appears for buyers only, and a farmer who asks for
+`?tab=orders` is sent back to `listings`. `/orders/` stays as a redirect to
+`/accounts/?tab=orders` for links already in the wild.
+
+Context comes from `orders.views.purchases_context`: `orders` (the current
+page, 24 per page, `?page=`), `order_page_obj`, `spent`, `completed_count`,
+`semi_completed_count`, `agreed_count`. Each row shows the listing title
+(linked while the listing exists), the farmer's public name, quantity and
+unit, unit price, total and a status badge.
+
+`spent` has the same rule as `income` on the sales page: completed and
+semi-completed deals only, with the annotated `reviews_count`. The panel is
+only rendered for buyers, so a farmer's profile carries no orders markup.
+
+### Sales — `/orders/sales/`
+
+Farmer only (`farmer_required`, so a signed-in buyer gets 403). Context:
+`page_obj`, `orders` (24 per page, newest accepted deal first), `income`,
+`completed_count`, `semi_completed_count`, `agreed_count`. Each row carries the
+listing title (linked when the listing still exists), the buyer's public name,
+quantity and unit, unit price, total and a status badge.
+
+`income` sums `total` over **completed and semi-completed** deals only; an
+`agreed` deal is accepted but unfinished, so it is counted in the `In progress`
+card instead of the money. The status comes from `Order.status`; the view
+annotates `reviews_count` so a page of deals costs one query, and totals are
+summed in Python — revisit if a seller ever holds thousands of deals. The page
+is reached from the Sales button on `/listings/mine/`.
+
+### Staff monitor — `/staff/monitor/`
+
+Staff only; `staff_member_required` sends an anonymous or non-staff visitor to
+the admin login. Context: `farmer_count`, `buyer_count`, `active_count`,
+`sold_out_count`, `order_count`, `week_order_count`, `gross`, `recent_listings`
+(20), `recent_orders` (20), `outliers`, `medians`, `median_ratio`, `min_sample`.
+
+Pricing is judged against the category median: `category_medians()` builds one
+median per category from **active, paid** listings and drops any category with
+fewer than `MIN_SAMPLE` (5) of them, so a new category reports nothing rather
+than flagging every listing. `price_outliers()` then lists an active or
+sold-out listing whose price is `OUTLIER_RATIO` (3×) above or below that
+median, furthest first, capped at the feed size. Free listings have no price
+and are left out of both sides. This is a read-only view: the flagging
+workflow, reports and role management build on top of it, and editing a row
+still happens in the admin.
+
+#### Pricing queue — `/staff/flags/`
+
+Context: `open_flags` (every open `PriceFlag`, oldest first) and
+`settled_flags` (the last 20 settled). The monitor's outlier rows carry a
+**Flag** button and the queue count; a listing that already has an open flag
+shows **Flagged** instead.
+
+`PriceFlag` snapshots `listing_title`, `farmer`, `category_name`, `price`,
+`unit`, `median_price` and `ratio` when it is raised, so editing the listing
+never rewrites the evidence and deleting it leaves the history with
+`listing=NULL`. A partial unique constraint allows **one open flag per
+listing**: a second attempt answers "already flagged" instead of queueing a
+duplicate, and settling the first frees the listing to be flagged again.
+`flag_resolve` accepts `outcome=cleared` (the price is fine) or
+`outcome=actioned` (it was dealt with), records `resolved_by`/`resolved_at`
+and an optional `note`, and refuses an unknown outcome or a second settle.
+
+#### System report — `/staff/analytics/`
+
+Read-only totals over a window: `?days=7|30|90`, and any value that is not a
+number between 1 and 365 falls back to 30. Context: `days`, `window_options`,
+`user_total`, `new_users`, `suspended_users`, `roles`, `listing_states`,
+`listing_total`, `new_listings`, `by_category` (top 10 by count),
+`median_price`, `deal_total`, `window_deal_count`, `window_gross`,
+`all_gross`, `deal_states`, `top_farmers`, `open_flags`, `open_reports`.
+
+Deal state comes from the derived `Order.status`, so the window query annotates
+`reviews_count` exactly as the sales and order pages do. State labels come
+labelled from the choice classes (`Sold out`, `Semi-completed`) rather than
+`capfirst` on the raw value. This is the analytics page the SRS asks for; the
+removed `analytics` app stays removed and this lives in `staffpanel`.
+
+#### Accounts — `/staff/users/`
+
+Context: `page_obj`, `accounts` (25 per page, newest first), `roles`,
+`selected_role`, `selected_status`, `query`, `suspended_count`. `q` is trimmed
+to 100 characters and searched across email, username and display name; `role`
+is a `Profile.Role` value and `status` is `active` or `suspended`, each ignored
+when unknown.
+
+`user_status` flips `is_active`: a suspended account cannot sign in, and browse
+already leaves out listings whose farmer is inactive, so their produce leaves
+the marketplace without being deleted — reinstating brings it back.
+`user_role` switches `profile.role` between buyer and farmer. Both refuse the
+staff member's own account, and `user_status` refuses a superuser, so the panel
+cannot lock out the person using it.
+
+#### Reports and disputes — `/staff/reports/`
+
+Anyone signed in files a report through `/reports/new/`, reached from "Report
+this listing" on a listing detail page and from `?user=<username>` for an
+account. The **subject comes from the query string, never from the POST body**,
+so a report cannot be re-pointed at another listing by editing the form; the
+reporter cannot report their own listing or account. `ReportForm` needs at
+least 10 characters and caps the message at 2000.
+
+Context: `open_reports` and `settled_reports` (last 20). `report_resolve`
+accepts `outcome=resolved` or `outcome=dismissed`, stores the staff note in
+`resolution` with `resolved_by`/`resolved_at`, refuses an unknown outcome and
+refuses a second settle. `Report` snapshots `subject_label` and keeps
+`listing`/`reported_user` nullable with `SET_NULL`, so a deleted listing or a
+closed account leaves the complaint readable.
 
 ### Create listing — `/listings/new/`
 
@@ -926,7 +1099,8 @@ Context: `form` (`ProfileForm`), `cooldown_ends` (datetime or `None`; always
 `seller_rating`, `seller_review_count`, `buyer_rating`, `buyer_review_count`,
 `profile_rating`, `profile_review_count`, `review_sections`, `review_role`,
 `reviews`, `review_page_obj`, plus `follower_count`. Tabs are `listings`,
-`about`, `reviews`, `settings`; reviews paginate with `?rpage=` (10 per page)
+`about`, `reviews`, `settings`, and `orders` for a buyer; reviews paginate with
+`?rpage=` (10 per page)
 and switch role with `?rrole=`. `farmer_profile` additionally gets `is_following`.
 
 `ProfileForm` edits `display_name`, `avatar`, `email_notifications`, and
@@ -1076,7 +1250,9 @@ mark means never opened and must count every message.
   `#offer-panel`, so an open thread shows the agreed price and the review
   prompt without a reload. The client never reconstructs the panel itself:
   whether "leave a review" shows depends on whether that viewer already
-  reviewed, which only the server knows. Sending an offer appends no chat
+  reviewed, which only the server knows. An offer carries a quantity: the
+  panel shows the amount and `Offer.total` (price × quantity), and rows stored
+  before the field existed have `quantity=None` and show the price only. Sending an offer appends no chat
   message, so it sends the same refresh as a bare `{"type": "offer"}` frame,
   and the server-rendered panel is also the only place that knows a new offer
   is pending.
@@ -1089,14 +1265,34 @@ mark means never opened and must count every message.
   It never sends email inline, so a slow SMTP server cannot delay the
   WebSocket broadcast.
 
-**Offers.** A buyer can propose a per-unit price inside the thread; the farmer
-accepts or declines. One pending offer per conversation
+**Offers.** A buyer can propose a per-unit price and a quantity inside the
+thread; the farmer accepts or declines. One pending offer per conversation
 (`chat_one_pending_offer_per_conversation`); a thread allows two declines
 (`Conversation.MAX_DECLINED_OFFERS`), after which the buyer can keep messaging
 but send no more offers. An offer below 30 % of the asking price is flagged to
 the farmer as unusually low. Both actions are `POST`, limited by `OFFER_RATE`,
 and write the decision as a chat message (which uses the normal notification
-and email path), so the transcript keeps the agreed price. Accepting does **not** change the listing's price or status: the `Offer` row (`unit_price`, `status`, `decided_at`, `decided_by`) is the audit record. An accepted offer also turns the offer panel into a review prompt on both sides: "Offer accepted — leave a review" until that person has reviewed the other, then "You rated <name> N ★".
+and email path), so the transcript keeps the agreed price. Accepting does **not** change the listing's price or status: the `Offer` row
+(`unit_price`, `quantity`, `status`, `decided_at`, `decided_by`) is the audit
+record. It **does** create the deal: `orders.Order.record(offer)` runs inside
+the locked acceptance and writes one row per offer (`OneToOneField`), holding
+`quantity`, `unit`, `unit_price`, `total`, both parties and a `listing_title`
+snapshot. Deleting the listing later nulls `Order.listing` and keeps the money
+facts; an offer stored before quantities existed records no order. The row is
+read-only in the admin and `PROTECT`s its offer, conversation and users.
+`Order.status` is derived, never stored: **completed** once both the buyer and
+the farmer reviewed the offer, **semi-completed** when seven days pass with no
+review (`SEMI_COMPLETED_AFTER`), otherwise **agreed**. Reviews win over the
+clock, so a late review still completes a semi-completed deal and no
+scheduled job is needed.
+
+An offer above the listing's published stock is allowed, never refused. The
+buyer gets a caution under the quantity field (`offer-stock.js`, driven by
+`data-listing-stock`), the farmer sees the two figures on the pending offer,
+and accepting such an offer opens a dialog with **Accept anyway** or a stock
+field that posts to `chat_offer_stock`. That view raises `stock_quantity` and
+reopens a sold-out listing in the same write; zero is refused there because an
+active listing must hold stock. An accepted offer also turns the offer panel into a review prompt on both sides: "Offer accepted — leave a review" until that person has reviewed the other, then "You rated <name> N ★".
 
 ### Notifications — `/notifications/`
 
@@ -1200,7 +1396,13 @@ NAT. `X-Forwarded-For` is read only when `TRUST_X_FORWARDED_PROTO` is on, and
 then only its last hop, because that is the entry a trusted proxy appends.
 `STATIC_URL`, `MEDIA_URL`, and `/healthz/` are exempt. Over the cap answers a
 plain-text 429 with `Retry-After` and logs `request cap denied` to the
-`security` logger. `MARKETPLACE_RATE_LIMITS_ENABLED=False` disables it with the
+`security` logger. The counter's cache key carries its window start
+(`request-cap:<identity hash>:<window>`), so a block ends when the window the
+`Retry-After` names ends: `DatabaseCache.incr` re-saves a row with the
+backend's default timeout, and a key held only by identity turned the 60
+second window into a five minute rolling block that refused clients which had
+waited exactly as told. `config.ratelimit._now` is the clock seam its tests
+pin. `MARKETPLACE_RATE_LIMITS_ENABLED=False` disables it with the
 action throttles.
 
 If the cache is unavailable the middleware counts per process, logs
@@ -1501,7 +1703,9 @@ product behavior; do not weaken them to make a UI change pass:
 - Social signup start returns 404 when the provider has no credentials.
 - The signup page links Google through `social_signup_start` for each role.
 - Navigation shows "Sell produce" only for farmers; buyers see "Start selling"
-  instead, and no role sees a "My listings" nav link.
+  instead, and no role sees an "Orders" or "My listings" nav link. The buyer's
+  purchase history is the profile's Orders tab; the farmer's sales page is
+  reached from the Sales button on `/listings/mine/`.
 
 ## Backend conventions
 

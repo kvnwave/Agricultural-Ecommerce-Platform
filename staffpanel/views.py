@@ -1,0 +1,553 @@
+"""Staff-only visibility into listings, prices and transactions."""
+
+import statistics
+from datetime import timedelta
+from decimal import Decimal
+from statistics import median
+
+from django.contrib import messages
+from django.contrib.auth.decorators import login_required
+from django.contrib.admin.views.decorators import staff_member_required
+from django.core.paginator import Paginator
+from django.db.models import Count, Q, Sum
+from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
+from django.views.decorators.http import require_POST
+
+from accounts.models import Profile, User
+from listings.models import Listing
+from orders.models import Order
+
+from .forms import ReportForm
+from .models import PriceFlag, Report
+
+# Each feed is a sample: the panel is for spotting something odd today, and the
+# admin remains the place to edit a row.
+FEED_SIZE = 20
+# A price this many times above or below its category's median is worth a look.
+OUTLIER_RATIO = 3
+# Fewer rows than this make a median meaningless; the category is skipped.
+MIN_SAMPLE = 5
+
+
+def category_medians():
+    """Median asking price per category, for categories with enough listings.
+
+    Free listings have no price, and drafts or archived rows are not on the
+    market, so both are left out of the sample.
+    """
+
+    rows = Listing.objects.filter(
+        status=Listing.Status.ACTIVE,
+        is_free=False,
+        price__isnull=False,
+    ).values_list("category__name", "price")
+
+    samples = {}
+    for name, price in rows:
+        samples.setdefault(name, []).append(price)
+    return {
+        name: median(prices)
+        for name, prices in samples.items()
+        if len(prices) >= MIN_SAMPLE
+    }
+
+
+def price_outliers(medians):
+    """Listings far from their category's median, furthest first."""
+
+    listings = (
+        Listing.objects.filter(
+            status__in=(
+                Listing.Status.ACTIVE,
+                Listing.Status.SOLD_OUT,
+            ),
+            is_free=False,
+            price__isnull=False,
+        )
+        .select_related("category", "farmer__profile")
+    )
+
+    outliers = []
+    for listing in listings:
+        centre = medians.get(listing.category.name)
+        if not centre:
+            continue
+        ratio = listing.price / centre
+        if ratio >= OUTLIER_RATIO or ratio <= Decimal(1) / OUTLIER_RATIO:
+            outliers.append(
+                {"listing": listing, "median": centre, "ratio": ratio}
+            )
+
+    outliers.sort(key=lambda row: -abs(row["ratio"] - 1))
+    return outliers[:FEED_SIZE]
+
+
+@staff_member_required
+def monitor(request):
+    """Recent listings, asking prices and deals, with the price outliers."""
+
+    since = timezone.now() - timedelta(days=7)
+    regardless = Order.objects.all()
+
+    medians = category_medians()
+    roles = {
+        row["role"]: row["count"]
+        for row in Profile.objects.values("role").annotate(count=Count("id"))
+    }
+
+    return render(
+        request,
+        "staffpanel/monitor.html",
+        {
+            "farmer_count": roles.get(Profile.Role.FARMER, 0),
+            "buyer_count": roles.get(Profile.Role.BUYER, 0),
+            "active_count": Listing.objects.filter(
+                status=Listing.Status.ACTIVE
+            ).count(),
+            "sold_out_count": Listing.objects.filter(
+                status=Listing.Status.SOLD_OUT
+            ).count(),
+            "order_count": regardless.count(),
+            "week_order_count": regardless.filter(created_at__gte=since).count(),
+            "gross": regardless.aggregate(total=Sum("total"))["total"] or 0,
+            "recent_listings": (
+                Listing.objects.select_related("category", "farmer__profile")
+                .order_by("-created_at", "-id")[:FEED_SIZE]
+            ),
+            "recent_orders": (
+                Order.objects.select_related("buyer__profile", "farmer__profile")
+                .order_by("-created_at", "-id")[:FEED_SIZE]
+            ),
+            "outliers": price_outliers(medians),
+            "medians": sorted(medians.items()),
+            "median_ratio": OUTLIER_RATIO,
+            "min_sample": MIN_SAMPLE,
+            "flagged_ids": set(
+                PriceFlag.objects.filter(
+                    status=PriceFlag.Status.OPEN,
+                    listing__isnull=False,
+                ).values_list("listing_id", flat=True)
+            ),
+            "open_flag_count": PriceFlag.objects.filter(
+                status=PriceFlag.Status.OPEN
+            ).count(),
+            "open_report_count": Report.objects.filter(
+                status=Report.Status.OPEN
+            ).count(),
+        },
+    )
+
+
+@staff_member_required
+@require_POST
+def flag_price(request, public_id):
+    """Put one listing in the pricing queue, with the evidence snapshotted."""
+
+    listing = get_object_or_404(
+        Listing.objects.select_related("category", "farmer"),
+        public_id=public_id,
+    )
+
+    if listing.price is None:
+        messages.error(request, "A free listing has no price to review.")
+        return redirect("staff_monitor")
+
+    existing = PriceFlag.objects.filter(
+        listing=listing,
+        status=PriceFlag.Status.OPEN,
+    ).first()
+    if existing:
+        messages.info(request, "“%s” is already flagged." % listing.title)
+        return redirect("staff_monitor")
+
+    centre = category_medians().get(listing.category.name)
+    ratio = None
+    if centre:
+        ratio = (listing.price / centre).quantize(Decimal("0.01"))
+
+    PriceFlag.objects.create(
+        listing=listing,
+        listing_title=listing.title,
+        farmer=listing.farmer,
+        category_name=listing.category.name,
+        price=listing.price,
+        unit=listing.unit,
+        median_price=centre,
+        ratio=ratio,
+        flagged_by=request.user,
+    )
+    messages.success(
+        request,
+        "“%s” is in the pricing queue." % listing.title,
+    )
+    return redirect("staff_monitor")
+
+
+@staff_member_required
+def flags(request):
+    """The pricing queue: everything open, then what was settled recently."""
+
+    return render(
+        request,
+        "staffpanel/flags.html",
+        {
+            "open_flags": (
+                PriceFlag.objects.filter(status=PriceFlag.Status.OPEN)
+                .select_related("listing", "farmer__profile", "flagged_by")
+                .order_by("created_at", "id")
+            ),
+            "settled_flags": (
+                PriceFlag.objects.exclude(status=PriceFlag.Status.OPEN)
+                .select_related("listing", "farmer__profile", "resolved_by")
+                .order_by("-resolved_at", "-id")[:20]
+            ),
+        },
+    )
+
+
+@staff_member_required
+@require_POST
+def flag_resolve(request, flag_id):
+    """Close one flag as cleared or actioned, with an optional note."""
+
+    flag = get_object_or_404(PriceFlag, pk=flag_id)
+    outcome = request.POST.get("outcome")
+    if outcome not in {
+        PriceFlag.Status.CLEARED,
+        PriceFlag.Status.ACTIONED,
+    }:
+        messages.error(request, "Choose Cleared or Actioned.")
+        return redirect("staff_flags")
+
+    if not flag.is_open:
+        messages.info(request, "That flag was already settled.")
+        return redirect("staff_flags")
+
+    flag.status = outcome
+    flag.note = (request.POST.get("note") or "").strip()[:1000]
+    flag.resolved_by = request.user
+    flag.resolved_at = timezone.now()
+    flag.save(
+        update_fields=["status", "note", "resolved_by", "resolved_at"]
+    )
+    messages.success(
+        request,
+        "“%s” is marked %s."
+        % (flag.listing_title, flag.get_status_display().lower()),
+    )
+    return redirect("staff_flags")
+
+
+@login_required
+def report_create(request):
+    """File a report against a listing or an account.
+
+    The subject comes from the page the reporter clicked, never from a form
+    field: a report cannot be re-pointed at a different listing by editing the
+    POST body.
+    """
+
+    listing = None
+    reported_user = None
+
+    listing_id = request.GET.get("listing")
+    if listing_id:
+        listing = get_object_or_404(Listing, public_id=listing_id)
+        if listing.farmer_id == request.user.pk:
+            messages.error(request, "You cannot report your own listing.")
+            return redirect("listing_detail", public_id=listing.public_id)
+
+    username = request.GET.get("user")
+    if username and listing is None:
+        reported_user = get_object_or_404(User, username__iexact=username)
+        if reported_user.pk == request.user.pk:
+            messages.error(request, "You cannot report your own account.")
+            return redirect("profile")
+
+    if listing:
+        kind, subject = Report.Kind.LISTING, listing.title
+    elif reported_user:
+        kind, subject = Report.Kind.USER, reported_user.profile.public_name
+    else:
+        kind, subject = Report.Kind.OTHER, "General report"
+
+    if request.method == "POST":
+        form = ReportForm(request.POST)
+        if form.is_valid():
+            report = form.save(commit=False)
+            report.kind = kind
+            report.subject_label = subject[:140]
+            report.reporter = request.user
+            report.listing = listing
+            report.reported_user = reported_user
+            report.save()
+            messages.success(
+                request,
+                "Thanks — staff will review your report.",
+            )
+            return redirect("listings")
+    else:
+        form = ReportForm()
+
+    return render(
+        request,
+        "staffpanel/report_form.html",
+        {
+            "form": form,
+            "kind": kind,
+            "subject": subject,
+            "listing": listing,
+            "reported_user": reported_user,
+        },
+    )
+
+
+@staff_member_required
+def reports(request):
+    """The complaint queue: everything open, then what was settled recently."""
+
+    return render(
+        request,
+        "staffpanel/reports.html",
+        {
+            "open_reports": (
+                Report.objects.filter(status=Report.Status.OPEN)
+                .select_related("reporter__profile", "listing", "reported_user__profile")
+                .order_by("created_at", "id")
+            ),
+            "settled_reports": (
+                Report.objects.exclude(status=Report.Status.OPEN)
+                .select_related("reporter__profile", "resolved_by")
+                .order_by("-resolved_at", "-id")[:20]
+            ),
+        },
+    )
+
+
+@staff_member_required
+@require_POST
+def report_resolve(request, report_id):
+    """Close one report as resolved or dismissed, with a note."""
+
+    report = get_object_or_404(Report, pk=report_id)
+    outcome = request.POST.get("outcome")
+    if outcome not in {Report.Status.RESOLVED, Report.Status.DISMISSED}:
+        messages.error(request, "Choose Resolved or Dismissed.")
+        return redirect("staff_reports")
+
+    if not report.is_open:
+        messages.info(request, "That report was already settled.")
+        return redirect("staff_reports")
+
+    report.status = outcome
+    report.resolution = (request.POST.get("note") or "").strip()[:2000]
+    report.resolved_by = request.user
+    report.resolved_at = timezone.now()
+    report.save(
+        update_fields=["status", "resolution", "resolved_by", "resolved_at"]
+    )
+    messages.success(
+        request,
+        "“%s” is marked %s."
+        % (report.subject_label, report.get_status_display().lower()),
+    )
+    return redirect("staff_reports")
+
+
+@staff_member_required
+def users(request):
+    """Find an account by name or email, and act on its role or status."""
+
+    role = request.GET.get("role") or ""
+    state = request.GET.get("status") or ""
+    query = (request.GET.get("q") or "").strip()[:100]
+
+    accounts = User.objects.select_related("profile").order_by(
+        "-date_joined", "-id"
+    )
+    if role in Profile.Role.values:
+        accounts = accounts.filter(profile__role=role)
+    if state == "suspended":
+        accounts = accounts.filter(is_active=False)
+    elif state == "active":
+        accounts = accounts.filter(is_active=True)
+    if query:
+        accounts = accounts.filter(
+            Q(email__icontains=query)
+            | Q(username__icontains=query)
+            | Q(profile__display_name__icontains=query)
+        )
+
+    page_obj = Paginator(accounts, 25).get_page(request.GET.get("page"))
+    return render(
+        request,
+        "staffpanel/users.html",
+        {
+            "page_obj": page_obj,
+            "accounts": page_obj.object_list,
+            "roles": Profile.Role.choices,
+            "selected_role": role,
+            "selected_status": state,
+            "query": query,
+            "suspended_count": User.objects.filter(is_active=False).count(),
+        },
+    )
+
+
+@staff_member_required
+@require_POST
+def user_status(request, user_id):
+    """Suspend or reinstate one account.
+
+    A suspended account cannot sign in, and browse already leaves out listings
+    whose farmer is inactive, so suspension takes their produce off the
+    marketplace without deleting any of it.
+    """
+
+    account = get_object_or_404(User, pk=user_id)
+    if account.pk == request.user.pk:
+        messages.error(request, "You cannot change your own account status.")
+        return redirect("staff_users")
+    if account.is_superuser:
+        messages.error(request, "Superusers cannot be suspended here.")
+        return redirect("staff_users")
+
+    account.is_active = not account.is_active
+    account.save(update_fields=["is_active"])
+    messages.success(
+        request,
+        "%s is now %s."
+        % (
+            account.profile.public_name,
+            "active" if account.is_active else "suspended",
+        ),
+    )
+    return redirect("staff_users")
+
+
+@staff_member_required
+@require_POST
+def user_role(request, user_id):
+    """Switch one account between buyer and farmer."""
+
+    account = get_object_or_404(User.objects.select_related("profile"), pk=user_id)
+    if account.pk == request.user.pk:
+        messages.error(request, "You cannot change your own role.")
+        return redirect("staff_users")
+
+    role = request.POST.get("role")
+    if role not in Profile.Role.values:
+        messages.error(request, "Choose buyer or farmer.")
+        return redirect("staff_users")
+
+    profile = account.profile
+    profile.role = role
+    profile.save(update_fields=["role"])
+    messages.success(
+        request,
+        "%s is now a %s." % (profile.public_name, profile.get_role_display().lower()),
+    )
+    return redirect("staff_users")
+
+
+@staff_member_required
+def analytics(request):
+    """One page of totals for users, products, prices and transactions."""
+
+    raw_days = request.GET.get("days", "30")
+    days = int(raw_days) if raw_days.isdigit() else 30
+    if not 1 <= days <= 365:
+        days = 30
+    since = timezone.now() - timedelta(days=days)
+
+    deals = Order.objects.all()
+    window_deals = list(
+        deals.filter(created_at__gte=since)
+        .select_related("farmer__profile")
+        .annotate(
+            reviews_count=Count("offer__reviews__reviewer", distinct=True)
+        )
+    )
+    deal_states = {
+        Order.Status.COMPLETED: 0,
+        Order.Status.SEMI_COMPLETED: 0,
+        Order.Status.AGREED: 0,
+    }
+    for order in window_deals:
+        deal_states[order.status] += 1
+
+    by_farmer = {}
+    for order in window_deals:
+        row = by_farmer.setdefault(
+            order.farmer.profile.public_name,
+            {"deals": 0, "gross": Decimal("0.00")},
+        )
+        row["deals"] += 1
+        row["gross"] += order.total
+    top_farmers = sorted(
+        by_farmer.items(), key=lambda item: -item[1]["gross"]
+    )[:5]
+
+    listed_prices = list(
+        Listing.objects.filter(
+            status=Listing.Status.ACTIVE,
+            is_free=False,
+            price__isnull=False,
+        ).values_list("price", flat=True)
+    )
+
+    roles = {
+        row["role"]: row["count"]
+        for row in Profile.objects.values("role").annotate(count=Count("id"))
+    }
+    # Labelled for the template: "sold_out" must read "Sold out".
+    listing_states = [
+        (Listing.Status(row["status"]).label, row["count"])
+        for row in Listing.objects.values("status").annotate(count=Count("id"))
+    ]
+
+    return render(
+        request,
+        "staffpanel/analytics.html",
+        {
+            "days": days,
+            "window_options": (7, 30, 90),
+            "user_total": sum(roles.values()),
+            "new_users": User.objects.filter(date_joined__gte=since).count(),
+            "suspended_users": User.objects.filter(is_active=False).count(),
+            "roles": sorted(roles.items()),
+            "listing_states": sorted(listing_states),
+            "listing_total": sum(count for _, count in listing_states),
+            "new_listings": Listing.objects.filter(created_at__gte=since).count(),
+            "by_category": (
+                Listing.objects.filter(
+                    status__in=(
+                        Listing.Status.ACTIVE,
+                        Listing.Status.SOLD_OUT,
+                    )
+                )
+                .values("category__name")
+                .annotate(count=Count("id"))
+                .order_by("-count", "category__name")[:10]
+            ),
+            "median_price": statistics.median(listed_prices) if listed_prices else None,
+            "deal_total": deals.count(),
+            "window_deal_count": len(window_deals),
+            "window_gross": sum(
+                (order.total for order in window_deals), Decimal("0.00")
+            ),
+            "all_gross": deals.aggregate(total=Sum("total"))["total"] or 0,
+            "deal_states": [
+                (Order.Status(state).label, count)
+                for state, count in deal_states.items()
+            ],
+            "top_farmers": top_farmers,
+            "open_flags": PriceFlag.objects.filter(
+                status=PriceFlag.Status.OPEN
+            ).count(),
+            "open_reports": Report.objects.filter(
+                status=Report.Status.OPEN
+            ).count(),
+        },
+    )

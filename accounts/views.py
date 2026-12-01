@@ -33,6 +33,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from config.throttling import allow as allow_request
 from listings.models import Listing
 from listings.views import LISTINGS_PER_PAGE, with_is_liked, with_likes_total
+from orders.views import purchases_context
 from reviews.models import Review
 
 from . import usernames
@@ -40,9 +41,10 @@ from .emails import send_account_email
 from .forms import ProfileForm, SOCIAL_SIGNUP_ROLE_SESSION_KEY, UsernameChangeForm
 from .models import Follow, Profile
 
-# Profile tabs are server-rendered and selected with `?tab=`. The settings tab
-# exists only on the owner page; the public page has listings and about.
-PROFILE_TABS = ("listings", "about", "reviews", "settings")
+# Profile tabs are server-rendered and selected with `?tab=`. The settings and
+# orders tabs exist only on the owner page; the public page has listings and
+# about. Orders is a buyer's tab: a farmer has the sales page instead.
+PROFILE_TABS = ("listings", "about", "reviews", "orders", "settings")
 PUBLIC_PROFILE_TABS = ("listings", "about", "reviews")
 PUBLIC_LISTING_STATUSES = (Listing.Status.ACTIVE, Listing.Status.SOLD_OUT)
 # Reviews are prose, so fewer fit comfortably than a grid of cards.
@@ -230,6 +232,8 @@ def profile_view(request):
         tab = request.GET.get("tab", "listings")
         if tab not in PROFILE_TABS:
             tab = "listings"
+        if tab == "orders" and profile.role == Profile.Role.FARMER:
+            tab = "listings"
 
     if request.method == "POST":
         limit, window = settings.PROFILE_UPLOAD_RATE
@@ -271,6 +275,7 @@ def profile_view(request):
     }
     context.update(_security_context(request))
     context.update(_review_context(request.user, request.GET))
+    context.update(purchases_context(request.user, request.GET.get("page")))
     context["follower_count"] = Follow.objects.filter(
         farmer=request.user
     ).count()

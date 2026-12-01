@@ -5,8 +5,11 @@
   {% if accepted_offer %}
     <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
       <p class="text-sm font-semibold text-ink">
-        Agreed price: ₱{{ accepted_offer.unit_price|floatformat:2 }} / {{ accepted_offer.unit }}
+        Agreed price: ₱{{ accepted_offer.unit_price|floatformat:2 }} / {{ accepted_offer.unit }}{% if accepted_offer.quantity %} for {{ accepted_offer.quantity|floatformat:"-2" }} {{ accepted_offer.unit }}{% endif %}
       </p>
+      {% if accepted_offer.total %}
+        <p class="text-xs text-mute">Total ₱{{ accepted_offer.total|floatformat:2 }}</p>
+      {% endif %}
       <p class="text-xs text-mute">
         Offer accepted{% if accepted_offer.decided_at %} {{ accepted_offer.decided_at|date:"M j, Y" }}{% endif %}
       </p>
@@ -29,8 +32,11 @@
       {% if latest_offer.status == 'pending' %}
         <p class="text-sm font-semibold text-ink">
           {% if user.pk == conversation.buyer_id %}Your offer{% else %}Offer{% endif %}:
-          ₱{{ latest_offer.unit_price|floatformat:2 }} / {{ latest_offer.unit }}
+          ₱{{ latest_offer.unit_price|floatformat:2 }} / {{ latest_offer.unit }}{% if latest_offer.quantity %} for {{ latest_offer.quantity|floatformat:"-2" }} {{ latest_offer.unit }}{% endif %}
         </p>
+        {% if latest_offer.total %}
+          <p class="mt-0.5 text-xs text-mute">Total ₱{{ latest_offer.total|floatformat:2 }}</p>
+        {% endif %}
         <p class="mt-0.5 text-xs text-mute">
           {{ declined_count }} of {{ max_declines }} declines used.
           {% if can_respond %}Accepting finalizes the agreed price.{% else %}Waiting for the seller to respond.{% endif %}
@@ -48,12 +54,18 @@
           {% endif %}
         {% endif %}
 
+        {% if latest_offer.exceeds_stock and conversation.listing %}
+          <p class="mt-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            This offer asks for {{ latest_offer.quantity|floatformat:"-2" }} {{ latest_offer.unit }} but only {{ conversation.listing.stock_quantity|floatformat:"-2" }} {{ conversation.listing.unit }} is published.
+          </p>
+        {% endif %}
+
         {% if can_respond %}
           <div class="mt-2 flex flex-wrap gap-2">
             <form method="post" action="{% url 'chat_offer_respond' conversation.public_id latest_offer.public_id %}">
               {% csrf_token %}
               <input type="hidden" name="action" value="accept">
-              <button type="submit"
+              <button type="submit"{% if latest_offer.exceeds_stock %} data-offer-accept{% endif %}
                       class="rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep">
                 Accept offer
               </button>
@@ -68,9 +80,46 @@
             </form>
           </div>
         {% endif %}
+
+        {% if can_respond and latest_offer.exceeds_stock and conversation.listing %}
+          <dialog id="offer-stock-dialog" aria-labelledby="offer-stock-dialog-title"
+                  class="w-full max-w-md rounded-2xl border border-mist bg-paper p-5 text-ink shadow-xl backdrop:bg-black/40">
+            <h2 id="offer-stock-dialog-title" class="text-base font-semibold">More than your published stock</h2>
+            <p class="mt-2 text-sm text-mute">
+              This offer is {{ latest_offer.quantity|floatformat:"-2" }} {{ latest_offer.unit }} and your listing publishes {{ conversation.listing.stock_quantity|floatformat:"-2" }} {{ conversation.listing.unit }}. Accepting is allowed — just make sure you can fill the order, or raise the stock first.
+            </p>
+            <form method="post" action="{% url 'chat_offer_stock' conversation.public_id latest_offer.public_id %}" class="mt-4">
+              {% csrf_token %}
+              <label for="offer-stock-input" class="mb-1.5 block text-sm font-medium text-mute">Available stock ({{ conversation.listing.unit }})</label>
+              <div class="flex flex-wrap items-end gap-2">
+                <input id="offer-stock-input" name="stock_quantity" type="number" min="0.01" step="0.01" required
+                       value="{{ latest_offer.quantity|floatformat:'-2' }}"
+                       class="w-32 rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
+                <button type="submit"
+                        class="rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep">
+                  Update stock
+                </button>
+              </div>
+            </form>
+            <div class="mt-4 flex flex-wrap gap-2">
+              <form method="post" action="{% url 'chat_offer_respond' conversation.public_id latest_offer.public_id %}">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="accept">
+                <button type="submit"
+                        class="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-900 transition hover:bg-amber-100">
+                  Accept anyway
+                </button>
+              </form>
+              <button type="button" data-offer-stock-close
+                      class="rounded-xl border border-mist px-4 py-2 text-sm font-semibold text-ink transition hover:bg-mist/60">
+                Cancel
+              </button>
+            </div>
+          </dialog>
+        {% endif %}
       {% else %}
         <p class="text-sm font-semibold text-ink">
-          Last offer declined: ₱{{ latest_offer.unit_price|floatformat:2 }} / {{ latest_offer.unit }}
+          Last offer declined: ₱{{ latest_offer.unit_price|floatformat:2 }} / {{ latest_offer.unit }}{% if latest_offer.quantity %} for {{ latest_offer.quantity|floatformat:"-2" }} {{ latest_offer.unit }}{% endif %}
         </p>
         <p class="mt-0.5 text-xs text-mute">
           {{ declined_count }} of {{ max_declines }} declines used. The conversation stays open.
@@ -84,9 +133,15 @@
     {% endif %}
 
     {% if can_offer %}
-      <form method="post" action="{% url 'chat_offer_create' conversation.public_id %}" class="mt-2">
+      <form method="post" action="{% url 'chat_offer_create' conversation.public_id %}" class="mt-2"
+            {% if conversation.listing %}data-listing-stock="{{ conversation.listing.stock_quantity|floatformat:'-2' }}" data-listing-unit="{{ conversation.listing.unit }}"{% endif %}>
         {% csrf_token %}
         <div class="flex flex-wrap items-end gap-2">
+          <label for="offer-quantity" class="sr-only">How much you want</label>
+          <input id="offer-quantity" name="quantity" type="number" min="0.01" step="0.01"
+                 inputmode="decimal" placeholder="Qty" required
+                 data-offer-quantity aria-describedby="offer-quantity-warning"
+                 class="w-24 rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink placeholder:text-mute focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
           <label for="offer-unit-price" class="sr-only">Your price per unit</label>
           <div class="relative">
             <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-mute">₱</span>
@@ -103,7 +158,15 @@
             Send offer
           </button>
         </div>
+        {% if conversation.listing %}
+          <p id="offer-quantity-warning" data-offer-stock-warning hidden
+             class="mt-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+             role="alert">
+            That is more than the {{ conversation.listing.stock_quantity|floatformat:"-2" }} {{ conversation.listing.unit }} published on this listing — proceed with caution.
+          </p>
+        {% endif %}
         <p class="mt-1.5 text-xs text-mute">
+          {% if conversation.listing %}Give the amount and the price per {{ conversation.listing.unit }}.{% endif %}
           Offers below {{ offer_low_threshold }}% of the asking price are flagged to the seller as unusually low.
         </p>
       </form>
@@ -130,7 +193,7 @@
     <ul class="mt-2 space-y-1 border-t border-mist pt-2 text-xs text-mute">
       {% for offer in offers %}
         <li>
-          ₱{{ offer.unit_price|floatformat:2 }} / {{ offer.unit }} · {{ offer.get_status_display }}
+          {% if offer.quantity %}{{ offer.quantity|floatformat:"-2" }} {{ offer.unit }} at {% endif %}₱{{ offer.unit_price|floatformat:2 }} / {{ offer.unit }} · {{ offer.get_status_display }}{% if offer.total %} · ₱{{ offer.total|floatformat:2 }} total{% endif %}
           {% if offer.is_low_offer %}· {{ offer.price_percent }}% of asking{% endif %}
         </li>
       {% endfor %}

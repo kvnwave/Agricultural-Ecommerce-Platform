@@ -22,4 +22,9 @@ urlpatterns = [
         views.chat_offer_respond,
         name="chat_offer_respond",
     ),
+    path(
+        "<uuid:public_id>/offer/<uuid:offer_public_id>/stock/",
+        views.chat_offer_stock,
+        name="chat_offer_stock",
+    ),
 ]

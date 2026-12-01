@@ -10,7 +10,7 @@
 
     <h1 class="mt-4 text-h3 font-semibold text-ink">How was your deal?</h1>
     <p class="mt-1 text-sm text-mute">
-      You agreed on ₱{{ offer.unit_price|floatformat:2 }} / {{ offer.unit }} with
+      You agreed on ₱{{ offer.unit_price|floatformat:2 }} / {{ offer.unit }}{% if offer.quantity %} for {{ offer.quantity|floatformat:"-2" }} {{ offer.unit }}{% endif %} with
       {{ reviewee.profile.public_name }}. This is saved as feedback on them as a
       {{ reviewee_role }} and cannot be edited afterwards.
     </p>

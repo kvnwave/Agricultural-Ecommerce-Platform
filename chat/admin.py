@@ -24,6 +24,7 @@ class OfferAdmin(admin.ModelAdmin):
     list_display = (
         "conversation",
         "unit_price",
+        "quantity",
         "unit",
         "listing_price",
         "status",

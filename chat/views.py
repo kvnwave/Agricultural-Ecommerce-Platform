@@ -1,4 +1,5 @@
 import logging
+from decimal import Decimal, InvalidOperation
 from itertools import chain
 
 from asgiref.sync import async_to_sync
@@ -19,6 +20,7 @@ from accounts.models import Profile
 from config.throttling import allow as allow_request
 from listings.models import Listing
 from listings.views import PUBLIC_LISTING_STATUSES
+from orders.models import Order
 from reviews.models import Review
 
 from .forms import OfferForm
@@ -315,6 +317,8 @@ def offer_decision_body(offer, accepted):
     """
 
     price = f"₱{offer.unit_price:.2f} / {offer.unit}"
+    if offer.total is not None:
+        price = f"{price} for {offer.quantity_text} {offer.unit} (₱{offer.total:.2f})"
     if accepted:
         body = f"Offer accepted: {price} is the agreed price."
     else:
@@ -404,7 +408,7 @@ def chat_offer_create(request, public_id):
     if not form.is_valid():
         messages.error(
             request,
-            "Enter the price you want to offer, at least ₱0.01.",
+            "Enter how much you want and the price per unit, at least ₱0.01.",
         )
         return redirect(f"{thread_url}?offer=1")
 
@@ -427,6 +431,7 @@ def chat_offer_create(request, public_id):
             buyer=request.user,
             unit_price=form.cleaned_data["unit_price"],
             unit=listing.unit,
+            quantity=form.cleaned_data["quantity"],
             # Free listings have no asking price to compare against.
             listing_price=None if listing.is_free else listing.price,
         )
@@ -480,6 +485,13 @@ def chat_offer_respond(request, public_id, offer_public_id):
         offer.decided_by = request.user
         offer.save(update_fields=["status", "decided_at", "decided_by"])
 
+        if accepted:
+            # The accepted offer is the deal. Attach the locked thread so the
+            # order snapshots the row this transaction is holding, and a
+            # replayed accept finds the order it already created.
+            offer.conversation = locked
+            Order.record(offer)
+
         # Recording the decision as a message reuses the chat notification,
         # email outbox, and live socket instead of adding a second pipeline.
         message = Message.objects.create(
@@ -504,9 +516,12 @@ def chat_offer_respond(request, public_id, offer_public_id):
     broadcast_message(conversation.pk, message, kind="offer")
 
     if accepted:
+        agreed = f"₱{offer.unit_price:.2f} / {offer.unit}"
+        if offer.total is not None:
+            agreed = f"{agreed} for {offer.quantity_text} {offer.unit}"
         messages.success(
             request,
-            f"Offer accepted. The agreed price is ₱{offer.unit_price:.2f} / {offer.unit}.",
+            f"Offer accepted. The agreed price is {agreed}.",
         )
     elif declines_used >= conversation.MAX_DECLINED_OFFERS:
         messages.info(
@@ -516,4 +531,68 @@ def chat_offer_respond(request, public_id, offer_public_id):
         )
     else:
         messages.info(request, "Offer declined. The buyer can send another one.")
+    return redirect(thread_url)
+
+
+@login_required
+@require_POST
+def chat_offer_stock(request, public_id, offer_public_id):
+    """Raise the published stock from the over-stock warning. Farmer only.
+
+    Accepting an offer above stock is allowed, so this is the farmer's other
+    answer to the warning: publish enough stock to cover the order first.
+    """
+
+    conversation = get_object_or_404(
+        Conversation.objects.select_related("listing"),
+        public_id=public_id,
+    )
+    if request.user.pk != conversation.farmer_id:
+        raise Http404("Conversation not found.")
+
+    thread_url = reverse("chat_thread", args=[conversation.public_id])
+    listing = conversation.listing
+    if listing is None:
+        messages.error(
+            request,
+            "This listing was deleted, so its stock cannot change.",
+        )
+        return redirect(thread_url)
+
+    offer = conversation.offers.filter(public_id=offer_public_id).first()
+    if offer is None:
+        raise Http404("Offer not found.")
+
+    raw = (request.POST.get("stock_quantity") or "").strip()
+    try:
+        stock = Decimal(raw).quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError):
+        stock = None
+    # An active listing must hold stock, so zero belongs to the listing's
+    # sold-out action rather than this field.
+    if stock is None or stock <= 0 or stock >= Decimal("100000000"):
+        messages.error(
+            request,
+            "Enter the available stock above zero. To stop selling, mark the "
+            "listing sold out from its edit page.",
+        )
+        return redirect(thread_url)
+
+    with transaction.atomic():
+        locked = Listing.objects.select_for_update().get(pk=listing.pk)
+        locked.stock_quantity = stock
+        fields = ["stock_quantity", "updated_at"]
+        # Restocking a sold-out listing also reopens it, keeping the stock and
+        # status constraints satisfied in one write.
+        if locked.status == Listing.Status.SOLD_OUT:
+            locked.status = Listing.Status.ACTIVE
+            locked.sold_out_at = None
+            locked.status_note = ""
+            fields += ["status", "sold_out_at", "status_note"]
+        locked.save(update_fields=fields)
+
+    messages.success(
+        request,
+        f"Stock updated to {stock.normalize():f} {listing.unit}.",
+    )
     return redirect(thread_url)

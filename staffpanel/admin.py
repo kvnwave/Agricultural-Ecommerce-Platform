@@ -1,0 +1,33 @@
+from django.contrib import admin
+
+from .models import PriceFlag, Report
+
+
+@admin.register(PriceFlag)
+class PriceFlagAdmin(admin.ModelAdmin):
+    list_display = (
+        "listing_title",
+        "price",
+        "median_price",
+        "ratio",
+        "status",
+        "flagged_by",
+        "created_at",
+    )
+    list_filter = ("status", "created_at")
+    search_fields = ("listing_title", "farmer__email", "category_name")
+    readonly_fields = ("created_at", "resolved_at")
+
+
+@admin.register(Report)
+class ReportAdmin(admin.ModelAdmin):
+    list_display = (
+        "subject_label",
+        "kind",
+        "reporter",
+        "status",
+        "created_at",
+    )
+    list_filter = ("kind", "status", "created_at")
+    search_fields = ("subject_label", "message", "reporter__email")
+    readonly_fields = ("created_at", "resolved_at")
