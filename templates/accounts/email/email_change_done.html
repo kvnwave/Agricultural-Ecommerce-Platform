@@ -1,0 +1,5 @@
+{% extends "email/base_email.html" %}
+{% block headline %}Your sign-in email was changed{% endblock %}
+{% block lead %}<p style="margin:0;">The sign-in email on your account was changed to <strong style="color:#111111;">{{ new_email }}</strong>.</p>{% endblock %}
+{% block fallback %}<p style="margin:0;font-size:13px;line-height:1.6;color:#8B8E91;">If you did not do this, sign in with your password and change it back straight away.</p>{% endblock %}
+{% block footer %}You are receiving this because the sign-in address on your account changed.{% endblock %}

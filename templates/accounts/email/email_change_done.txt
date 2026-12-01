@@ -1,0 +1,1 @@
+The sign-in email on your account was changed to {{ new_email }}. If you did not do this, sign in with your password and change it back.

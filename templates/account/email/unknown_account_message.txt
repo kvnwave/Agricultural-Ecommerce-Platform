@@ -1,0 +1,9 @@
+Someone tried to access an account with the email {{ email }}, but {{ current_site.name }} has no account for that address.
+
+If this was you and you meant to sign up:
+
+{{ signup_url }}
+
+If it was not you, ignore this message. Nothing has changed.
+
+{{ current_site.name }}

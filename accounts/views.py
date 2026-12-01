@@ -14,7 +14,6 @@ from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
-from django.core.mail import send_mail
 from django.core.paginator import Paginator
 from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
@@ -34,6 +33,7 @@ from listings.models import Listing
 from listings.views import LISTINGS_PER_PAGE, with_is_liked, with_likes_total
 
 from . import usernames
+from .emails import send_account_email
 from .forms import ProfileForm, SOCIAL_SIGNUP_ROLE_SESSION_KEY, UsernameChangeForm
 from .models import Profile
 
@@ -434,19 +434,13 @@ def _mask_email(email):
     return f"{masked}@{domain}"
 
 
-def _from_address():
-    return settings.DEFAULT_FROM_EMAIL or "no-reply@localhost"
-
-
 def _send_email_code(user, code):
-    send_mail(
+    send_account_email(
         "Your sign-in code",
-        "Use this code to change the email address on your account: "
-        f"{code}\n\n"
-        "It expires in 10 minutes. If you did not ask for this, ignore this "
-        "message; your address stays the same.",
-        _from_address(),
-        [user.email],
+        user.email,
+        "accounts/email/email_change_code.txt",
+        "accounts/email/email_change_code.html",
+        {"code": code},
     )
 
 
@@ -586,14 +580,12 @@ def security_email_change(request):
                 link = request.build_absolute_uri(
                     reverse("security_email_confirm", args=[token])
                 )
-                send_mail(
+                send_account_email(
                     "Confirm your new sign-in email",
-                    "Open this link to make it the sign-in address on your "
-                    f"account:\n\n{link}\n\n"
-                    "It expires in 1 hour. Until you open it, your current "
-                    "address stays in place.",
-                    _from_address(),
-                    [new_email],
+                    new_email,
+                    "accounts/email/email_change_confirm.txt",
+                    "accounts/email/email_change_confirm.html",
+                    {"link": link},
                 )
                 # The link carries the proof for the new address; the session
                 # marker must not be reused for a second change.
@@ -676,13 +668,12 @@ def security_email_confirm(request, token):
         return redirect_to_settings
 
     if old_email and old_email.lower() != new_email:
-        send_mail(
+        send_account_email(
             "Your sign-in email was changed",
-            "The sign-in email on your account was changed to "
-            f"{new_email}. If you did not do this, sign in with your "
-            "password and change it back.",
-            _from_address(),
-            [old_email],
+            old_email,
+            "accounts/email/email_change_done.txt",
+            "accounts/email/email_change_done.html",
+            {"new_email": new_email},
         )
 
     messages.success(request, f"Your sign-in email is now {new_email}.")
