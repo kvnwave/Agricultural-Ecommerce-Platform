@@ -1145,3 +1145,35 @@ class OfferPanelRefreshTests(TestCase):
 
         payload = layer.calls[0][1]["payload"]
         self.assertEqual(payload["kind"], "offer")
+
+
+class OfferSentRefreshTests(TestCase):
+    """Sending an offer changes the panel, so the open thread is told to refetch."""
+
+    def setUp(self):
+        self.farmer = create_farmer("farmer")
+        self.buyer = create_buyer("buyer")
+        self.listing = create_listing(self.farmer)
+        self.conversation = create_conversation(self.listing, self.buyer)
+
+    def test_sending_an_offer_asks_the_thread_to_refresh(self):
+        layer = RecordingLayer()
+        self.client.force_login(self.buyer)
+
+        with mock.patch("chat.views.get_channel_layer", return_value=layer):
+            with self.captureOnCommitCallbacks(execute=True):
+                response = self.client.post(
+                    reverse(
+                        "chat_offer_create",
+                        args=[self.conversation.public_id],
+                    ),
+                    {"unit_price": "8.00"},
+                )
+
+        self.assertRedirects(
+            response,
+            reverse("chat_thread", args=[self.conversation.public_id]),
+        )
+        payload = layer.calls[0][1]["payload"]
+        self.assertEqual(payload["type"], "offer")
+        self.assertNotIn("body", payload)

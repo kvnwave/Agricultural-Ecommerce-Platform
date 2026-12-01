@@ -2236,3 +2236,61 @@ class FollowTests(TestCase):
 
         self.assertNotContains(response, self.url)
         self.assertContains(response, "0 followers")
+
+    def test_the_button_sends_the_state_it_wants(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(self.shopfront)
+
+        self.assertContains(response, 'name="follow" value="1"')
+
+    def test_following_twice_leaves_one_follow(self):
+        self.client.force_login(self.buyer)
+
+        self.client.post(self.url, {"follow": "1"})
+        self.client.post(self.url, {"follow": "1"})
+
+        self.assertEqual(Follow.objects.count(), 1)
+
+    def test_unfollowing_twice_removes_the_follow_once(self):
+        Follow.objects.create(follower=self.buyer, farmer=self.farmer)
+        self.client.force_login(self.buyer)
+
+        self.client.post(self.url, {"follow": "0"})
+        self.client.post(self.url, {"follow": "0"})
+
+        self.assertFalse(Follow.objects.exists())
+
+    def test_following_returns_to_the_tab_it_came_from(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.post(
+            self.url,
+            {"follow": "1", "next": f"{self.shopfront}?tab=reviews"},
+        )
+
+        self.assertRedirects(response, f"{self.shopfront}?tab=reviews")
+
+    def test_an_offsite_next_is_ignored(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.post(
+            self.url, {"follow": "1", "next": "https://example.org/phish"}
+        )
+
+        self.assertRedirects(response, self.shopfront)
+
+    @override_settings(
+        FOLLOW_RATE=(2, 60), MARKETPLACE_RATE_LIMITS_ENABLED=True
+    )
+    def test_follow_changes_are_capped(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.client.force_login(self.buyer)
+
+        self.client.post(self.url, {"follow": "1"})
+        self.client.post(self.url, {"follow": "0"})
+        response = self.client.post(self.url, {"follow": "1"})
+
+        self.assertEqual(response.status_code, 429)

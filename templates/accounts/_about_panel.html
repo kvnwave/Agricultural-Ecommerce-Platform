@@ -21,6 +21,8 @@
         <dd class="text-right text-ink">
           {% if profile_review_count %}
             {{ profile_rating|floatformat:1 }} ★ · {{ profile_review_count }} review{{ profile_review_count|pluralize }}
+          {% elif other_role_review_count %}
+            No {{ rating_role_label }} reviews yet
           {% else %}
             No reviews yet
           {% endif %}
