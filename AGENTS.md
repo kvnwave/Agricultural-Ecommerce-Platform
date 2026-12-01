@@ -1101,7 +1101,15 @@ thread; the farmer accepts or declines. One pending offer per conversation
 but send no more offers. An offer below 30 % of the asking price is flagged to
 the farmer as unusually low. Both actions are `POST`, limited by `OFFER_RATE`,
 and write the decision as a chat message (which uses the normal notification
-and email path), so the transcript keeps the agreed price. Accepting does **not** change the listing's price or status: the `Offer` row (`unit_price`, `status`, `decided_at`, `decided_by`) is the audit record. An accepted offer also turns the offer panel into a review prompt on both sides: "Offer accepted — leave a review" until that person has reviewed the other, then "You rated <name> N ★".
+and email path), so the transcript keeps the agreed price. Accepting does **not** change the listing's price or status: the `Offer` row (`unit_price`, `quantity`, `status`, `decided_at`, `decided_by`) is the audit record.
+
+An offer above the listing's published stock is allowed, never refused. The
+buyer gets a caution under the quantity field (`offer-stock.js`, driven by
+`data-listing-stock`), the farmer sees the two figures on the pending offer,
+and accepting such an offer opens a dialog with **Accept anyway** or a stock
+field that posts to `chat_offer_stock`. That view raises `stock_quantity` and
+reopens a sold-out listing in the same write; zero is refused there because an
+active listing must hold stock. An accepted offer also turns the offer panel into a review prompt on both sides: "Offer accepted — leave a review" until that person has reviewed the other, then "You rated <name> N ★".
 
 ### Notifications — `/notifications/`
 

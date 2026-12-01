@@ -1,4 +1,5 @@
 import logging
+from decimal import Decimal, InvalidOperation
 from itertools import chain
 
 from asgiref.sync import async_to_sync
@@ -522,4 +523,68 @@ def chat_offer_respond(request, public_id, offer_public_id):
         )
     else:
         messages.info(request, "Offer declined. The buyer can send another one.")
+    return redirect(thread_url)
+
+
+@login_required
+@require_POST
+def chat_offer_stock(request, public_id, offer_public_id):
+    """Raise the published stock from the over-stock warning. Farmer only.
+
+    Accepting an offer above stock is allowed, so this is the farmer's other
+    answer to the warning: publish enough stock to cover the order first.
+    """
+
+    conversation = get_object_or_404(
+        Conversation.objects.select_related("listing"),
+        public_id=public_id,
+    )
+    if request.user.pk != conversation.farmer_id:
+        raise Http404("Conversation not found.")
+
+    thread_url = reverse("chat_thread", args=[conversation.public_id])
+    listing = conversation.listing
+    if listing is None:
+        messages.error(
+            request,
+            "This listing was deleted, so its stock cannot change.",
+        )
+        return redirect(thread_url)
+
+    offer = conversation.offers.filter(public_id=offer_public_id).first()
+    if offer is None:
+        raise Http404("Offer not found.")
+
+    raw = (request.POST.get("stock_quantity") or "").strip()
+    try:
+        stock = Decimal(raw).quantize(Decimal("0.01"))
+    except (InvalidOperation, ValueError):
+        stock = None
+    # An active listing must hold stock, so zero belongs to the listing's
+    # sold-out action rather than this field.
+    if stock is None or stock <= 0 or stock >= Decimal("100000000"):
+        messages.error(
+            request,
+            "Enter the available stock above zero. To stop selling, mark the "
+            "listing sold out from its edit page.",
+        )
+        return redirect(thread_url)
+
+    with transaction.atomic():
+        locked = Listing.objects.select_for_update().get(pk=listing.pk)
+        locked.stock_quantity = stock
+        fields = ["stock_quantity", "updated_at"]
+        # Restocking a sold-out listing also reopens it, keeping the stock and
+        # status constraints satisfied in one write.
+        if locked.status == Listing.Status.SOLD_OUT:
+            locked.status = Listing.Status.ACTIVE
+            locked.sold_out_at = None
+            locked.status_note = ""
+            fields += ["status", "sold_out_at", "status_note"]
+        locked.save(update_fields=fields)
+
+    messages.success(
+        request,
+        f"Stock updated to {stock.normalize():f} {listing.unit}.",
+    )
     return redirect(thread_url)

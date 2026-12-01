@@ -252,6 +252,15 @@ class Offer(models.Model):
         return (self.unit_price * self.quantity).quantize(Decimal("0.01"))
 
     @property
+    def exceeds_stock(self):
+        """True when the buyer asked for more than the listing publishes."""
+
+        listing = self.conversation.listing
+        if listing is None or self.quantity is None:
+            return False
+        return self.quantity > listing.stock_quantity
+
+    @property
     def quantity_text(self):
         """Quantity without trailing zeros, for chat messages and notices."""
 

@@ -54,12 +54,18 @@
           {% endif %}
         {% endif %}
 
+        {% if latest_offer.exceeds_stock and conversation.listing %}
+          <p class="mt-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            This offer asks for {{ latest_offer.quantity|floatformat:"-2" }} {{ latest_offer.unit }} but only {{ conversation.listing.stock_quantity|floatformat:"-2" }} {{ conversation.listing.unit }} is published.
+          </p>
+        {% endif %}
+
         {% if can_respond %}
           <div class="mt-2 flex flex-wrap gap-2">
             <form method="post" action="{% url 'chat_offer_respond' conversation.public_id latest_offer.public_id %}">
               {% csrf_token %}
               <input type="hidden" name="action" value="accept">
-              <button type="submit"
+              <button type="submit"{% if latest_offer.exceeds_stock %} data-offer-accept{% endif %}
                       class="rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep">
                 Accept offer
               </button>
@@ -73,6 +79,43 @@
               </button>
             </form>
           </div>
+        {% endif %}
+
+        {% if can_respond and latest_offer.exceeds_stock and conversation.listing %}
+          <dialog id="offer-stock-dialog" aria-labelledby="offer-stock-dialog-title"
+                  class="w-full max-w-md rounded-2xl border border-mist bg-paper p-5 text-ink shadow-xl backdrop:bg-black/40">
+            <h2 id="offer-stock-dialog-title" class="text-base font-semibold">More than your published stock</h2>
+            <p class="mt-2 text-sm text-mute">
+              This offer is {{ latest_offer.quantity|floatformat:"-2" }} {{ latest_offer.unit }} and your listing publishes {{ conversation.listing.stock_quantity|floatformat:"-2" }} {{ conversation.listing.unit }}. Accepting is allowed — just make sure you can fill the order, or raise the stock first.
+            </p>
+            <form method="post" action="{% url 'chat_offer_stock' conversation.public_id latest_offer.public_id %}" class="mt-4">
+              {% csrf_token %}
+              <label for="offer-stock-input" class="mb-1.5 block text-sm font-medium text-mute">Available stock ({{ conversation.listing.unit }})</label>
+              <div class="flex flex-wrap items-end gap-2">
+                <input id="offer-stock-input" name="stock_quantity" type="number" min="0.01" step="0.01" required
+                       value="{{ latest_offer.quantity|floatformat:'-2' }}"
+                       class="w-32 rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
+                <button type="submit"
+                        class="rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep">
+                  Update stock
+                </button>
+              </div>
+            </form>
+            <div class="mt-4 flex flex-wrap gap-2">
+              <form method="post" action="{% url 'chat_offer_respond' conversation.public_id latest_offer.public_id %}">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="accept">
+                <button type="submit"
+                        class="rounded-xl border border-amber-300 bg-amber-50 px-4 py-2 text-sm font-semibold text-amber-900 transition hover:bg-amber-100">
+                  Accept anyway
+                </button>
+              </form>
+              <button type="button" data-offer-stock-close
+                      class="rounded-xl border border-mist px-4 py-2 text-sm font-semibold text-ink transition hover:bg-mist/60">
+                Cancel
+              </button>
+            </div>
+          </dialog>
         {% endif %}
       {% else %}
         <p class="text-sm font-semibold text-ink">
@@ -90,12 +133,14 @@
     {% endif %}
 
     {% if can_offer %}
-      <form method="post" action="{% url 'chat_offer_create' conversation.public_id %}" class="mt-2">
+      <form method="post" action="{% url 'chat_offer_create' conversation.public_id %}" class="mt-2"
+            {% if conversation.listing %}data-listing-stock="{{ conversation.listing.stock_quantity|floatformat:'-2' }}" data-listing-unit="{{ conversation.listing.unit }}"{% endif %}>
         {% csrf_token %}
         <div class="flex flex-wrap items-end gap-2">
           <label for="offer-quantity" class="sr-only">How much you want</label>
           <input id="offer-quantity" name="quantity" type="number" min="0.01" step="0.01"
                  inputmode="decimal" placeholder="Qty" required
+                 data-offer-quantity aria-describedby="offer-quantity-warning"
                  class="w-24 rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink placeholder:text-mute focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
           <label for="offer-unit-price" class="sr-only">Your price per unit</label>
           <div class="relative">
@@ -113,6 +158,13 @@
             Send offer
           </button>
         </div>
+        {% if conversation.listing %}
+          <p id="offer-quantity-warning" data-offer-stock-warning hidden
+             class="mt-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+             role="alert">
+            That is more than the {{ conversation.listing.stock_quantity|floatformat:"-2" }} {{ conversation.listing.unit }} published on this listing — proceed with caution.
+          </p>
+        {% endif %}
         <p class="mt-1.5 text-xs text-mute">
           {% if conversation.listing %}Give the amount and the price per {{ conversation.listing.unit }}.{% endif %}
           Offers below {{ offer_low_threshold }}% of the asking price are flagged to the seller as unusually low.
