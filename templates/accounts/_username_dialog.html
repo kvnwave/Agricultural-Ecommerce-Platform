@@ -1,0 +1,70 @@
+{% comment %}
+  Body of the Username dialog on the profile Settings tab. Rendered by
+  `username_change` for an htmx request only; `accounts/username_change.html`
+  is the no-JS page. Context: `form`, `cooldown_ends`.
+{% endcomment %}
+<div class="flex items-center justify-between gap-3 border-b border-mist px-5 py-4 sm:px-6">
+  <h2 id="security-username-title" class="text-h6 font-semibold text-ink">Change username</h2>
+  <button type="button"
+          data-close-security-dialog
+          aria-label="Close"
+          class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-mute transition hover:bg-mist hover:text-ink">
+    <svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <path d="M6 6 18 18"/>
+      <path d="M18 6 6 18"/>
+    </svg>
+  </button>
+</div>
+
+<div class="px-5 py-5 sm:px-6">
+  <p class="text-sm text-mute">
+    Current username: <span class="font-medium text-ink">@{{ user.username }}</span>
+  </p>
+
+  {% if cooldown_ends %}
+    <p class="mt-4 rounded-xl border border-mist bg-mist/40 p-4 text-sm text-mute">
+      You can change your username again on
+      <strong>{{ cooldown_ends|date:"M j, Y" }}</strong>.
+    </p>
+    <div class="mt-5 flex justify-end">
+      <button type="button"
+              data-close-security-dialog
+              class="rounded-xl border border-mist px-4 py-2.5 text-sm font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
+        Close
+      </button>
+    </div>
+  {% else %}
+    <form method="post"
+          action="{% url 'username_change' %}"
+          hx-post="{% url 'username_change' %}"
+          hx-target="#security-username"
+          hx-swap="innerHTML">
+      {% csrf_token %}
+      <div class="mt-4">
+        {% include 'partials/form_errors.html' with form=form %}
+        <div{% if form.username.errors %} class="field-error"{% endif %}>
+          <label for="{{ form.username.id_for_label }}" class="block text-sm font-medium text-ink">
+            {{ form.username.label }}
+          </label>
+          <div class="mt-1.5">{{ form.username }}</div>
+          {% for error in form.username.errors %}
+            <p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>
+          {% endfor %}
+          <p class="mt-1.5 text-xs text-mute">{{ form.username.help_text }}</p>
+        </div>
+      </div>
+
+      <div class="mt-5 flex flex-wrap justify-end gap-2">
+        <button type="button"
+                data-close-security-dialog
+                class="rounded-xl border border-mist px-4 py-2.5 text-sm font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
+          Cancel
+        </button>
+        <button type="submit"
+                class="rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+          Save username
+        </button>
+      </div>
+    </form>
+  {% endif %}
+</div>

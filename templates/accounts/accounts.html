@@ -64,9 +64,21 @@
       </div>
       {% include 'accounts/_profile_form.html' %}
     </dialog>
+
+    {% comment %}
+      Empty shells for the Security rows. Each `Change` link in
+      `_profile_settings.html` fetches its form into one of these with htmx and
+      `static/js/security-dialogs.js` opens it; the links' own href still
+      reaches the full page when JavaScript is off.
+    {% endcomment %}
+    <dialog id="security-email" class="profile-dialog" aria-labelledby="security-email-title"></dialog>
+    <dialog id="security-username" class="profile-dialog" aria-labelledby="security-username-title"></dialog>
+    <dialog id="security-password" class="profile-dialog" aria-labelledby="security-password-title"></dialog>
+    <dialog id="security-google" class="profile-dialog" aria-labelledby="security-google-title"></dialog>
   </main>
 {% endblock %}
 
 {% block extra_body %}
   <script src="{% static 'js/profile-dialog.js' %}" defer></script>
+  <script src="{% static 'js/security-dialogs.js' %}" defer></script>
 {% endblock %}

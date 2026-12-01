@@ -3,9 +3,19 @@
   then the actions that change them, divided by a rule. The Settings tab is
   server-rendered and hidden unless `?tab=settings` is active. Expects `user`,
   `cooldown_ends`, `mfa_enabled`, `google_connected`, and `tab`.
+
+  The Email, Username, and Password `Change` links keep their href to the full
+  page and add `hx-get`, which loads the same form into a dialog on this page.
+  The section refetches itself from `security_card` after a change, so the
+  handle, email, and password state stay accurate without a reload.
 {% endcomment %}
 {% load socialaccount %}
-<section class="mt-6{% if tab != 'settings' %} hidden{% endif %}">
+<section id="security-card"
+         hx-get="{% url 'security_card' %}"
+         hx-trigger="security-changed from:body, security-done from:body"
+         hx-target="this"
+         hx-swap="outerHTML"
+         class="mt-6{% if tab != 'settings' %} hidden{% endif %}">
   <div class="rounded-2xl border border-mist bg-paper p-6 shadow-sm">
     <h2 class="text-h5 font-semibold text-ink">Security</h2>
     <p class="mt-1 text-sm text-ink/70">
@@ -17,7 +27,12 @@
         <dt class="text-mute">Email</dt>
         <dd class="flex min-w-0 items-center gap-2 text-ink">
           <span class="truncate" title="{{ user.email }}">{{ user.email }}</span>
-          <a href="{% url 'account_email' %}" class="shrink-0 text-leaf-deep underline hover:text-leaf">Change</a>
+          <a href="{% url 'account_email' %}"
+             hx-get="{% url 'security_email' %}"
+             hx-target="#security-email"
+             hx-swap="innerHTML"
+             data-security-dialog="security-email"
+             class="shrink-0 text-leaf-deep underline hover:text-leaf">Change</a>
         </dd>
       </div>
       <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5">
@@ -27,7 +42,12 @@
           {% if cooldown_ends %}
             <span class="text-xs text-mute">Next change: {{ cooldown_ends|date:"M j, Y" }}</span>
           {% endif %}
-          <a href="{% url 'username_change' %}" class="shrink-0 text-leaf-deep underline hover:text-leaf">Change</a>
+          <a href="{% url 'username_change' %}"
+             hx-get="{% url 'username_change' %}"
+             hx-target="#security-username"
+             hx-swap="innerHTML"
+             data-security-dialog="security-username"
+             class="shrink-0 text-leaf-deep underline hover:text-leaf">Change</a>
         </dd>
       </div>
       <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5">
@@ -35,10 +55,20 @@
         <dd class="flex items-center gap-2 text-ink">
           {% if user.has_usable_password %}
             <span>Set</span>
-            <a href="{% url 'account_change_password' %}" class="text-leaf-deep underline hover:text-leaf">Change</a>
+            <a href="{% url 'account_change_password' %}"
+               hx-get="{% url 'security_password' %}"
+               hx-target="#security-password"
+               hx-swap="innerHTML"
+               data-security-dialog="security-password"
+               class="text-leaf-deep underline hover:text-leaf">Change</a>
           {% else %}
             <span>Google sign-in</span>
-            <a href="{% url 'account_change_password' %}" class="text-leaf-deep underline hover:text-leaf">Set a password</a>
+            <a href="{% url 'account_change_password' %}"
+               hx-get="{% url 'security_password' %}"
+               hx-target="#security-password"
+               hx-swap="innerHTML"
+               data-security-dialog="security-password"
+               class="text-leaf-deep underline hover:text-leaf">Set a password</a>
           {% endif %}
         </dd>
       </div>
@@ -93,7 +123,12 @@
               </p>
             </div>
             {% if google_connected %}
-              <a href="{% url 'socialaccount_connections' %}" class="shrink-0 rounded-xl border border-mist px-4 py-2 text-sm font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
+              <a href="{% url 'socialaccount_connections' %}"
+                 hx-get="{% url 'security_google' %}"
+                 hx-target="#security-google"
+                 hx-swap="innerHTML"
+                 data-security-dialog="security-google"
+                 class="shrink-0 rounded-xl border border-mist px-4 py-2 text-sm font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
                 Manage
               </a>
             {% else %}

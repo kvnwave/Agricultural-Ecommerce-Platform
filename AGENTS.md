@@ -162,6 +162,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `static/js/htmx.min.js` | Vendored htmx |
 | `static/js/listing-likes.js` | Live card save counts and saved-grid refresh |
 | `static/js/flash.js` | Notification dismissal, auto-hide, and popups for failed htmx requests |
+| `static/js/security-dialogs.js` | Opens, focuses, and closes the Settings Email/Username/Password dialogs |
 | `.github/workflows/` | CI, CodeQL |
 | `requirements-future.txt` | Infrastructure packages not imported yet |
 
@@ -189,7 +190,13 @@ must live under `templates/` and extend `base.html`.
 | `partials/form_errors.html` | Listing, profile, username forms | Top-of-form error summary; expects `form` |
 | `partials/avatar.html` | Profile and seller displays | Expects `avatar_user` or current `user`; `avatar_class` overrides the default `h-10 w-10` |
 | `accounts/accounts.html` | `profile_view` | Profile: display name, avatar, email-notification and Google-avatar preferences |
-| `accounts/username_change.html` | `username_change` | Username form and cooldown |
+| `accounts/username_change.html` | `username_change` | Username form and cooldown (the no-JS page) |
+| `accounts/_profile_settings.html` | `profile`, `security_card` | Owner-only Security card; also the fragment the card refetches after a dialog saves |
+| `accounts/_username_dialog.html` | `username_change` (htmx) | Username dialog body |
+| `accounts/_security_email.html` | `security_email` | Email addresses dialog body; allauth's own email view renders it |
+| `accounts/_security_password.html` | `security_password` | Change / set password dialog body |
+| `accounts/_security_google.html` | `security_google` | Connected Google account dialog body; allauth's `ConnectionsView` renders it |
+| `accounts/_email_change.html` | `security_email_change` | Steps of the sign-in email change: warning, code, new address, sent |
 | `account/base_entrance.html`, `account/base_manage.html` | allauth shells | Extend `base.html` |
 | `account/login.html`, `account/signup.html` | allauth login/signup | Add Google buttons |
 | `socialaccount/base_entrance.html`, `socialaccount/base_manage.html` | allauth social shells | Extend `base.html` |
@@ -206,6 +213,9 @@ must live under `templates/` and extend `base.html`.
 ### Accounts and roles
 
 - Email is the login identifier. Usernames are internal handles.
+- Each account has exactly one email address (`ACCOUNT_MAX_EMAIL_ADDRESSES = 1`):
+  allauth hides its add-address form, and the Settings Email dialog reports
+  that the address cannot be changed there rather than offering a second one.
 - Email verification is mandatory. An unverified account cannot log in.
 - Google login is optional. Buttons appear only when both
   `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set.
@@ -367,7 +377,13 @@ one-off notice.
 | `/listings/<uuid>/delete/` | `listing_delete` | GET, POST | Owner | `listings/listing_confirm_delete.html` |
 | `/accounts/` | `profile` | GET, POST | Signed in | `accounts/accounts.html` |
 | `/accounts/become-farmer/` | `become_farmer` | POST | Signed in | Redirects to `profile` |
-| `/accounts/username/` | `username_change` | GET, POST | Signed in | `accounts/username_change.html` |
+| `/accounts/username/` | `username_change` | GET, POST | Signed in | `accounts/username_change.html`, or `accounts/_username_dialog.html` for htmx |
+| `/accounts/security/email/` | `security_email` | GET, POST | Signed in | `accounts/_security_email.html` (htmx only) |
+| `/accounts/security/password/` | `security_password` | GET, POST | Signed in | `accounts/_security_password.html` (htmx only) |
+| `/accounts/security/google/` | `security_google` | GET, POST | Signed in | `accounts/_security_google.html` (htmx only) |
+| `/accounts/security/email/change/` | `security_email_change` | GET, POST | Signed in | `accounts/_email_change.html` (htmx only) |
+| `/accounts/email-change/<token>/` | `security_email_confirm` | GET | Public; the token is the proof | Redirects to `profile?tab=settings` |
+| `/accounts/security/card/` | `security_card` | GET | Signed in | `accounts/_profile_settings.html` fragment |
 | `/accounts/social/<provider>/start/<role>/` | `social_signup_start` | GET | Public | Redirects to provider |
 | `/chat/` | `chat` | GET | Signed in | `chat/inbox.html` |
 | `/chat/start/<listing-uuid>/` | `chat_start` | POST | Buyer, not the owner | Redirects to `chat_thread` |
@@ -846,6 +862,60 @@ Avatar include:
 ```django
 {% include 'partials/avatar.html' with avatar_user=user %}
 ```
+
+### Changing the sign-in email
+
+`security_email_change` renders the steps into `#email-change` inside the Email
+dialog; nothing about the account changes until the mailed link is opened.
+
+1. **Warning** — names the address being replaced.
+2. **Code** — a 6-digit code is emailed to the current address (hashed in the
+   cache, 10 minutes, 5 attempts, resend throttled through
+   `config.throttling.allow` under the `email-change` scope). A correct code
+   marks the session for 10 minutes.
+3. **New address** — refused without that marker, and refused when the address
+   is invalid, unchanged, or already in use.
+4. **Sent** — a random single-use token (1 hour) is cached with the user and
+   the new address, and its URL is emailed to the new address.
+
+`security_email_confirm` swaps `user.email` and the single `EmailAddress` row in
+one transaction after locking the user and re-checking the address is still
+free; a taken address rolls everything back and leaves the verified address in
+place. It then emails the old address that it was replaced, and redirects to
+`?tab=settings` with a flash. The link works without a session, because it is
+the proof of the new mailbox, and a replayed token changes nothing.
+
+### Settings dialogs — Email, Username, Password, Google
+
+The Security rows on `?tab=settings` open dialogs instead of leaving the page.
+Each `Change` link keeps its `href` to the full page and adds `hx-get` into one
+of three empty `<dialog>` elements in `accounts/accounts.html`; without
+JavaScript the link simply navigates, which is why the allauth pages and
+`accounts/username_change.html` stay.
+
+| Path | URL name | Renders |
+| --- | --- | --- |
+| `/accounts/security/email/` | `security_email` | `SecurityEmailView`, an allauth `EmailView` subclass with our fragment template |
+| `/accounts/security/password/` | `security_password` | `PasswordChangeView` / `PasswordSetView` subclass, chosen by `has_usable_password()` |
+| `/accounts/security/google/` | `security_google` | `SecurityConnectionsView`, an allauth `ConnectionsView` subclass |
+| `/accounts/security/card/` | `security_card` | `_profile_settings.html` alone |
+
+The dialogs are htmx-only: a request without `HX-Request: true` redirects to
+the full allauth page, so nothing renders a bare fragment by accident.
+Responses:
+
+- invalid POST: the fragment again with the bound form and errors, status 200;
+- saved username or password: `204` with `X-Flash-Message`,
+  `X-Flash-Level`, and `HX-Trigger: security-done` (the script closes the
+  dialog);
+- email add / make primary / re-send / remove: the refreshed address list with
+  `HX-Trigger: security-changed`, because that dialog stays open.
+
+`#security-card` re-fetches itself through `hx-trigger` on either event, so the
+handle, email, and password rows stay accurate. `security-dialogs.js` only
+opens, focuses, and closes the dialogs; `flash.js` already renders the header
+messages. Subclassing allauth binds to its `template_name` and `post()`; an
+upgrade that changes them fails the dialog tests, not the pages.
 
 ### Change username — `/accounts/username/`
 
