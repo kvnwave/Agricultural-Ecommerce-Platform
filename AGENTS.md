@@ -583,10 +583,12 @@ Anatomy, top to bottom:
   idempotent. Anonymous visitors get an equivalent round heart link to
   `account_login` whose `next` is the listing detail page.
 - A footer row, separated by a `border-t`, with the seller avatar
-  (`partials/avatar.html` with `avatar_class='h-6 w-6'`) and an "N saves"
-  count. The count span is `data-listing-saves="<public_id>"` with
-  `aria-live="polite"`, so the like script can rewrite it from the htmx
-  response; the `<article>` carries `data-listing-card` for the same reason.
+  (`partials/avatar.html` with `avatar_class='h-6 w-6'`) and a save count,
+  pluralized with `{{ listing.likes_total }} save{{ listing.likes_total|pluralize }}`
+  ("0 saves", "1 save", "2 saves") like the other counts in the app. The
+  count span is `data-listing-saves="<public_id>"` with `aria-live="polite"`,
+  so the like script can rewrite it from the htmx response; the `<article>`
+  carries `data-listing-card` for the same reason.
   The restock note is not body content: it lives in the cover's sold-out
   strip, so every card's body and footer are identical whether or not it has
   a note.
@@ -706,11 +708,13 @@ heart style; the detail page omits the field and gets the full pill. Both
 variants contain the `♥ Saved`/`♡ Save` strings the tests assert.
 
 The form also carries `data-listing-like`, `data-listing-id`,
-`data-likes-total`, and `data-liked`. The htmx swap replaces only the form, so
-`static/js/listing-likes.js` copies the response's `data-likes-total` into
+`data-likes-total`, `data-likes-label`, and `data-liked`. The htmx swap
+replaces only the form, so `static/js/listing-likes.js` copies the response's
+`data-likes-label` (the server-pluralized footer text, e.g. "1 save") into
 every `[data-listing-saves="<public_id>"]` on the page (the card footer), and
-into the card footer of other open tabs through a `BroadcastChannel`. Without
-the script the count updates on the next page load, as before.
+into the card footer of other open tabs through a `BroadcastChannel`. The
+script never builds "N saves" itself, so pluralization lives in the template
+only. Without the script the count updates on the next page load, as before.
 
 ### Saved listings — `/listings/liked/`
 

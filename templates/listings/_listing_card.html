@@ -119,7 +119,7 @@
           {% include 'partials/avatar.html' with avatar_user=listing.farmer avatar_class='h-6 w-6' %}
           <a href="{% url 'farmer_profile' listing.farmer.username %}" class="truncate text-xs text-mute hover:text-leaf-deep">{{ listing.farmer.profile.public_name }}</a>
         </span>
-        <span class="shrink-0 text-xs text-mute" data-listing-saves="{{ listing.public_id }}" aria-live="polite">{{ listing.likes_total }} saves</span>
+        <span class="shrink-0 text-xs text-mute" data-listing-saves="{{ listing.public_id }}" aria-live="polite">{{ listing.likes_total }} save{{ listing.likes_total|pluralize }}</span>
       </div>
     </div>
 

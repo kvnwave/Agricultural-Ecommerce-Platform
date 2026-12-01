@@ -69,7 +69,7 @@
           {% if listing.is_sold_out %}Sold out{% else %}Stock {{ listing.stock_quantity|floatformat:"-2" }} {{ listing.get_unit_display }}{% endif %}
         </span>
         <span class="shrink-0 whitespace-nowrap rounded-full border border-mist bg-mist px-2.5 py-0.5 text-[11px] font-medium text-mute">
-          {{ listing.likes_total }} saves
+          {{ listing.likes_total }} save{{ listing.likes_total|pluralize }}
         </span>
       </div>
 

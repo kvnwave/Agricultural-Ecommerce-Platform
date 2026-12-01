@@ -2,7 +2,9 @@
 // grid.
 //
 // The like control is an htmx form that swaps only itself, so the card footer
-// count ("N saves") is carried over from the fresh partial. The saved page's
+// label ("1 save" / "2 saves") is carried over from the fresh partial's
+// `data-likes-label`. The script never builds that text itself, so the server
+// stays the only place that pluralizes. The saved page's
 // grid is server-rendered: after a toggle it is refetched as a fragment, so
 // the server still decides which cards, which page and which empty state.
 //
@@ -48,15 +50,14 @@
     );
   }
 
-  function updateSaves(id, total) {
-    if (typeof total !== "number" || isNaN(total)) {
+  function updateSaves(id, label) {
+    if (typeof label !== "string" || !label) {
       return;
     }
-    var text = total + " saves";
     document
       .querySelectorAll('[data-listing-saves="' + id + '"]')
       .forEach(function (node) {
-        node.textContent = text;
+        node.textContent = label;
       });
   }
 
@@ -112,12 +113,12 @@
       });
   }
 
-  function broadcast(id, total, liked) {
+  function broadcast(id, label, liked) {
     if (!channel) {
       return;
     }
     try {
-      channel.postMessage({ listingId: id, total: total, liked: liked });
+      channel.postMessage({ listingId: id, label: label, liked: liked });
     } catch (error) {
       channel = null;
     }
@@ -145,10 +146,10 @@
     if (!form) {
       return;
     }
-    var total = Number(form.getAttribute("data-likes-total"));
+    var label = form.getAttribute("data-likes-label");
     var liked = form.getAttribute("data-liked") === "1";
 
-    updateSaves(id, total);
+    updateSaves(id, label);
 
     // On the saved page every card is saved, so an unsaved result means this
     // card no longer belongs in the grid.
@@ -158,7 +159,7 @@
       focusInSavedRegion = false;
     }
 
-    broadcast(id, total, liked);
+    broadcast(id, label, liked);
   });
 
   if (channel) {
@@ -167,7 +168,7 @@
       if (!data.listingId) {
         return;
       }
-      updateSaves(data.listingId, data.total);
+      updateSaves(data.listingId, data.label);
       // Another tab saved or removed a listing: re-read the saved grid so a
       // save made there appears here without a reload.
       if (savedRegion()) {

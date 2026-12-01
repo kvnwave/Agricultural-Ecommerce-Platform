@@ -1594,6 +1594,16 @@ class ListingViewTests(TestCase):
         self.assertContains(response, self.listing.title)
         self.assertNotContains(response, other_listing.title)
 
+    def test_my_listings_pluralizes_a_single_save(self):
+        ListingLike.objects.create(user=self.buyer, listing=self.listing)
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(reverse("my_listings"))
+
+        html = response.content.decode()
+        self.assertNotIn("1 saves", html)
+        self.assertRegex(html, r"\b1 save\b")
+
     def test_my_listings_does_not_render_template_comments(self):
         self.client.force_login(self.farmer)
 
@@ -1846,6 +1856,25 @@ class ListingBrowseTests(TestCase):
             f'data-listing-id="{self.active.public_id}"',
         )
         self.assertContains(response, 'data-likes-total="1"')
+
+    def test_browse_card_pluralizes_a_single_save(self):
+        liker = create_farmer("browse-single-save")
+        ListingLike.objects.create(user=liker, listing=self.active)
+        # Signed in, so the card renders the like form that carries the label.
+        self.client.force_login(liker)
+
+        response = self.client.get(reverse("listings"))
+
+        html = response.content.decode()
+        self.assertNotIn("1 saves", html)
+        self.assertRegex(html, r"\b1 save\b")
+        # The script copies this label instead of rebuilding "N saves" itself.
+        self.assertIn('data-likes-label="1 save"', html)
+
+    def test_browse_card_keeps_the_plural_with_no_saves(self):
+        response = self.client.get(reverse("listings"))
+
+        self.assertContains(response, "0 saves")
 
     def test_search_matches_title_description_and_category(self):
         cases = (
