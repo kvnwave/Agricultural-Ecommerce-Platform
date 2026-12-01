@@ -130,7 +130,15 @@ Use `python manage.py createsuperuser` for staff access.
 
 ### Database and storage
 
-- Local development uses `sqlite:///db.sqlite3`.
+- The database is whatever `.env` names. `sqlite:///db.sqlite3` works fully
+  offline; a Supabase `DATABASE_URL` makes a local `runserver` show the
+  deployment's data, and in that combination `DEBUG` installs
+  `config.local_db_guard`, which refuses POST, PUT, PATCH and DELETE until
+  `LOCAL_DB_WRITES=1` is set, so a stray click cannot change the shared
+  database. Management commands are not covered by that guard. **Tests never
+  follow this choice:** `config.settings_test` pins SQLite, because Django's
+  test runner creates and drops a test database and Supabase will not hand one
+  out.
 - Production uses Supabase's transaction pooler (port 6543) for the web
   process. Schema commands use `config.settings_direct` and `DIRECT_URL`
   (direct or session connection, port 5432):
@@ -159,6 +167,11 @@ Use `python manage.py createsuperuser` for staff access.
 | `listings/data/public_markets.csv.gz` | OpenStreetMap public markets, loaded by `import_public_markets` |
 | `listings/management/commands/import_psgc.py` | Idempotent PSGC loader for `PhilippinePlace` |
 | `listings/management/commands/import_public_markets.py` | Idempotent market snapshot loader; `--fetch --save` refreshes it from Overpass |
+| `listings/management/commands/seed_demo_listings.py` | Demo farmer (`demo-farmer@example.com`) with eight sample listings and real produce photos; `--drawn-photos` draws them instead; `delete_demo_listings` removes them |
+| `listings/management/commands/seed_simulation.py` | 50 simulated farms (`@sim.example.com`) with one listing each, Filipino display names, randomuser.me portraits and a real produce photo per listing; `--count`, `--keep`, `--no-avatars`, `--drawn-photos` |
+| `listings/management/commands/delete_simulation_data.py` | Deletes only the `@sim.example.com` accounts and their listings, photos and profiles; `--dry-run` reports first |
+| `listings/demo_photos.py` | Product photo for a seed listing: the lead image of the produce's Wikipedia article, its licence recorded, with a drawn card as the fallback |
+| `listings/data/demo_photo_credits.json` | Attribution for every Commons file the seed commands stored (author, licence, file page) |
 | `chat/` | Conversations, messages, WebSocket consumer, inbox and thread views |
 | `notifications/` | In-app notifications, email outbox, and delivery command |
 | `reviews/` | Ratings tied to an accepted offer; `Follow` itself lives in `accounts/` |
