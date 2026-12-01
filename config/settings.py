@@ -350,6 +350,39 @@ DATABASES = {
     "default": database_config(DATABASE_URL, ssl_require=DB_SSL_REQUIRE),
 }
 
+# A local server pointed at the shared Supabase database shows the same data as
+# the preview, but a stray click would also edit what other people are
+# browsing. Writes are therefore refused in that combination unless they are
+# enabled deliberately with LOCAL_DB_WRITES=1. SQLite development and any
+# DEBUG=False deployment are untouched.
+REMOTE_DATABASE = "sqlite" not in DATABASE_URL and (
+    "supabase.co" in DATABASE_URL or "supabase.com" in DATABASE_URL
+)
+LOCAL_DB_WRITES = env_bool("LOCAL_DB_WRITES")
+LOCAL_READ_ONLY = DEBUG and REMOTE_DATABASE and not LOCAL_DB_WRITES
+
+if LOCAL_READ_ONLY:
+    MIDDLEWARE.insert(
+        0, "config.local_db_guard.LocalDatabaseWriteGuardMiddleware"
+    )
+
+if DEBUG and REMOTE_DATABASE:
+    import logging
+
+    if LOCAL_DB_WRITES:
+        logging.getLogger("config.settings").warning(
+            "DATABASE: writes are ENABLED against the shared Supabase database "
+            "(%s). Anything done here changes the deployment.",
+            DATABASE_URL.split("@")[-1],
+        )
+    else:
+        logging.getLogger("config.settings").warning(
+            "DATABASE: read-only local mode against the shared Supabase database "
+            "(%s). POST, PUT, PATCH and DELETE are refused; set "
+            "LOCAL_DB_WRITES=1 to allow them.",
+            DATABASE_URL.split("@")[-1],
+        )
+
 # Channels. Redis is needed only when more than one process serves sockets;
 # a single process works with the in-memory layer, so local dev needs no Redis.
 # In DEBUG an unreachable Redis falls back to memory, so a stale REDIS_URL in
