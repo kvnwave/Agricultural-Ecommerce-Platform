@@ -1,0 +1,68 @@
+{% extends "socialaccount/base_manage.html" %}
+{% load socialaccount %}
+{% comment %}
+  Connected accounts, reached from the Security section. This overrides
+  allauth's unstyled element markup with the marketplace card; the account
+  values still come from `form.fields.account.choices`, and each row posts the
+  same `account` field the allauth view removes. Expects `form`
+  (DisconnectForm).
+{% endcomment %}
+
+{% block head_title %}Connected accounts{% endblock head_title %}
+
+{% block content %}
+  <main class="mx-auto max-w-3xl px-4 py-8">
+    <a href="{% url 'profile' %}?tab=settings" class="text-sm text-leaf-deep underline hover:text-leaf">
+      Back to Security
+    </a>
+
+    <section class="mt-3 rounded-2xl border border-mist bg-paper p-6 shadow-sm">
+      <h1 class="text-h5 font-semibold text-ink">Connected accounts</h1>
+      <p class="mt-1 text-sm text-ink/70">
+        The sign-in methods linked to this account.
+      </p>
+
+      {% if form.accounts %}
+        <ul class="mt-4 divide-y divide-mist">
+          {% for acc in form.fields.account.choices %}
+            {% with account=acc.0.instance.get_provider_account %}
+              <li class="flex flex-wrap items-center justify-between gap-3 py-3">
+                <div class="min-w-0">
+                  <p class="text-sm font-semibold text-ink">{{ account.get_brand.name }}</p>
+                  <p class="truncate text-sm text-mute" title="{{ account }}">{{ account }}</p>
+                </div>
+                <form method="post" action="{% url 'socialaccount_connections' %}">
+                  {% csrf_token %}
+                  <input type="hidden" name="account" value="{{ acc.0.instance.pk }}">
+                  <button type="submit"
+                          class="shrink-0 rounded-xl border border-mist px-4 py-2 text-sm font-semibold text-ink transition hover:border-red-600 hover:text-red-600">
+                    Remove
+                  </button>
+                </form>
+              </li>
+            {% endwith %}
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="mt-4 rounded-xl border border-dashed border-mist px-4 py-6 text-center text-sm text-mute">
+          No third-party accounts are connected to this account yet.
+        </p>
+      {% endif %}
+
+      {% get_providers as socialaccount_providers %}
+      {% if socialaccount_providers %}
+        <div class="mt-6 border-t border-mist pt-5">
+          <h2 class="text-sm font-semibold text-ink">Add an account</h2>
+          <div class="mt-3 flex flex-wrap gap-2">
+            {% for provider in socialaccount_providers %}
+              <a href="{% provider_login_url provider.id process='connect' %}"
+                 class="rounded-xl border border-mist px-4 py-2 text-sm font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
+                Connect {{ provider.name }}
+              </a>
+            {% endfor %}
+          </div>
+        </div>
+      {% endif %}
+    </section>
+  </main>
+{% endblock content %}

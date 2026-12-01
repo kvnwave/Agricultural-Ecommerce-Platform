@@ -1,10 +1,12 @@
 import io
+import re
 import shutil
 import tempfile
 from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
+from urllib.parse import urlparse
 
 from allauth.account.models import EmailAddress
 from allauth.core import context as allauth_context
@@ -20,10 +22,12 @@ from django.contrib.messages.api import add_message
 from django.contrib.messages.storage.cookie import CookieStorage
 from django.template.loader import render_to_string
 from django.core import mail
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import IntegrityError, transaction
+from django.http import HttpResponseRedirect
 from django.test import RequestFactory, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -992,6 +996,72 @@ class AvatarTests(TestCase):
         self.assertTrue(self.user.profile.avatar)
         self.assertTrue(Path(self.user.profile.avatar.path).exists())
 
+    def test_edit_dialog_shows_no_current_file_text(self):
+        """The photo controls must not print the stored filename or a Clear box."""
+
+        self.user.profile.avatar.save("me.png", ContentFile(image_bytes()))
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse("profile"), {"tab": "settings", "edit": "1"}
+        )
+
+        body = response.content.decode()
+        self.assertNotIn("Currently:", body)
+        self.assertNotIn("id_avatar-clear", body)
+        self.assertNotIn("id_cover-clear", body)
+
+    def test_profile_view_uploads_a_cover_photo(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse("profile"),
+            {
+                "cover": SimpleUploadedFile(
+                    "cover.png", image_bytes(), content_type="image/png"
+                )
+            },
+        )
+
+        self.assertRedirects(response, reverse("profile"))
+        self.user.profile.refresh_from_db()
+        self.assertTrue(self.user.profile.cover)
+
+        page = self.client.get(reverse("profile"))
+        self.assertContains(page, self.user.profile.cover.url)
+
+    def test_cover_photo_can_be_removed(self):
+        profile = self.user.profile
+        profile.cover.save("cover.png", ContentFile(image_bytes()))
+        name = profile.cover.name
+        storage = profile.cover.storage
+
+        self.client.force_login(self.user)
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                reverse("profile"), {"remove_cover": "on"}
+            )
+
+        self.assertRedirects(response, reverse("profile"))
+        profile.refresh_from_db()
+        self.assertFalse(profile.cover)
+        self.assertFalse(storage.exists(name))
+
+    def test_profile_view_rejects_an_oversized_cover(self):
+        self.client.force_login(self.user)
+        oversized = SimpleUploadedFile(
+            "huge.png",
+            image_bytes() + b"0" * (5 * 1024 * 1024),
+            content_type="image/png",
+        )
+
+        response = self.client.post(reverse("profile"), {"cover": oversized})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Choose an image smaller than 5 MB.")
+        self.user.profile.refresh_from_db()
+        self.assertFalse(self.user.profile.cover)
+
     def test_replacing_avatar_refreshes_the_cached_url(self):
         profile = self.user.profile
         self.assertEqual(profile.avatar_url, "")
@@ -1042,7 +1112,7 @@ class AvatarTests(TestCase):
         old_name = profile.avatar.name
         storage = profile.avatar.storage
 
-        form = ProfileForm(data={"avatar-clear": "on"}, instance=profile)
+        form = ProfileForm(data={"remove_avatar": "on"}, instance=profile)
 
         self.assertTrue(form.is_valid())
         with self.captureOnCommitCallbacks(execute=True):
@@ -1260,6 +1330,87 @@ class AvatarTests(TestCase):
         self.assertEqual(
             self.user.profile.public_name, "Santos Family Farm"
         )
+
+    def test_settings_tab_keeps_the_edit_dialog_closed(self):
+        """Opening the Security tab must not pop the profile modal."""
+
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("profile"), {"tab": "settings"})
+
+        body = response.content.decode()
+        self.assertEqual(body.count('id="id_display_name"'), 1)
+        self.assertNotIn("profile-dialog--static", body)
+        self.assertNotRegex(body, r"<dialog[^>]*\sopen\b")
+
+    def test_edit_link_renders_the_edit_dialog_open(self):
+        """`&edit=1` is the no-JavaScript path to the one profile form."""
+
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse("profile"), {"tab": "settings", "edit": "1"}
+        )
+
+        body = response.content.decode()
+        self.assertIn("profile-dialog--static", body)
+        self.assertRegex(body, r"<dialog[^>]*\sopen\b")
+        self.assertEqual(body.count('id="id_display_name"'), 1)
+        # One form, and it lives inside the dialog rather than beside it.
+        self.assertLess(
+            body.index('id="edit-profile"'), body.index('id="id_display_name"')
+        )
+
+    def test_failed_save_reopens_the_edit_dialog(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            reverse("profile"),
+            {
+                "avatar": SimpleUploadedFile(
+                    "notes.txt", b"not an image", content_type="text/plain"
+                )
+            },
+        )
+
+        body = response.content.decode()
+        self.assertEqual(response.status_code, 200)
+        self.assertRegex(body, r"<dialog[^>]*\sopen\b")
+
+    def test_security_tab_shows_the_account_facts(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("profile"), {"tab": "settings"})
+
+        body = response.content.decode()
+        self.assertIn("Security", body)
+        self.assertIn(self.user.email, body)
+        self.assertIn(f"@{self.user.username}", body)
+        self.assertIn("Two-factor authentication", body)
+        self.assertIn('href="' + reverse("account_change_password") + '"', body)
+        self.assertIn(reverse("account_email"), body)
+
+    @override_settings(
+        SOCIALACCOUNT_PROVIDERS={
+            "google": {"APP": {"client_id": "test", "secret": "test"}}
+        }
+    )
+    def test_security_tab_offers_google_connect_for_email_accounts(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("profile"), {"tab": "settings"})
+
+        body = response.content.decode()
+        self.assertIn("Connect Google", body)
+        self.assertIn("process=connect", body)
+
+    @override_settings(SOCIALACCOUNT_PROVIDERS={})
+    def test_security_tab_hides_google_without_credentials(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("profile"), {"tab": "settings"})
+
+        self.assertNotContains(response, "Connect Google")
 
 
 class RoleUpgradeTests(TestCase):
@@ -1591,3 +1742,416 @@ class AuthShellMessageTests(TestCase):
         # Nothing above depends on the script: the `js` class only exists once
         # flash.js runs, and it is the only thing that reveals the buttons.
         self.assertNotIn('class="js"', html)
+
+
+class SecurityDialogTests(TestCase):
+    """The Settings rows open dialogs; the full pages stay as the no-JS path."""
+
+    password = "temporary-pass-1"
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            "buyer", email="buyer@example.com", password=self.password
+        )
+        EmailAddress.objects.create(
+            user=self.user, email=self.user.email, verified=True, primary=True
+        )
+        self.client.force_login(self.user)
+
+    def htmx(self):
+        return {"HX-Request": "true"}
+
+    def test_settings_tab_holds_the_three_security_dialogs(self):
+        response = self.client.get(reverse("profile"), {"tab": "settings"})
+
+        self.assertContains(response, 'id="security-email"')
+        self.assertContains(response, 'id="security-username"')
+        self.assertContains(response, 'id="security-password"')
+        self.assertContains(response, 'data-security-dialog="security-email"')
+        self.assertContains(response, "js/security-dialogs.js")
+
+    def test_email_dialog_renders_the_fragment_only(self):
+        response = self.client.get(reverse("security_email"), headers=self.htmx())
+
+        self.assertEqual(response.status_code, 200)
+        body = response.content.decode()
+        self.assertIn("buyer@example.com", body)
+        self.assertIn("This is the address you sign in with.", body)
+        self.assertNotIn("<html", body)
+
+    def test_only_one_email_address_is_allowed(self):
+        response = self.client.get(reverse("security_email"), headers=self.htmx())
+
+        self.assertNotContains(response, 'name="action_add"')
+        self.assertNotContains(response, 'name="action_remove"')
+        self.assertContains(response, "Change email")
+
+    def test_email_dialog_without_htmx_goes_to_the_full_page(self):
+        response = self.client.get(reverse("security_email"))
+
+        self.assertRedirects(
+            response, reverse("account_email"), fetch_redirect_response=False
+        )
+
+    def test_a_second_address_is_refused(self):
+        response = self.client.post(
+            reverse("security_email"),
+            {"action_add": "", "email": "second@example.com"},
+            headers=self.htmx(),
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "field-error")
+        self.assertEqual(EmailAddress.objects.filter(user=self.user).count(), 1)
+
+    def test_password_dialog_shows_the_change_form(self):
+        response = self.client.get(reverse("security_password"), headers=self.htmx())
+
+        self.assertContains(response, 'name="oldpassword"')
+        self.assertContains(response, "Change password")
+
+    def test_password_dialog_sets_a_password_for_a_google_only_account(self):
+        self.user.set_unusable_password()
+        self.user.save(update_fields=["password"])
+        # Clearing the password rotates the session hash, which signs the
+        # client out; sign back in as the Google-only account.
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("security_password"), headers=self.htmx())
+
+        self.assertEqual(
+            response.status_code, 200, response.headers.get("Location")
+        )
+        self.assertContains(response, "Set a password")
+        self.assertContains(response, 'name="password1"')
+        self.assertNotContains(response, 'name="oldpassword"')
+
+    def test_changing_the_password_answers_with_a_flash_and_closes(self):
+        response = self.client.post(
+            reverse("security_password"),
+            {
+                "oldpassword": self.password,
+                "password1": "brand-new-pass-2",
+                "password2": "brand-new-pass-2",
+            },
+            headers=self.htmx(),
+        )
+
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(response.headers["HX-Trigger"], "security-done")
+        self.assertEqual(response.headers["X-Flash-Level"], "success")
+        self.assertIn("Password", response.headers["X-Flash-Message"])
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.check_password("brand-new-pass-2"))
+
+    def test_username_dialog_renders_the_fragment_only(self):
+        response = self.client.get(reverse("username_change"), headers=self.htmx())
+
+        self.assertContains(response, 'name="username"')
+        self.assertNotContains(response, "<html")
+
+    def test_changing_the_username_answers_with_a_flash_and_closes(self):
+        response = self.client.post(
+            reverse("username_change"),
+            {"username": "fresh_handle"},
+            headers=self.htmx(),
+        )
+
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(response.headers["HX-Trigger"], "security-done")
+        self.assertIn("username was updated", response.headers["X-Flash-Message"])
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.username, "fresh_handle")
+
+    def test_an_invalid_username_re_renders_the_dialog_with_the_error(self):
+        response = self.client.post(
+            reverse("username_change"), {"username": "x"}, headers=self.htmx()
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "field-error")
+        self.assertNotContains(response, "<html")
+
+    def test_every_dialog_form_posts_through_htmx_with_a_csrf_token(self):
+        SocialAccount.objects.create(
+            user=self.user, provider="google", uid="google-1", extra_data={}
+        )
+
+        for name, target in (
+            ("security_password", "#security-password"),
+            ("username_change", "#security-username"),
+            ("security_google", "#security-google"),
+        ):
+            with self.subTest(name=name):
+                response = self.client.get(reverse(name), headers=self.htmx())
+                self.assertContains(response, "csrfmiddlewaretoken")
+                self.assertContains(response, f'hx-target="{target}"')
+
+        # One verified address leaves nothing to submit in the email dialog.
+        email = self.client.get(reverse("security_email"), headers=self.htmx())
+        self.assertNotContains(email, "<form")
+
+    def test_google_dialog_lists_the_connected_account(self):
+        SocialAccount.objects.create(
+            user=self.user, provider="google", uid="google-1", extra_data={}
+        )
+
+        response = self.client.get(reverse("security_google"), headers=self.htmx())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Connected accounts")
+        self.assertContains(response, 'name="account"')
+        self.assertNotContains(response, "<html")
+
+    @override_settings(
+        SOCIALACCOUNT_PROVIDERS={
+            "google": {"APP": {"client_id": "test", "secret": "test"}}
+        }
+    )
+    def test_removing_the_google_account_disconnects_it(self):
+        # allauth's DisconnectForm resolves the provider app before removing
+        # the row, so the test supplies the credentials CI does not have.
+        account = SocialAccount.objects.create(
+            user=self.user, provider="google", uid="google-1", extra_data={}
+        )
+
+        response = self.client.post(
+            reverse("security_google"), {"account": account.pk}, headers=self.htmx()
+        )
+
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(response.headers["HX-Trigger"], "security-done")
+        self.assertFalse(SocialAccount.objects.filter(pk=account.pk).exists())
+
+    @override_settings(
+        SOCIALACCOUNT_PROVIDERS={
+            "google": {"APP": {"client_id": "test", "secret": "test"}}
+        }
+    )
+    def test_the_security_card_opens_google_management_in_the_dialog(self):
+        SocialAccount.objects.create(
+            user=self.user, provider="google", uid="google-1", extra_data={}
+        )
+
+        response = self.client.get(reverse("profile"), {"tab": "settings"})
+
+        self.assertContains(response, 'id="security-google"')
+        self.assertContains(response, 'data-security-dialog="security-google"')
+
+    def test_security_card_fragment_carries_the_current_facts(self):
+        response = self.client.get(reverse("security_card"))
+
+        self.assertContains(response, "@buyer")
+        self.assertContains(response, "buyer@example.com")
+        self.assertNotContains(response, "<html")
+
+    def test_the_full_pages_still_serve_without_javascript(self):
+        for name in ("account_email", "account_change_password", "username_change"):
+            with self.subTest(name=name):
+                self.assertEqual(self.client.get(reverse(name)).status_code, 200)
+
+    def test_a_reauthentication_redirect_is_followed_not_swapped(self):
+        from .views import _redirect_to_reauthentication
+
+        response = _redirect_to_reauthentication(
+            HttpResponseRedirect("/accounts/reauthenticate/?next=/accounts/")
+        )
+
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(
+            response["HX-Redirect"], "/accounts/reauthenticate/?next=/accounts/"
+        )
+
+    def test_an_ordinary_redirect_is_left_alone(self):
+        from .views import _redirect_to_reauthentication
+
+        response = HttpResponseRedirect("/accounts/email/")
+
+        self.assertIs(_redirect_to_reauthentication(response), response)
+
+
+class EmailChangeTests(TestCase):
+    """Code for the address on file, then a link for the new one."""
+
+    password = "temporary-pass-1"
+
+    def setUp(self):
+        cache.clear()
+        mail.outbox.clear()
+        self.user = User.objects.create_user(
+            "buyer", email="buyer@example.com", password=self.password
+        )
+        EmailAddress.objects.create(
+            user=self.user, email=self.user.email, verified=True, primary=True
+        )
+        self.client.force_login(self.user)
+
+    def htmx(self):
+        return {"HX-Request": "true"}
+
+    def post_change(self, **data):
+        return self.client.post(
+            reverse("security_email_change"), data, headers=self.htmx()
+        )
+
+    def code_sent(self):
+        return re.search(r"\b(\d{6})\b", mail.outbox[-1].body).group(1)
+
+    def reach_the_new_address_step(self):
+        self.post_change(step="send-code")
+        self.post_change(step="verify-code", code=self.code_sent())
+
+    def request_new_address(self, email="new@example.com"):
+        self.reach_the_new_address_step()
+        return self.post_change(step="request-new", email=email)
+
+    def link_from_email(self):
+        body = mail.outbox[-1].body
+        return re.search(r"https?://\S+", body).group(0)
+
+    def test_the_change_steps_carry_a_csrf_token(self):
+        warning = self.client.get(
+            reverse("security_email_change"), {"step": "warn"}, headers=self.htmx()
+        )
+        self.assertContains(warning, "csrfmiddlewaretoken")
+
+        self.post_change(step="send-code")
+        wrong = "111111" if self.code_sent() != "111111" else "222222"
+        code_step = self.post_change(step="verify-code", code=wrong)
+        self.assertContains(code_step, "csrfmiddlewaretoken")
+
+    def test_the_warning_names_the_address_it_replaces(self):
+        response = self.client.get(
+            reverse("security_email_change"), {"step": "warn"}, headers=self.htmx()
+        )
+
+        self.assertContains(response, "Changing your email address will replace it.")
+        self.assertContains(response, "buyer@example.com")
+
+    def test_requesting_a_code_emails_the_current_address(self):
+        response = self.post_change(step="send-code")
+
+        self.assertContains(response, "6-digit code")
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(mail.outbox[0].to, ["buyer@example.com"])
+        self.assertRegex(mail.outbox[0].body, r"\b\d{6}\b")
+        # The address in the notice is masked, not printed in full.
+        self.assertContains(response, "b***r@example.com")
+        self.assertNotContains(response, "buyer@example.com")
+
+    def test_the_code_step_shows_the_resend_countdown(self):
+        response = self.post_change(step="send-code")
+
+        self.assertContains(response, 'data-resend-countdown="60"')
+        self.assertContains(response, "Send a new code in 60s")
+
+    def test_a_resend_within_a_minute_is_refused(self):
+        self.post_change(step="send-code")
+
+        response = self.post_change(step="send-code")
+
+        self.assertContains(response, "Wait")
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_the_sent_step_masks_the_new_address(self):
+        response = self.request_new_address("new@example.com")
+
+        self.assertContains(response, "n*w@example.com")
+        self.assertNotContains(response, "new@example.com")
+
+    def test_a_wrong_code_stays_on_the_code_step(self):
+        self.post_change(step="send-code")
+        wrong = "111111" if self.code_sent() != "111111" else "222222"
+
+        response = self.post_change(step="verify-code", code=wrong)
+
+        self.assertContains(response, "That code is not right.")
+        self.assertNotContains(response, "New email address")
+
+    def test_the_code_step_refuses_without_a_requested_code(self):
+        response = self.post_change(step="verify-code", code="123456")
+
+        self.assertContains(response, "That code expired.")
+        self.assertNotContains(response, "New email address")
+
+    def test_the_right_code_opens_the_new_address_step(self):
+        self.reach_the_new_address_step()
+
+        response = self.client.get(
+            reverse("security_email_change"), headers=self.htmx()
+        )
+
+        self.assertContains(response, "New email address")
+        self.assertContains(response, 'name="email"')
+
+    def test_the_new_address_step_needs_the_code_first(self):
+        response = self.post_change(step="request-new", email="new@example.com")
+
+        self.assertContains(response, "Confirm the code we sent")
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_a_taken_address_is_refused(self):
+        User.objects.create_user(
+            "other", email="taken@example.com", password=self.password
+        )
+
+        response = self.request_new_address("taken@example.com")
+
+        self.assertContains(response, "already in use")
+        # Only the code was sent; no confirmation link went out.
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_the_link_swaps_the_single_address_and_tells_the_old_one(self):
+        self.request_new_address()
+        link = self.link_from_email()
+
+        self.client.logout()
+        response = self.client.get(urlparse(link).path)
+
+        self.assertRedirects(
+            response,
+            reverse("profile") + "?tab=settings",
+            fetch_redirect_response=False,
+        )
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "new@example.com")
+        address = EmailAddress.objects.get(user=self.user)
+        self.assertEqual(address.email, "new@example.com")
+        self.assertTrue(address.verified)
+        self.assertTrue(address.primary)
+        self.assertEqual(EmailAddress.objects.filter(user=self.user).count(), 1)
+        self.assertEqual(mail.outbox[-1].to, ["buyer@example.com"])
+        self.assertIn("changed to new@example.com", mail.outbox[-1].body)
+
+    def test_a_replayed_link_changes_nothing(self):
+        self.request_new_address()
+        path = urlparse(self.link_from_email()).path
+        self.client.get(path)
+
+        self.client.get(path)
+
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "new@example.com")
+        self.assertEqual(EmailAddress.objects.filter(user=self.user).count(), 1)
+
+    def test_a_failed_swap_leaves_the_verified_address_in_place(self):
+        self.request_new_address()
+        path = urlparse(self.link_from_email()).path
+        # Someone claims the address between asking for the link and opening it.
+        User.objects.create_user(
+            "squatter", email="new@example.com", password=self.password
+        )
+
+        response = self.client.get(path)
+
+        self.assertRedirects(
+            response,
+            reverse("profile") + "?tab=settings",
+            fetch_redirect_response=False,
+        )
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "buyer@example.com")
+        address = EmailAddress.objects.get(user=self.user)
+        self.assertEqual(address.email, "buyer@example.com")
+        self.assertTrue(address.verified)
+        self.assertEqual(EmailAddress.objects.filter(user=self.user).count(), 1)

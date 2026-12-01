@@ -117,7 +117,7 @@
       <div class="flex items-center justify-between gap-2 border-t border-mist pt-2.5">
         <span class="flex min-w-0 items-center gap-2">
           {% include 'partials/avatar.html' with avatar_user=listing.farmer avatar_class='h-6 w-6' %}
-          <span class="truncate text-xs text-mute">{{ listing.farmer.profile.public_name }}</span>
+          <a href="{% url 'farmer_profile' listing.farmer.username %}" class="truncate text-xs text-mute hover:text-leaf-deep">{{ listing.farmer.profile.public_name }}</a>
         </span>
         <span class="shrink-0 text-xs text-mute" data-listing-saves="{{ listing.public_id }}" aria-live="polite">{{ listing.likes_total }} saves</span>
       </div>

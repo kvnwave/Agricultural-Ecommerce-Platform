@@ -1,0 +1,114 @@
+PROFILE-TO-ADD
+==============
+
+Deferred pieces of the reference seller-profile design (Carousell-style shopfront),
+written for the agent who picks this up. The base shopfront is already built; this
+file lists only what was intentionally left out and where each piece plugs in.
+
+Current routes and templates
+----------------------------
+- /accounts/ .......................... name `profile`  -> templates/accounts/accounts.html
+                                         Owner view: Listings | About | Settings tabs.
+- /farmers/<username>/ ................ name `farmer_profile` -> templates/accounts/public_profile.html
+                                         Public view: Listings | About tabs, read-only.
+- /listings/mine/ ..................... name `my_listings` (farmer dashboard, still live)
+- Shared partials:
+    templates/accounts/_profile_header.html   banner, avatar, name, handle, rating slot,
+                                              joined date, location, role pill
+    templates/accounts/_profile_tabs.html     tab strip (query param `?tab=`)
+    templates/accounts/_profile_listings.html listings grid + count + pagination
+    templates/accounts/_about_panel.html      joined / location / rating / role / count
+    templates/accounts/_profile_settings.html owner form + 2FA
+    templates/listings/_owner_listing_card.html  owner card with Edit/Delete
+    templates/listings/_listing_card.html        public browse card (already links seller here)
+- Views: accounts/views.py -> profile_view, public_profile
+    _profile_listings(user, viewer, public_only) and _profile_location(user) are the
+    helpers to extend. PUBLIC_PROFILE_TABS controls which tabs the public page accepts.
+- Tests: accounts/tests.py (profile, security and navigation tests) and
+  listings/tests.py (my_listings, cards). profile_view must keep rendering
+  `form`, `cooldown_ends`, `mfa_enabled` and must keep redirecting a successful
+  POST to reverse("profile") with no query string.
+
+1. Reviews and ratings  (highest priority; the UI already has placeholder slots)
+-------------------------------------------------------------------------------
+- Add a `reviews` app or a Review model:
+    listing or conversation FK, reviewer FK, seller FK, rating 1-5, body, created_at.
+- Rules to decide with the product owner: one review per completed conversation or per
+  buyer, whether a review is editable, moderation, and whether ratings show on cards.
+- Replace the hardcoded "No reviews yet" string in:
+    templates/accounts/_profile_header.html  (star row)
+    templates/accounts/_about_panel.html     (Rating row)
+  with a computed average and count, e.g. `{{ seller.rating_average|floatformat:1 }}` and
+  `{{ seller.review_count }}`. Show "No reviews yet" when the count is zero.
+- Add a Reviews tab: append "reviews" to PROFILE_TABS and PUBLIC_PROFILE_TABS in
+  accounts/views.py, add its link to _profile_tabs.html, and a new
+  templates/accounts/_reviews_panel.html that follows the same `hidden` pattern.
+
+2. Share and QR code (header icons on the right of the banner)
+--------------------------------------------------------------
+- Share: a button next to the Settings gear in _profile_header.html. Use
+  navigator.share when available and fall back to navigator.clipboard, posting the
+  current public URL. Add the script under static/js/ and load it from extra_body.
+- QR: generate a code for the profile URL. The project already has `qrcode` installed
+  (see allauth MFA in AGENTS.md), so a small view can return an inline SVG data URI.
+  The CSP already allows `data:` for img-src.
+- Both icons belong in the header only for the public view, or for owners previewing
+  their own page.
+
+3. Verified badges
+------------------
+- No verification data exists. If it is wanted, add a `Profile.verified` boolean or a
+  `Verification` model with an admin-only approval step, then render the badge beside
+  the display name in _profile_header.html.
+- Do not fake the Facebook/phone/email badge row from the reference.
+
+4. Profile visitors / followers
+-------------------------------
+- Add a ProfileView (profile FK, viewer FK or session key, viewed_at) with a per-day
+  unique constraint, then show "N profile visitors" in a card on the owner page.
+- Followers need a Follow model and a count; the reference's "visitors today" card sits
+  between the pills and the tabs, so it can be inserted in accounts.html before
+  _profile_tabs.html.
+
+5. Cover photo  (DONE)
+-----------------------
+- `Profile.cover` (ImageField, `covers/<user_id>/`) is uploaded from the edit-profile
+  modal's Cover photo row, using the avatar rules (5 MB, 12 MP, EXIF scrubbed,
+  `remove_cover` clears it) and is deleted with the profile.
+- `_profile_header.html` renders an `object-cover` <img> when the cover is set and falls
+  back to the `.profile-cover` CSS pattern otherwise. No server-side crop: the banner
+  centre-crops a tall upload.
+
+6. Seller-specific search and filters (reference: search + Filters / Status / Categories)
+---------------------------------------------------------------------------------------
+- The profile listings panel has no search. Add `q`, `status`, and `category` query
+  parameters to _profile_listings (and to `?tab=listings&page=` links, which
+  {% querystring %} already preserves) and reuse the browse view's filter semantics from
+  AGENTS.md rather than inventing new ones.
+- Owner status filter should include draft/archived; public stays active/sold_out only.
+
+7. Promo pills and seller tiers ("Get Coins", "CarouBiz")
+---------------------------------------------------------
+- These are marketplace programs with no data model here. Do not add the pills until the
+  product decides what they mean and how a seller qualifies.
+
+8. Editable public location
+---------------------------
+- `Profile.location` has no form field yet. The About section falls back to the newest
+  public listing's `meetup_location` (see _profile_location in accounts/views.py), so it
+  is not empty but also not editable. Add a location field to ProfileForm (with the PSGC
+  autocomplete from listings/locations.py) if sellers should set it independently of
+  their listings.
+
+Conventions to keep
+-------------------
+- No new header, nav, or logout form: base.html owns them.
+- Public pages expose only username, display name, avatar, join date, location, and
+  public listings. Never email, real name, phone, or draft listings.
+- Tabs stay server-rendered via `?tab=` with inactive panels rendered and marked
+  `hidden`, so tests can still find the form and 2FA copy and the page works without
+  JavaScript.
+- Template comments must stay single-line ({# ... #}) only where a comment would show;
+  the existing files use {% comment %} blocks, which are safe when wrapped.
+- Rebuild CSS after touching assets/css/input.css: `npm run build`, then run
+  `python manage.py test --settings=config.settings_test`.
