@@ -217,8 +217,12 @@ must live under `templates/` and extend `base.html`.
 | `chat/thread.html` | `chat_thread` | Messages, send form, history script |
 | `chat/chat.html` | none | Retired placeholder; kept for history |
 | `notifications/notifications.html` | `notifications_view` | Paginated list; opening marks items read |
-| `notifications/email/new_message.txt` | Delivery command | Plain-text new-message email |
-| `notifications/email/new_offer.txt` | Delivery command | Plain-text new-offer email |
+| `notifications/email/new_message.txt` / `.html` | Delivery command | New-message email; text part plus HTML alternative |
+| `notifications/email/new_offer.txt` / `.html` | Delivery command | New-offer email; text part plus HTML alternative |
+| `email/base_email.html` | Every email with an HTML part | Shared shell: brand bar, card, blocks `headline`, `lead`, `cta`, `fallback`, `footer` |
+| `email/_button.html` | Emails with a call to action | Green pill button; expects `url` and `label` |
+| `account/email/<name>_subject.txt`, `<name>_message.txt` / `.html` | allauth | Subjects and bodies for the six account emails |
+| `accounts/email/email_change_code`, `_confirm`, `_done` (`.txt` / `.html`) | `accounts/emails.py` | Sign-in code, confirm-new-address and address-changed mails |
 | `home.html`, `bare.html` | Temporary menu | Not final design |
 
 ## Non-negotiable product decisions
@@ -1020,7 +1024,8 @@ New messages create one `Notification` per message for the recipient (never
 the sender), plus at most one queued email per conversation per 10 minutes;
 new offers do the same with `dedupe_key="offer:<conversation_id>"`. The email
 is rendered from `notifications/email/new_message.txt` or
-`notifications/email/new_offer.txt` and sent by
+`notifications/email/new_offer.txt`, each with an `.html` sibling attached as
+the HTML alternative, and sent by
 `python manage.py send_notification_emails`, which records `sent`, `failed`,
 and retry state on `NotificationDelivery`. A scheduler (Render Cron Job or
 equivalent) must run the command every 1–2 minutes; without it, in-app
