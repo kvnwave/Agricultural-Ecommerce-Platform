@@ -233,6 +233,13 @@ For a demo the row points at the presenting machine's LAN address
 (`192.168.x.x:8000`); set it back to the public domain at deployment, or every
 link in every email breaks.
 
+That address needs three things to work, all of them outside the Site row: it
+must be listed in `ALLOWED_HOSTS`, its origin must be in
+`CSRF_TRUSTED_ORIGINS` (for example `http://192.168.1.57:8000`), and the server
+must listen on every interface — `python manage.py runserver 0.0.0.0:8000`. On
+the default loopback binding the machine will not answer its own LAN address,
+so the emailed link times out even on the machine that sent it.
+
 To check the credentials without a deployment, send one message through the
 same backend production uses:
 
