@@ -10,6 +10,7 @@
     - `form`, `cooldown_ends`, `mfa_enabled`: the Settings tab.
     - `tab`: listings, about, or settings.
     - `form`: the one profile form, rendered inside the edit dialog below.
+    - `mfa_enabled`, `cooldown_ends`, `google_connected`: the Security section.
     - `page_obj`, `listings`, `listing_count`: the owner's own listings.
     - `about_location`: profile location, else the newest listing location.
   {% endcomment %}
@@ -39,13 +40,15 @@
     {% include 'accounts/_profile_settings.html' %}
 
     {% comment %}
-      One form, two entry points. Every Edit profile button opens this dialog
-      with showModal(); the Settings tab renders it open instead, so the form
-      also works without JavaScript, where `--static` keeps it in the flow.
+      The profile form lives only in this dialog. The Edit profile pill opens it
+      with showModal(); its href carries `&edit=1`, which is the one state that
+      renders the dialog open, so the form also works without JavaScript
+      (`--static` keeps it in the flow there). The Security tab never opens it,
+      and a failed save reopens it so the errors are visible.
     {% endcomment %}
     <dialog id="edit-profile"
-            class="profile-dialog{% if tab == 'settings' %} profile-dialog--static{% endif %}"
-            {% if tab == 'settings' %}open{% endif %}
+            class="profile-dialog{% if edit_open %} profile-dialog--static{% endif %}"
+            {% if edit_open %}open{% endif %}
             aria-labelledby="edit-profile-title">
       <div class="p-5 sm:p-6">
         <div class="flex items-start justify-between gap-4">

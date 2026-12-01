@@ -1,44 +1,109 @@
 {% comment %}
-  The owner-only Settings panel: the entry point to the profile form and
-  two-factor management. The form itself is rendered once, inside the dialog in
-  accounts.html, so its fields, labels, and errors keep their ids and names.
-  The panel is rendered on every profile request and hidden unless the Settings
-  tab is active.
+  The owner-only Security section: the account facts that control signing in,
+  then the actions that change them, divided by a rule. The Settings tab is
+  server-rendered and hidden unless `?tab=settings` is active. Expects `user`,
+  `cooldown_ends`, `mfa_enabled`, `google_connected`, and `tab`.
 {% endcomment %}
+{% load socialaccount %}
 <section class="mt-6{% if tab != 'settings' %} hidden{% endif %}">
-  <div class="space-y-6">
-    <div class="rounded-2xl border border-mist bg-paper p-6 shadow-sm">
-      <h2 class="text-h6 font-semibold text-ink">Profile details</h2>
-      <p class="mt-1 text-sm text-ink/70">
-        Your display name, photo, and notification preferences. Buyers see your
-        name and photo on every listing.
-      </p>
-      <button type="button"
-              data-open-edit-profile
-              class="mt-4 rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
-        Edit profile
-      </button>
-    </div>
+  <div class="rounded-2xl border border-mist bg-paper p-6 shadow-sm">
+    <h2 class="text-h5 font-semibold text-ink">Security</h2>
+    <p class="mt-1 text-sm text-ink/70">
+      How you sign in, and what protects this account.
+    </p>
 
-    <div class="rounded-2xl border border-mist bg-paper p-6 shadow-sm">
-      <h2 class="text-h6 font-semibold text-ink">Two-factor authentication</h2>
-      {% if mfa_enabled %}
-        <p class="mt-1 text-sm text-ink/70">
-          An authenticator app protects this account. You will be asked for a
-          code from it when you sign in.
-        </p>
-        <a href="{% url 'mfa_index' %}" class="mt-4 inline-flex rounded-xl border border-mist px-4 py-2.5 text-sm font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
-          Manage two-factor authentication
-        </a>
-      {% else %}
-        <p class="mt-1 text-sm text-ink/70">
-          Add an authenticator app so a stolen password is not enough to sign in.
-          {% if user.is_staff %}Staff accounts must set this up.{% endif %}
-        </p>
-        <a href="{% url 'mfa_activate_totp' %}" class="mt-4 inline-flex rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep">
-          Set up two-factor authentication
-        </a>
-      {% endif %}
+    <dl class="mt-4 divide-y divide-mist text-sm">
+      <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5">
+        <dt class="text-mute">Email</dt>
+        <dd class="flex min-w-0 items-center gap-2 text-ink">
+          <span class="truncate" title="{{ user.email }}">{{ user.email }}</span>
+          <a href="{% url 'account_email' %}" class="shrink-0 text-leaf-deep underline hover:text-leaf">Change</a>
+        </dd>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5">
+        <dt class="text-mute">Username</dt>
+        <dd class="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-ink">
+          <span class="truncate">@{{ user.username }}</span>
+          {% if cooldown_ends %}
+            <span class="text-xs text-mute">Next change: {{ cooldown_ends|date:"M j, Y" }}</span>
+          {% endif %}
+          <a href="{% url 'username_change' %}" class="shrink-0 text-leaf-deep underline hover:text-leaf">Change</a>
+        </dd>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5">
+        <dt class="text-mute">Password</dt>
+        <dd class="flex items-center gap-2 text-ink">
+          {% if user.has_usable_password %}
+            <span>Set</span>
+            <a href="{% url 'account_change_password' %}" class="text-leaf-deep underline hover:text-leaf">Change</a>
+          {% else %}
+            <span>Google sign-in</span>
+            <a href="{% url 'account_change_password' %}" class="text-leaf-deep underline hover:text-leaf">Set a password</a>
+          {% endif %}
+        </dd>
+      </div>
+      <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2.5">
+        <dt class="text-mute">Last sign-in</dt>
+        <dd class="text-right text-ink">{{ user.last_login|date:"M j, Y, g:i A"|default:"—" }}</dd>
+      </div>
+    </dl>
+
+    {% comment %} The rule above divides the facts from the forms that change them. {% endcomment %}
+    <div class="mt-5 space-y-4 border-t border-mist pt-5">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="min-w-0">
+          <h3 class="text-sm font-semibold text-ink">Two-factor authentication</h3>
+          <p class="mt-0.5 text-sm text-ink/70">
+            {% if mfa_enabled %}
+              An authenticator app protects this account. You will be asked for
+              a code from it when you sign in.
+            {% else %}
+              Add an authenticator app so a stolen password is not enough to sign in.
+              {% if user.is_staff %}Staff accounts must set this up.{% endif %}
+            {% endif %}
+          </p>
+        </div>
+        {% if mfa_enabled %}
+          <a href="{% url 'mfa_index' %}" class="shrink-0 rounded-xl border border-mist px-4 py-2 text-sm font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
+            Manage two-factor authentication
+          </a>
+        {% else %}
+          <a href="{% url 'mfa_activate_totp' %}" class="shrink-0 rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep">
+            Set up two-factor authentication
+          </a>
+        {% endif %}
+      </div>
+
+      {% comment %}
+        `get_providers` lists only providers with credentials, so the row stays
+        hidden until both GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are set.
+      {% endcomment %}
+      {% get_providers as socialaccount_providers %}
+      {% for provider in socialaccount_providers %}
+        {% if provider.id == "google" %}
+          <div class="flex flex-wrap items-start justify-between gap-3 border-t border-mist pt-4">
+            <div class="min-w-0">
+              <h3 class="text-sm font-semibold text-ink">Google account</h3>
+              <p class="mt-0.5 text-sm text-ink/70">
+                {% if google_connected %}
+                  Connected. You can sign in with Google as well as your email.
+                {% else %}
+                  Connect Google to sign in without typing your password.
+                {% endif %}
+              </p>
+            </div>
+            {% if google_connected %}
+              <a href="{% url 'socialaccount_connections' %}" class="shrink-0 rounded-xl border border-mist px-4 py-2 text-sm font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
+                Manage
+              </a>
+            {% else %}
+              <a href="{% provider_login_url 'google' process='connect' %}" class="shrink-0 rounded-xl border border-mist px-4 py-2 text-sm font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
+                Connect Google
+              </a>
+            {% endif %}
+          </div>
+        {% endif %}
+      {% endfor %}
     </div>
   </div>
 </section>

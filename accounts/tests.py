@@ -1261,16 +1261,26 @@ class AvatarTests(TestCase):
             self.user.profile.public_name, "Santos Family Farm"
         )
 
-    def test_settings_tab_renders_the_edit_dialog_open(self):
-        """The Settings tab must show the form without JavaScript.
-
-        The profile form is rendered only inside the edit dialog, so the server
-        marks that dialog open on this tab and keeps it in the page flow.
-        """
+    def test_settings_tab_keeps_the_edit_dialog_closed(self):
+        """Opening the Security tab must not pop the profile modal."""
 
         self.client.force_login(self.user)
 
         response = self.client.get(reverse("profile"), {"tab": "settings"})
+
+        body = response.content.decode()
+        self.assertEqual(body.count('id="id_display_name"'), 1)
+        self.assertNotIn("profile-dialog--static", body)
+        self.assertNotRegex(body, r"<dialog[^>]*\sopen\b")
+
+    def test_edit_link_renders_the_edit_dialog_open(self):
+        """`&edit=1` is the no-JavaScript path to the one profile form."""
+
+        self.client.force_login(self.user)
+
+        response = self.client.get(
+            reverse("profile"), {"tab": "settings", "edit": "1"}
+        )
 
         body = response.content.decode()
         self.assertIn("profile-dialog--static", body)
@@ -1281,15 +1291,56 @@ class AvatarTests(TestCase):
             body.index('id="edit-profile"'), body.index('id="id_display_name"')
         )
 
-    def test_listings_tab_keeps_the_edit_dialog_closed(self):
+    def test_failed_save_reopens_the_edit_dialog(self):
         self.client.force_login(self.user)
 
-        response = self.client.get(reverse("profile"))
+        response = self.client.post(
+            reverse("profile"),
+            {
+                "avatar": SimpleUploadedFile(
+                    "notes.txt", b"not an image", content_type="text/plain"
+                )
+            },
+        )
 
         body = response.content.decode()
-        self.assertEqual(body.count('id="id_display_name"'), 1)
-        self.assertNotIn("profile-dialog--static", body)
-        self.assertNotRegex(body, r"<dialog[^>]*\sopen\b")
+        self.assertEqual(response.status_code, 200)
+        self.assertRegex(body, r"<dialog[^>]*\sopen\b")
+
+    def test_security_tab_shows_the_account_facts(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("profile"), {"tab": "settings"})
+
+        body = response.content.decode()
+        self.assertIn("Security", body)
+        self.assertIn(self.user.email, body)
+        self.assertIn(f"@{self.user.username}", body)
+        self.assertIn("Two-factor authentication", body)
+        self.assertIn('href="' + reverse("account_change_password") + '"', body)
+        self.assertIn(reverse("account_email"), body)
+
+    @override_settings(
+        SOCIALACCOUNT_PROVIDERS={
+            "google": {"APP": {"client_id": "test", "secret": "test"}}
+        }
+    )
+    def test_security_tab_offers_google_connect_for_email_accounts(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("profile"), {"tab": "settings"})
+
+        body = response.content.decode()
+        self.assertIn("Connect Google", body)
+        self.assertIn("process=connect", body)
+
+    @override_settings(SOCIALACCOUNT_PROVIDERS={})
+    def test_security_tab_hides_google_without_credentials(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("profile"), {"tab": "settings"})
+
+        self.assertNotContains(response, "Connect Google")
 
 
 class RoleUpgradeTests(TestCase):

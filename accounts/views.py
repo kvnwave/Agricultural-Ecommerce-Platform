@@ -1,4 +1,5 @@
 from allauth.mfa.utils import is_mfa_enabled
+from allauth.socialaccount.models import SocialAccount
 from allauth.socialaccount.providers import registry
 from django.conf import settings
 from django.contrib import messages
@@ -111,6 +112,12 @@ def profile_view(request):
             "form": form,
             "cooldown_ends": cooldown_ends,
             "mfa_enabled": is_mfa_enabled(request.user),
+            "google_connected": SocialAccount.objects.filter(
+                user=request.user, provider="google"
+            ).exists(),
+            # The dialog opens with the profile form's no-JS link (`&edit=1`),
+            # and stays open after a failed save so its errors are visible.
+            "edit_open": request.method == "POST" or bool(request.GET.get("edit")),
             "tab": tab,
             "profile_user": request.user,
             "is_owner": True,
