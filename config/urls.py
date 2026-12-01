@@ -106,6 +106,8 @@ urlpatterns = [
     path('notifications/', include('notifications.urls')),
     # Deals a farmer's accepted offers produced.
     path('orders/', include('orders.urls')),
+    # Staff monitoring; every view is wrapped in staff_member_required.
+    path('staff/', include('staffpanel.urls')),
     path('reviews/', include('reviews.urls')),
 ] + static(settings.STATIC_URL, document_root=settings.STATIC_ROOT) + static(
     settings.MEDIA_URL, document_root=settings.MEDIA_ROOT

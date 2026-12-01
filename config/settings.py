@@ -127,6 +127,9 @@ INSTALLED_APPS = [
     # Ratings live beside the marketplace record, not inside accounts: a review
     # is about a deal, and the deal is chat's offer.
     'reviews',
+    # Staff-only monitoring of listings, prices and deals. It reads the other
+    # apps' models and owns none of its own.
+    'staffpanel',
 ]
 
 # Django cannot change the user model after auth tables exist, so this must be

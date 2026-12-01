@@ -178,6 +178,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `chat/` | Conversations, messages, WebSocket consumer, inbox and thread views |
 | `notifications/` | In-app notifications, email outbox, and delivery command |
 | `orders/` | The deal recorded when a farmer accepts an offer: snapshot of amount, unit, parties and listing title |
+| `staffpanel/` | Staff-only monitoring of listings, prices and deals; owns no models and reads the other apps |
 | `reviews/` | Ratings tied to an accepted offer; `Follow` itself lives in `accounts/` |
 | `templates/` | Base shell, marketplace pages, account pages, allauth shells |
 | `assets/css/input.css` | Tailwind source and theme tokens |
@@ -209,6 +210,7 @@ must live under `templates/` and extend `base.html`.
 | `listings/_saved_results.html` | `liked_listings` and its fragment response | Saved grid, pagination and empty state; swapped in by `static/js/listing-likes.js` |
 | `listings/my_listings.html` | `my_listings` | Farmer dashboard; still the post-create/edit/delete landing page |
 | `orders/sales.html` | `farmer_sales` | Sales: income, deal counts and the accepted-offer history |
+| `staffpanel/monitor.html` | `staff_monitor` | Staff monitoring: totals, price outliers, latest listings and deals |
 | `listings/_owner_listing_card.html` | `my_listings`, profile listings panel | Owner card: status banner, stock/saves pills, Edit/Delete footer |
 | `listings/listing_form.html` | `listing_create`, `listing_update` | Create/edit form |
 | `listings/listing_confirm_delete.html` | `listing_delete` | Delete confirmation |
@@ -415,6 +417,9 @@ Do not add a second header, navigation, or logout form. The navigation shows:
   selling" opens the profile page's upgrade section (`#start-selling`). The
   browse page carries no duplicate "Saved listings" / "Sell produce" /
   "Become a farmer" link row; the header is the only navigation.
+- Staff for staff accounts only: opens `/staff/monitor/`. A staff account must
+  enrol an authenticator before any page loads, because
+  `StaffMFARequiredMiddleware` redirects it to the TOTP setup page.
 - Log in and Sign up for anonymous visitors.
 
 ### Feedback and error display
@@ -468,6 +473,7 @@ one-off notice.
 | `/listings/mine/` | `my_listings` | any (use GET) | Farmer | `listings/my_listings.html` |
 | `/orders/` | `buyer_orders` | GET | Signed in | Redirects to `profile?tab=orders` |
 | `/orders/sales/` | `farmer_sales` | GET | Farmer | `orders/sales.html` |
+| `/staff/monitor/` | `staff_monitor` | GET | Staff | `staffpanel/monitor.html` |
 | `/listings/new/` | `listing_create` | GET, POST | Farmer | `listings/listing_form.html` |
 | `/listings/<uuid>/edit/` | `listing_update` | GET, POST | Owner | `listings/listing_form.html` |
 | `/listings/<uuid>/delete/` | `listing_delete` | GET, POST | Owner | `listings/listing_confirm_delete.html` |
@@ -854,6 +860,23 @@ card instead of the money. The status comes from `Order.status`; the view
 annotates `reviews_count` so a page of deals costs one query, and totals are
 summed in Python — revisit if a seller ever holds thousands of deals. The page
 is reached from the Sales button on `/listings/mine/`.
+
+### Staff monitor — `/staff/monitor/`
+
+Staff only; `staff_member_required` sends an anonymous or non-staff visitor to
+the admin login. Context: `farmer_count`, `buyer_count`, `active_count`,
+`sold_out_count`, `order_count`, `week_order_count`, `gross`, `recent_listings`
+(20), `recent_orders` (20), `outliers`, `medians`, `median_ratio`, `min_sample`.
+
+Pricing is judged against the category median: `category_medians()` builds one
+median per category from **active, paid** listings and drops any category with
+fewer than `MIN_SAMPLE` (5) of them, so a new category reports nothing rather
+than flagging every listing. `price_outliers()` then lists an active or
+sold-out listing whose price is `OUTLIER_RATIO` (3×) above or below that
+median, furthest first, capped at the feed size. Free listings have no price
+and are left out of both sides. This is a read-only view: the flagging
+workflow, reports and role management build on top of it, and editing a row
+still happens in the admin.
 
 ### Create listing — `/listings/new/`
 
