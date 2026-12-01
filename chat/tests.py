@@ -1031,3 +1031,117 @@ class ChatConsumerTests(TransactionTestCase):
         self.assertEqual(message.sender_id, self.buyer.pk)
 
         await buyer_ws.disconnect()
+
+
+from reviews.models import Review as ReviewModel
+
+
+class ReviewButtonTests(TestCase):
+    """The accepted offer is what turns the offer panel into a review prompt."""
+
+    def setUp(self):
+        self.farmer = create_farmer("farmer")
+        self.buyer = create_buyer("buyer")
+        self.listing = create_listing(self.farmer)
+        self.conversation = create_conversation(self.listing, self.buyer)
+        self.offer = Offer.objects.create(
+            conversation=self.conversation,
+            buyer=self.buyer,
+            unit_price=Decimal("8.00"),
+            unit=Listing.Unit.KILOGRAM,
+            listing_price=Decimal("10.00"),
+            status=Offer.Status.ACCEPTED,
+            decided_by=self.farmer,
+        )
+        self.thread_url = reverse(
+            "chat_thread", args=[self.conversation.public_id]
+        )
+
+    def test_both_sides_are_offered_a_review(self):
+        for user in (self.buyer, self.farmer):
+            self.client.force_login(user)
+            response = self.client.get(self.thread_url)
+            self.assertContains(response, "leave a review")
+
+    def test_reviewed_side_sees_its_rating_instead_of_the_button(self):
+        ReviewModel.objects.create(
+            offer=self.offer,
+            reviewer=self.buyer,
+            reviewee=self.farmer,
+            role=ReviewModel.Role.SELLER,
+            rating=4,
+        )
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(self.thread_url)
+
+        self.assertContains(response, "You rated")
+        self.assertContains(response, "4 ★")
+        self.assertNotContains(response, "leave a review")
+
+    def test_thread_shows_the_counterparty_rating_for_its_role(self):
+        ReviewModel.objects.create(
+            offer=self.offer,
+            reviewer=self.farmer,
+            reviewee=self.buyer,
+            role=ReviewModel.Role.BUYER,
+            rating=5,
+        )
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(self.thread_url)
+
+        self.assertContains(response, "as a buyer")
+
+
+class OfferPanelRefreshTests(TestCase):
+    """The panel is a server fragment the client refetches on a decision."""
+
+    def setUp(self):
+        self.farmer = create_farmer("farmer")
+        self.buyer = create_buyer("buyer")
+        self.stranger = create_buyer("stranger")
+        self.listing = create_listing(self.farmer)
+        self.conversation = create_conversation(self.listing, self.buyer)
+        self.offer = Offer.objects.create(
+            conversation=self.conversation,
+            buyer=self.buyer,
+            unit_price=Decimal("8.00"),
+            unit=Listing.Unit.KILOGRAM,
+            listing_price=Decimal("10.00"),
+        )
+        self.panel_url = reverse(
+            "chat_offer_panel", args=[self.conversation.public_id]
+        )
+
+    def accept(self):
+        self.client.force_login(self.farmer)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(
+                reverse(
+                    "chat_offer_respond",
+                    args=[self.conversation.public_id, self.offer.public_id],
+                ),
+                {"action": "accept"},
+            )
+
+    def test_panel_fragment_shows_the_review_prompt(self):
+        self.accept()
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(self.panel_url)
+
+        self.assertContains(response, "leave a review")
+
+    def test_panel_fragment_is_for_participants_only(self):
+        self.client.force_login(self.stranger)
+
+        self.assertEqual(self.client.get(self.panel_url).status_code, 404)
+
+    def test_accepting_marks_the_frame_as_an_offer(self):
+        layer = RecordingLayer()
+        with mock.patch("chat.views.get_channel_layer", return_value=layer):
+            self.accept()
+
+        payload = layer.calls[0][1]["payload"]
+        self.assertEqual(payload["kind"], "offer")

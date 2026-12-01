@@ -430,6 +430,7 @@ one-off notice.
 | `/chat/start/<listing-uuid>/` | `chat_start` | POST | Buyer, not the owner | Redirects to `chat_thread` |
 | `/chat/<uuid>/` | `chat_thread` | GET | Participant | `chat/thread.html` |
 | `/chat/<uuid>/history/` | `chat_history` | GET | Participant | JSON (`before`/`after` cursor) |
+| `/chat/<uuid>/offer-panel/` | `chat_offer_panel` | GET | Participant | `chat/_offer_panel.html` fragment |
 | `/chat/<uuid>/offer/` | `chat_offer_create` | POST | Buyer participant | Redirects to `chat_thread` |
 | `/chat/<uuid>/offer/<offer-uuid>/respond/` | `chat_offer_respond` | POST | Farmer participant | Redirects to `chat_thread` |
 | `/notifications/` | `notifications` | GET | Signed in | `notifications/notifications.html` |
@@ -1017,6 +1018,13 @@ mark means never opened and must count every message.
 - **History** `/chat/<uuid>/history/`: JSON for the script. Exactly one of
   `?before=<id>` (50 older, ascending, `has_more`) or `?after=<id>` (200 newer);
   a non-integer or missing cursor returns 400. It does not mark the thread read.
+- **Offer panel** `/chat/<uuid>/offer-panel/`: the server-rendered panel alone,
+  participants only. A decision broadcasts its message frame with
+  `"kind": "offer"`, and `static/js/chat.js` refetches this fragment and swaps
+  `#offer-panel`, so an open thread shows the agreed price and the review
+  prompt without a reload. The client never reconstructs the panel itself:
+  whether "leave a review" shows depends on whether that viewer already
+  reviewed, which only the server knows.
 - **WebSocket** `/ws/chat/<uuid>/`: `ChatConsumer`. The sender is always
   `scope["user"]`; 2000-character cap; 5 messages per 5 seconds per connection;
   messages are saved before broadcast; malformed JSON is answered with an error
@@ -1033,7 +1041,7 @@ accepts or declines. One pending offer per conversation
 but send no more offers. An offer below 30 % of the asking price is flagged to
 the farmer as unusually low. Both actions are `POST`, limited by `OFFER_RATE`,
 and write the decision as a chat message (which uses the normal notification
-and email path), so the transcript keeps the agreed price. Accepting does **not** change the listing's price or status: the `Offer` row (`unit_price`, `status`, `decided_at`, `decided_by`) is the audit record.
+and email path), so the transcript keeps the agreed price. Accepting does **not** change the listing's price or status: the `Offer` row (`unit_price`, `status`, `decided_at`, `decided_by`) is the audit record. An accepted offer also turns the offer panel into a review prompt on both sides: "Offer accepted — leave a review" until that person has reviewed the other, then "You rated <name> N ★".
 
 ### Notifications — `/notifications/`
 
