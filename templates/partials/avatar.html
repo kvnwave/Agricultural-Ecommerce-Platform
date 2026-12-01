@@ -10,7 +10,8 @@
   users who have not uploaded anything yet.
 
   `avatar_class` overrides the default `h-10 w-10` size, e.g. `h-6 w-6` for
-  compact rows.
+  compact rows. The `width`/`height` attributes keep the 1:1 box reserved so a
+  late photo cannot shift the row.
 
   `public` defaults to true whenever `avatar_user` is not `request.user`, so
   public pages only expose `username` and never leak real names or emails.
@@ -23,6 +24,8 @@
           <img
             src="{{ avatar_url }}"
             alt="{{ avatar_label }}"
+            width="40"
+            height="40"
             class="{{ avatar_class }} rounded-full border border-mist object-cover"
             referrerpolicy="no-referrer"
           >
@@ -44,6 +47,8 @@
           <img
             src="{{ avatar_url }}"
             alt="{{ avatar_label }}"
+            width="40"
+            height="40"
             class="{{ avatar_class }} rounded-full border border-mist object-cover"
             referrerpolicy="no-referrer"
           >

@@ -842,6 +842,31 @@
   overflow: hidden;
 }
 
+/* Skip link ------------------------------------------------------------
+   The first link in the marketplace shell. `transform` parks it off-screen
+   while keeping it focusable and visible to assistive tech (unlike
+   `display: none`); taking focus pins it above the header. */
+.skip-link {
+  position: fixed;
+  top: 1rem;
+  left: 1rem;
+  z-index: 50;
+  border-radius: 0.5rem;
+  background: var(--color-paper);
+  padding: 0.5rem 1rem;
+  color: var(--color-ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+  box-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  transform: translateY(-200%);
+}
+
+.skip-link:focus {
+  outline: 2px solid var(--color-leaf);
+  outline-offset: 2px;
+  transform: none;
+}
+
 .flash-stack {
   position: fixed;
   top: 0.75rem;

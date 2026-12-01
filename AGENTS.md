@@ -353,6 +353,14 @@ exposes these blocks:
 - `content`
 - `extra_body`
 
+`base.html` opens the body with the shell's skip link:
+`<a href="#main" class="skip-link">Skip to content</a>`, styled by `.skip-link`
+in `assets/css/input.css` (parked off-screen, pinned top-left on focus). Every
+page that extends `base.html` gives its `<main>` `id="main" tabindex="-1"` so
+the link moves focus and not just the scroll position. The `bare.html`,
+`account/base_auth.html` and `socialaccount/base_entrance.html` shells have no
+navigation, so they carry neither the skip link nor the `#main` target.
+
 Do not add a second header, navigation, or logout form. The navigation shows:
 
 - Browse for everyone.
@@ -540,7 +548,10 @@ Anatomy, top to bottom:
 
 - A landscape 4:3 (`aspect-[4/3]`) cover photo (or a "No photo yet"
   placeholder), linked to the detail page and served from
-  `cover.thumbnail` with a fallback to `cover.image`.
+  `cover.thumbnail` with a fallback to `cover.image`. The `<img>` carries
+  `width="400" height="300"` (the thumbnail's 4:3 box, so a late photo cannot
+  shift the layout) and `loading="lazy"`, because cards are usually below the
+  fold.
 - A timestamp badge (`{{ listing.created_at|age_since }}`) in the top-left
   corner. `age_since` is a custom filter in
   `listings/templatetags/listing_filters.py` that reports one unit only —
@@ -548,6 +559,10 @@ Anatomy, top to bottom:
   ago", never Django's "18 hours, 59 minutes ago") — so the badge stays
   short. The badge column is bounded clear of the two cover buttons and
   truncates rather than sliding under them.
+- The cover buttons (the save heart and the three-dot button) carry a white
+  `focus-visible` outline (`outline-2 outline-offset-2 outline-white`) because
+  a dark ring would vanish against a photo; the card image's hover zoom is
+  switched off under `prefers-reduced-motion` (`motion-reduce:*`).
 - The save heart plus an inert three-dot "More options" button stacked in the
   top-right corner. The dots have no action yet; they copy the reference
   card design until a per-card menu exists. Both cover actions use the same

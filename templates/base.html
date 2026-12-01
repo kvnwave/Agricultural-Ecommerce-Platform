@@ -26,6 +26,8 @@
   {% block extra_head %}{% endblock %}
 </head>
 <body class="bg-mist text-ink">
+  {# First focusable element on every marketplace page: jumps past the header nav. #}
+  <a href="#main" class="skip-link">Skip to content</a>
   {# Same notification stack as the auth shell: first in the body, one fixed spot. #}
   {% include 'partials/flash.html' %}
   <header class="border-b border-ink/10 bg-mist">

@@ -14,7 +14,7 @@
     - `page_obj`, `listings`, `listing_count`: the owner's own listings.
     - `about_location`: profile location, else the newest listing location.
   {% endcomment %}
-  <main class="mx-auto max-w-5xl px-4 py-8">
+  <main id="main" tabindex="-1" class="mx-auto max-w-5xl px-4 py-8">
     {% include 'accounts/_profile_header.html' with profile_user=user is_owner=True %}
 
     {% if user.profile.role != 'farmer' %}
