@@ -11,6 +11,19 @@
         Offer accepted{% if accepted_offer.decided_at %} {{ accepted_offer.decided_at|date:"M j, Y" }}{% endif %}
       </p>
     </div>
+
+    {% if can_review %}
+      <div class="mt-2">
+        <a href="{% url 'review_create' accepted_offer.public_id %}"
+           class="inline-flex rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+          Offer accepted — leave a review
+        </a>
+      </div>
+    {% elif my_review %}
+      <p class="mt-2 text-xs text-mute">
+        You rated {{ other.profile.public_name }} {{ my_review.rating }} ★
+      </p>
+    {% endif %}
   {% else %}
     {% if latest_offer %}
       {% if latest_offer.status == 'pending' %}
