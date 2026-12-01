@@ -36,6 +36,12 @@ urlpatterns = [
     path('healthz/', health_check, name='health_check'),
     path(settings.DJANGO_ADMIN_PATH, admin.site.urls),
     path('accounts/', accounts_views.profile_view, name='profile'),
+    # Public seller shopfront. Usernames are the only handle exposed publicly.
+    path(
+        'farmers/<str:username>/',
+        accounts_views.public_profile,
+        name='farmer_profile',
+    ),
     path(
         'accounts/become-farmer/',
         accounts_views.become_farmer,

@@ -1,0 +1,23 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ profile_user.profile.public_name }} — Seller profile{% endblock %}
+
+{% block content %}
+  {% comment %}
+    Public seller shopfront. Context:
+    - `profile_user`: the farmer whose profile this is.
+    - `tab`: listings or about.
+    - `page_obj`, `listings`, `listing_count`: public listings only.
+    - `about_location`: profile location, else the newest listing location.
+
+    Only public fields are rendered: display name, username, avatar, join
+    date, location, and public listings. Never the email or real name.
+  {% endcomment %}
+  <main class="mx-auto max-w-5xl px-4 py-8">
+    {% include 'accounts/_profile_header.html' with profile_user=profile_user is_owner=False %}
+    {% include 'accounts/_profile_tabs.html' with is_owner=False %}
+
+    {% include 'accounts/_profile_listings.html' with is_owner=False %}
+    {% include 'accounts/_about_panel.html' with is_owner=False %}
+  </main>
+{% endblock %}

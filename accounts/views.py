@@ -2,22 +2,78 @@ from allauth.mfa.utils import is_mfa_enabled
 from allauth.socialaccount.providers import registry
 from django.conf import settings
 from django.contrib import messages
+from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
 from django.http import Http404, HttpResponse
-from django.shortcuts import redirect, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import NoReverseMatch, reverse
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from config.throttling import allow as allow_request
+from listings.models import Listing
+from listings.views import LISTINGS_PER_PAGE, with_is_liked, with_likes_total
 
 from . import usernames
 from .forms import ProfileForm, SOCIAL_SIGNUP_ROLE_SESSION_KEY, UsernameChangeForm
 from .models import Profile
 
+# Profile tabs are server-rendered and selected with `?tab=`. The settings tab
+# exists only on the owner page; the public page has listings and about.
+PROFILE_TABS = ("listings", "about", "settings")
+PUBLIC_PROFILE_TABS = ("listings", "about")
+PUBLIC_LISTING_STATUSES = (Listing.Status.ACTIVE, Listing.Status.SOLD_OUT)
+
+
+def _profile_listings(user, viewer, *, public_only):
+    """The listings a profile shows, paginated by the caller.
+
+    Owners get every status in their dashboard order; visitors get only what
+    is publicly browsable, with the save state annotated for the card.
+    """
+
+    listings = (
+        user.listings.select_related("category")
+        .prefetch_related("images")
+        .order_by("-created_at", "-id")
+    )
+    if public_only:
+        listings = listings.filter(status__in=PUBLIC_LISTING_STATUSES)
+        return with_is_liked(with_likes_total(listings), viewer)
+    return with_likes_total(listings)
+
+
+def _profile_location(user):
+    """A location for the About section.
+
+    `Profile.location` has no edit form yet, so fall back to the farmer's most
+    recent public listing location, which is already shown on browse cards.
+    """
+
+    location = (user.profile.location or "").strip()
+    if location:
+        return location
+    return (
+        user.listings.filter(status__in=PUBLIC_LISTING_STATUSES)
+        .exclude(meetup_location="")
+        .order_by("-created_at", "-id")
+        .values_list("meetup_location", flat=True)
+        .first()
+        or ""
+    )
+
 
 @login_required
 def profile_view(request):
     profile = request.user.profile
+    # A submitted form always belongs to the settings tab, even when the POST
+    # target lost its query string, so validation errors are never hidden.
+    if request.method == "POST":
+        tab = "settings"
+    else:
+        tab = request.GET.get("tab", "listings")
+        if tab not in PROFILE_TABS:
+            tab = "listings"
 
     if request.method == "POST":
         limit, window = settings.PROFILE_UPLOAD_RATE
@@ -43,6 +99,11 @@ def profile_view(request):
     if not request.user.is_staff:
         cooldown_ends = usernames.username_cooldown_ends(request.user)
 
+    page_obj = Paginator(
+        _profile_listings(request.user, request.user, public_only=False),
+        LISTINGS_PER_PAGE,
+    ).get_page(request.GET.get("page"))
+
     return render(
         request,
         "accounts/accounts.html",
@@ -50,6 +111,50 @@ def profile_view(request):
             "form": form,
             "cooldown_ends": cooldown_ends,
             "mfa_enabled": is_mfa_enabled(request.user),
+            "tab": tab,
+            "profile_user": request.user,
+            "is_owner": True,
+            "page_obj": page_obj,
+            "listings": page_obj.object_list,
+            "listing_count": page_obj.paginator.count,
+            "about_location": _profile_location(request.user),
+        },
+    )
+
+
+@require_GET
+def public_profile(request, username):
+    """Read-only seller shopfront. Buyers and anonymous visitors get the same
+    view: public listings, join date, location, and no settings or email."""
+
+    profile_user = get_object_or_404(
+        get_user_model().objects.select_related("profile"),
+        username__iexact=username,
+        is_active=True,
+    )
+    if profile_user.profile.role != Profile.Role.FARMER:
+        raise Http404("No seller with that username.")
+
+    tab = request.GET.get("tab", "listings")
+    if tab not in PUBLIC_PROFILE_TABS:
+        tab = "listings"
+
+    page_obj = Paginator(
+        _profile_listings(profile_user, request.user, public_only=True),
+        LISTINGS_PER_PAGE,
+    ).get_page(request.GET.get("page"))
+
+    return render(
+        request,
+        "accounts/public_profile.html",
+        {
+            "profile_user": profile_user,
+            "is_owner": False,
+            "tab": tab,
+            "page_obj": page_obj,
+            "listings": page_obj.object_list,
+            "listing_count": page_obj.paginator.count,
+            "about_location": _profile_location(profile_user),
         },
     )
 

@@ -581,6 +581,17 @@
   }
 }
 
+/* Profile shopfront banner --------------------------------------------
+   Leaf-toned wash with a soft dotted texture. CSS only: no image request,
+   and the dots stay aligned at every width. */
+.profile-cover {
+  background-color: var(--color-leaf-deep);
+  background-image:
+    radial-gradient(circle at 50% 120%, rgba(255, 255, 255, 0.24), transparent 62%),
+    radial-gradient(circle at 1px 1px, rgba(255, 255, 255, 0.26) 1px, transparent 0);
+  background-size: 100% 100%, 18px 18px;
+}
+
 /* Listing form ("List an item" sheet). The checkboxes behind the toggles
    stay in the tab order but are painted by their wrapper instead. */
 #listing-form input[name="is_free"],
