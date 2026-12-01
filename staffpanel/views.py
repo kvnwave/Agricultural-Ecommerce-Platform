@@ -1,5 +1,6 @@
 """Staff-only visibility into listings, prices and transactions."""
 
+import statistics
 from datetime import timedelta
 from decimal import Decimal
 from statistics import median
@@ -448,3 +449,105 @@ def user_role(request, user_id):
         "%s is now a %s." % (profile.public_name, profile.get_role_display().lower()),
     )
     return redirect("staff_users")
+
+
+@staff_member_required
+def analytics(request):
+    """One page of totals for users, products, prices and transactions."""
+
+    raw_days = request.GET.get("days", "30")
+    days = int(raw_days) if raw_days.isdigit() else 30
+    if not 1 <= days <= 365:
+        days = 30
+    since = timezone.now() - timedelta(days=days)
+
+    deals = Order.objects.all()
+    window_deals = list(
+        deals.filter(created_at__gte=since)
+        .select_related("farmer__profile")
+        .annotate(
+            reviews_count=Count("offer__reviews__reviewer", distinct=True)
+        )
+    )
+    deal_states = {
+        Order.Status.COMPLETED: 0,
+        Order.Status.SEMI_COMPLETED: 0,
+        Order.Status.AGREED: 0,
+    }
+    for order in window_deals:
+        deal_states[order.status] += 1
+
+    by_farmer = {}
+    for order in window_deals:
+        row = by_farmer.setdefault(
+            order.farmer.profile.public_name,
+            {"deals": 0, "gross": Decimal("0.00")},
+        )
+        row["deals"] += 1
+        row["gross"] += order.total
+    top_farmers = sorted(
+        by_farmer.items(), key=lambda item: -item[1]["gross"]
+    )[:5]
+
+    listed_prices = list(
+        Listing.objects.filter(
+            status=Listing.Status.ACTIVE,
+            is_free=False,
+            price__isnull=False,
+        ).values_list("price", flat=True)
+    )
+
+    roles = {
+        row["role"]: row["count"]
+        for row in Profile.objects.values("role").annotate(count=Count("id"))
+    }
+    # Labelled for the template: "sold_out" must read "Sold out".
+    listing_states = [
+        (Listing.Status(row["status"]).label, row["count"])
+        for row in Listing.objects.values("status").annotate(count=Count("id"))
+    ]
+
+    return render(
+        request,
+        "staffpanel/analytics.html",
+        {
+            "days": days,
+            "window_options": (7, 30, 90),
+            "user_total": sum(roles.values()),
+            "new_users": User.objects.filter(date_joined__gte=since).count(),
+            "suspended_users": User.objects.filter(is_active=False).count(),
+            "roles": sorted(roles.items()),
+            "listing_states": sorted(listing_states),
+            "listing_total": sum(count for _, count in listing_states),
+            "new_listings": Listing.objects.filter(created_at__gte=since).count(),
+            "by_category": (
+                Listing.objects.filter(
+                    status__in=(
+                        Listing.Status.ACTIVE,
+                        Listing.Status.SOLD_OUT,
+                    )
+                )
+                .values("category__name")
+                .annotate(count=Count("id"))
+                .order_by("-count", "category__name")[:10]
+            ),
+            "median_price": statistics.median(listed_prices) if listed_prices else None,
+            "deal_total": deals.count(),
+            "window_deal_count": len(window_deals),
+            "window_gross": sum(
+                (order.total for order in window_deals), Decimal("0.00")
+            ),
+            "all_gross": deals.aggregate(total=Sum("total"))["total"] or 0,
+            "deal_states": [
+                (Order.Status(state).label, count)
+                for state, count in deal_states.items()
+            ],
+            "top_farmers": top_farmers,
+            "open_flags": PriceFlag.objects.filter(
+                status=PriceFlag.Status.OPEN
+            ).count(),
+            "open_reports": Report.objects.filter(
+                status=Report.Status.OPEN
+            ).count(),
+        },
+    )

@@ -214,6 +214,7 @@ must live under `templates/` and extend `base.html`.
 | `staffpanel/flags.html` | `staff_flags` | Pricing queue: open flags with Clear/Actioned, then recently settled |
 | `staffpanel/reports.html` | `staff_reports` | Complaint queue: open reports with Resolved/Dismissed, then recently settled |
 | `staffpanel/users.html` | `staff_users` | Accounts: search and role/status filters, role switch and suspend/reinstate |
+| `staffpanel/analytics.html` | `staff_analytics` | System report: users, products, prices and transactions over 7/30/90 days |
 | `staffpanel/report_form.html` | `report_create` | Reporter-facing form: subject summary plus one message box |
 | `listings/_owner_listing_card.html` | `my_listings`, profile listings panel | Owner card: status banner, stock/saves pills, Edit/Delete footer |
 | `listings/listing_form.html` | `listing_create`, `listing_update` | Create/edit form |
@@ -479,6 +480,7 @@ one-off notice.
 | `/orders/sales/` | `farmer_sales` | GET | Farmer | `orders/sales.html` |
 | `/staff/monitor/` | `staff_monitor` | GET | Staff | `staffpanel/monitor.html` |
 | `/staff/flags/` | `staff_flags` | GET | Staff | `staffpanel/flags.html` |
+| `/staff/analytics/` | `staff_analytics` | GET | Staff | `staffpanel/analytics.html` |
 | `/staff/users/` | `staff_users` | GET | Staff | `staffpanel/users.html` |
 | `/staff/users/<int:user_id>/status/` | `staff_user_status` | POST | Staff | Redirects to `staff_users` |
 | `/staff/users/<int:user_id>/role/` | `staff_user_role` | POST | Staff | Redirects to `staff_users` |
@@ -910,6 +912,21 @@ duplicate, and settling the first frees the listing to be flagged again.
 `flag_resolve` accepts `outcome=cleared` (the price is fine) or
 `outcome=actioned` (it was dealt with), records `resolved_by`/`resolved_at`
 and an optional `note`, and refuses an unknown outcome or a second settle.
+
+#### System report — `/staff/analytics/`
+
+Read-only totals over a window: `?days=7|30|90`, and any value that is not a
+number between 1 and 365 falls back to 30. Context: `days`, `window_options`,
+`user_total`, `new_users`, `suspended_users`, `roles`, `listing_states`,
+`listing_total`, `new_listings`, `by_category` (top 10 by count),
+`median_price`, `deal_total`, `window_deal_count`, `window_gross`,
+`all_gross`, `deal_states`, `top_farmers`, `open_flags`, `open_reports`.
+
+Deal state comes from the derived `Order.status`, so the window query annotates
+`reviews_count` exactly as the sales and order pages do. State labels come
+labelled from the choice classes (`Sold out`, `Semi-completed`) rather than
+`capfirst` on the raw value. This is the analytics page the SRS asks for; the
+removed `analytics` app stays removed and this lives in `staffpanel`.
 
 #### Accounts — `/staff/users/`
 

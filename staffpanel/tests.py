@@ -516,3 +516,58 @@ class AccountManagementTests(TestCase):
         self.farmer.profile.refresh_from_db()
         self.assertTrue(self.farmer.is_active)
         self.assertEqual(self.farmer.profile.role, Profile.Role.FARMER)
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class AnalyticsTests(TestCase):
+    """The system report page: totals over a chosen window."""
+
+    def setUp(self):
+        self.staff = make_user("staff", Profile.Role.FARMER, staff=True)
+        self.farmer = make_user("farmer", Profile.Role.FARMER)
+        self.buyer = make_user("buyer")
+        self.category = Category.objects.create(name="Analytics Produce")
+        listing = make_listing(self.farmer, self.category, title="Analytics melon")
+        conversation = Conversation.objects.create(
+            listing=listing,
+            listing_title=listing.title,
+            buyer=self.buyer,
+            farmer=self.farmer,
+        )
+        offer = Offer.objects.create(
+            conversation=conversation,
+            buyer=self.buyer,
+            unit_price=Decimal("100.00"),
+            unit="kg",
+            quantity=Decimal("1.50"),
+            status=Offer.Status.ACCEPTED,
+            decided_at=timezone.now(),
+        )
+        Order.record(offer)
+        self.client.force_login(self.staff)
+
+    def test_staff_see_the_totals(self):
+        response = self.client.get(reverse("staff_analytics"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "System reports")
+        self.assertContains(response, "₱150.00")  # the agreed value
+        self.assertContains(response, "Analytics Produce")  # the category table
+
+    def test_the_window_is_validated(self):
+        fallback = self.client.get(reverse("staff_analytics"), {"days": "abc"})
+        self.assertEqual(fallback.context["days"], 30)
+
+        too_wide = self.client.get(reverse("staff_analytics"), {"days": "9999"})
+        self.assertEqual(too_wide.context["days"], 30)
+
+        week = self.client.get(reverse("staff_analytics"), {"days": "7"})
+        self.assertEqual(week.context["days"], 7)
+
+    def test_a_non_staff_visitor_is_sent_away(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("staff_analytics"))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("admin:login"), response.url)
