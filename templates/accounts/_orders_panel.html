@@ -1,5 +1,6 @@
 {% comment %}
-  The profile's Orders panel. Buyers only; farmers keep their sales page.
+  The profile's Orders panel. A buyer always has it; a farmer keeps it when
+  the account has purchases, because a role change must not hide them.
   Expects `tab`, `orders`, `order_page_obj`, `spent`, and the three counts.
 {% endcomment %}
 <section class="mt-6{% if tab != 'orders' %} hidden{% endif %}">

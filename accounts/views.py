@@ -224,6 +224,10 @@ def _review_context(user, params):
 @login_required
 def profile_view(request):
     profile = request.user.profile
+    # Read the purchase history before choosing the tab: a farmer who bought
+    # something before switching roles keeps it reachable, instead of losing
+    # the Orders tab (and the history behind it) on the role change.
+    purchases = purchases_context(request.user, request.GET.get("page"))
     # A submitted form always belongs to the settings tab, even when the POST
     # target lost its query string, so validation errors are never hidden.
     if request.method == "POST":
@@ -232,7 +236,11 @@ def profile_view(request):
         tab = request.GET.get("tab", "listings")
         if tab not in PROFILE_TABS:
             tab = "listings"
-        if tab == "orders" and profile.role == Profile.Role.FARMER:
+        if (
+            tab == "orders"
+            and profile.role == Profile.Role.FARMER
+            and not purchases["has_purchase_history"]
+        ):
             tab = "listings"
 
     if request.method == "POST":
@@ -275,7 +283,7 @@ def profile_view(request):
     }
     context.update(_security_context(request))
     context.update(_review_context(request.user, request.GET))
-    context.update(purchases_context(request.user, request.GET.get("page")))
+    context.update(purchases)
     context["follower_count"] = Follow.objects.filter(
         farmer=request.user
     ).count()

@@ -1,15 +1,54 @@
 """allauth hooks that apply the marketplace username policy."""
 
+import logging
+
 from allauth.account.adapter import DefaultAccountAdapter
 from allauth.account.models import EmailAddress
+from allauth.core import context as allauth_context
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
+from django.contrib import messages
 from django.core.exceptions import ValidationError
 
 from . import usernames
 
+logger = logging.getLogger("accounts.mail")
+
+# Shown when an account mail cannot be handed to the mail server. The account
+# itself is already saved, so the page must not turn a mail outage into a 500.
+MAIL_FAILURE_MESSAGE = (
+    "We could not send that email just now. Please try again in a moment. "
+    "If it keeps failing, contact support."
+)
+
 
 class AccountAdapter(DefaultAccountAdapter):
     """Normalize and validate usernames for email and social signup."""
+
+    def send_mail(self, template_prefix, email, context):
+        """Never let a delivery failure abort the flow that triggered it.
+
+        Production mail leaves over SMTP, and a host that blocks outbound SMTP
+        (Render's free tier does) turns every send into a timeout. allauth
+        calls this while saving a signup or a password reset, so an unhandled
+        error here surfaced as a 500 after the account row was already
+        written. Log the failure, keep the account, and tell the person the
+        mail did not go out.
+        """
+
+        try:
+            return super().send_mail(template_prefix, email, context)
+        except Exception:
+            logger.exception(
+                "Account email %s to %s could not be sent", template_prefix, email
+            )
+            # allauth reads the request from its own context, not from the
+            # template context passed here, so look there first.
+            request = getattr(allauth_context, "request", None) or context.get(
+                "request"
+            )
+            if request is not None:
+                messages.warning(request, MAIL_FAILURE_MESSAGE)
+            return 0
 
     def clean_username(self, username, shallow=False):
         username = usernames.validate_username(username)

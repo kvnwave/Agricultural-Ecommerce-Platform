@@ -649,6 +649,35 @@ class SignupFlowTests(TestCase):
             User.objects.filter(email="reserved-handle@example.com").exists()
         )
 
+    def test_signup_survives_a_mail_outage(self):
+        """A host that blocks SMTP must not turn signup into a 500.
+
+        Render's free tier drops outbound SMTP, so the account was created and
+        then the send raised, which allauth does not catch. The user now lands
+        on the verification page with a warning instead of an error page.
+        """
+
+        with mock.patch(
+            "allauth.account.adapter.DefaultAccountAdapter.send_mail",
+            side_effect=TimeoutError("outbound SMTP is blocked"),
+        ):
+            response = self.client.post(
+                reverse("account_signup"),
+                {
+                    "role": Profile.Role.BUYER,
+                    "email": "mail-outage@example.com",
+                    "password1": self.password,
+                    "password2": self.password,
+                },
+                follow=True,
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(
+            User.objects.filter(email="mail-outage@example.com").exists()
+        )
+        self.assertContains(response, "We could not send that email just now")
+
     def test_signup_creates_user_profile_and_verification_email(self):
         response = self.client.post(
             reverse("account_signup"),

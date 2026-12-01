@@ -162,6 +162,7 @@ Use `python manage.py createsuperuser` for staff access.
 | Path | Responsibility |
 | --- | --- |
 | `config/` | Settings, root URLs, database URL handling, storage options |
+| `config/mailjet.py` | Django email backend for Mailjet's HTTPS Send API, used when `MAILJET_API_KEY`/`MAILJET_SECRET_KEY` are set so production mail does not need SMTP |
 | `accounts/` | Custom user, profile, signup, username policy, role upgrade, allauth adapters |
 | `listings/` | Categories, listings, images, likes, views, forms, admin, demo-data command |
 | `listings/category_data.py` | Frozen two-level category taxonomy seeded by data migration |
@@ -253,7 +254,8 @@ must live under `templates/` and extend `base.html`.
 | `email/_button.html` | Emails with a call to action | Green pill button; expects `url` and `label` |
 | `account/email/<name>_subject.txt`, `<name>_message.txt` / `.html` | allauth | Subjects and bodies for the six account emails |
 | `accounts/email/email_change_code`, `_confirm`, `_done` (`.txt` / `.html`) | `accounts/emails.py` | Sign-in code, confirm-new-address and address-changed mails |
-| `home.html`, `bare.html` | Temporary menu | Not final design |
+| `home.html` | `home` | Landing page: hero, how it works, sell-produce call to action |
+| `bare.html` | Error pages (500), allauth shells | Minimal shell without navigation |
 
 ## Non-negotiable product decisions
 
@@ -411,7 +413,11 @@ navigation, so they carry neither the skip link nor the `#main` target.
 
 Do not add a second header, navigation, or logout form. The navigation shows:
 
-- Browse for everyone.
+- The **AgriCommerce** wordmark, linking to `/listings/`, so the site names
+  itself and a visitor can always return to the marketplace.
+- Browse and Categories for everyone. Categories opens
+  `/categories/`, which is otherwise reachable only from a search result.
+  (There is still no search box on the browse page; see the note under Browse.)
 - Saved, Messages, Notifications, Profile, and Log out for signed-in users.
   Messages opens the chat inbox at `/chat/`, so buyers and farmers can return
   to a conversation without starting a new inquiry. Notifications shows the
@@ -453,6 +459,15 @@ one-off notice.
   `div`). The CSS in `input.css` strokes the control red and `flash.js` sets
   `aria-invalid="true"`; the allauth pages keep using `.auth-field.has-error`,
   which shares the same rules.
+- Account email (verification, password reset, address change) is sent by
+  `accounts.adapters.AccountAdapter.send_mail`. It catches delivery failures,
+  logs them on the `accounts.mail` logger and warns in the flash stack instead
+  of raising, because a send that fails after the account row is written   used to return a 500 and strand the new account. Production sends through
+  `config/mailjet.MailjetEmailBackend` whenever both Mailjet keys are set,
+  which is the route that works on hosts blocking outbound SMTP (Render's free
+  tier blocks 25/465/587); SMTP remains the fallback. A failed send therefore
+  still shows the page but no verification mail arrives, so fix the mail
+  route rather than silencing it.
 - An htmx view can answer with `X-Flash-Message` and `X-Flash-Level` headers
   instead of a stored message, because only a fragment is swapped. Failed htmx
   requests, including a 429 from the action throttles, raise an error in the
@@ -463,7 +478,7 @@ one-off notice.
 
 | Path | URL name | Methods | Access | Template |
 | --- | --- | --- | --- | --- |
-| `/` | `home` | GET | Public | `home.html` (temporary menu) |
+| `/` | `home` | GET | Public | `home.html` |
 | `/categories/` | `category_index` | use GET | Public | `listings/categories.html` |
 | `/categories/<public_id>/<slug>/` | `category_detail` | GET | Public | `listings/category_detail.html` |
 | `/categories/<public_id>/` | `category_detail_bare` | GET | Public | Redirects to the canonical URL |
@@ -669,6 +684,10 @@ Anatomy, top to bottom:
   tooltip for pointer devices. A legacy row with no location reads
   "Location not set" in lighter grey (`text-mute/60`) italic, and its pin is
   `text-mute/40`, so a missing location is distinguishable at a glance.
+  The location, seller and saves text use `text-mute-strong` (`#5C6165`,
+  6.3:1 on paper and 5.3:1 on mist) rather than `text-mute` (3.3:1), because
+  at 11-12px they have to clear WCAG AA. The category and condition pills use
+  `text-ink/70` on `bg-mist` for the same reason.
 - The category and condition pills in a `flex-nowrap overflow-x-auto` row, so
   they stay on one line and scroll sideways instead of wrapping.
 - The like button: `_like_button.html` with `compact=True` when
@@ -849,8 +868,10 @@ note keeps the same footer spacing; the note itself is in the cover banner.
 
 ### Orders — the profile's `?tab=orders`
 
-The buyer's purchase history lives on the profile, not on a page of its own:
-the **Orders** tab appears for buyers only, and a farmer who asks for
+The buyer's purchase history lives on the profile, not on a page of its own.
+The **Orders** tab appears for every buyer, and for a farmer once the account
+has a purchase of its own. A role change from buyer to farmer must not hide a
+history that is still in the database; a farmer with no purchases who asks for
 `?tab=orders` is sent back to `listings`. `/orders/` stays as a redirect to
 `/accounts/?tab=orders` for links already in the wild.
 
@@ -861,8 +882,11 @@ page, 24 per page, `?page=`), `order_page_obj`, `spent`, `completed_count`,
 unit, unit price, total and a status badge.
 
 `spent` has the same rule as `income` on the sales page: completed and
-semi-completed deals only, with the annotated `reviews_count`. The panel is
-only rendered for buyers, so a farmer's profile carries no orders markup.
+semi-completed deals only, with the annotated `reviews_count`. The context also
+carries `order_count` and `has_purchase_history`, which decide the tab, so a
+farmer who bought something before switching roles keeps both the tab and the
+history. The panel is only rendered when the tab can be reached; a farmer with
+no purchases carries no orders markup.
 
 ### Sales — `/orders/sales/`
 

@@ -46,6 +46,10 @@ def purchases_context(user, page_number=None):
     return {
         "order_page_obj": page_obj,
         "orders": page_obj.object_list,
+        "order_count": len(orders),
+        # A farmer who used to buy keeps the history: the profile shows the
+        # Orders tab when there is a purchase to show, whatever the role is.
+        "has_purchase_history": bool(orders),
         "spent": spent,
         "completed_count": counts[Order.Status.COMPLETED],
         "semi_completed_count": counts[Order.Status.SEMI_COMPLETED],

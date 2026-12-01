@@ -80,7 +80,7 @@
       {# Row 1: title + price pill — stacked on phones so the title keeps its width #}
       <div class="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between sm:gap-2">
         <h2 class="min-w-0 truncate text-sm font-semibold leading-snug text-ink sm:flex-1" title="{{ listing.title }}">
-          <a href="{% url 'listing_detail' listing.public_id %}" class="hover:text-leaf-deep focus-visible:outline-leaf">
+          <a href="{% url 'listing_detail' listing.public_id %}" class="inline-flex min-h-6 items-center hover:text-leaf-deep focus-visible:outline-leaf">
             {{ listing.title }}
           </a>
         </h2>
@@ -90,7 +90,7 @@
       </div>
 
       {# Row 2: location — one line in a fixed slot so every card in a row keeps the same height #}
-      <p class="flex min-h-4 min-w-0 items-center gap-1 text-xs text-mute">
+      <p class="flex min-h-4 min-w-0 items-center gap-1 text-xs text-mute-strong">
         <svg aria-hidden="true" class="h-3 w-3 shrink-0{% if not listing.meetup_location %} text-mute/40{% endif %}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/>
           <circle cx="12" cy="10" r="3"/>
@@ -105,12 +105,12 @@
       {# Row 3: chips — one line, revealed by scrolling sideways #}
       <div class="flex flex-nowrap gap-1.5 overflow-x-auto">
         {% if listing.category %}
-          <span class="shrink-0 whitespace-nowrap rounded-full border border-mist bg-mist px-2.5 py-0.5 text-[11px] font-medium text-mute">
+          <span class="shrink-0 whitespace-nowrap rounded-full border border-mist bg-mist px-2.5 py-0.5 text-[11px] font-medium text-ink/70">
             {{ listing.category.name }}
           </span>
         {% endif %}
         {% if listing.condition %}
-          <span class="shrink-0 whitespace-nowrap rounded-full border border-mist bg-mist px-2.5 py-0.5 text-[11px] font-medium text-mute">
+          <span class="shrink-0 whitespace-nowrap rounded-full border border-mist bg-mist px-2.5 py-0.5 text-[11px] font-medium text-ink/70">
             {{ listing.get_condition_display }}
           </span>
         {% endif %}
@@ -120,9 +120,9 @@
       <div class="flex items-center justify-between gap-2 border-t border-mist pt-2.5">
         <span class="flex min-w-0 items-center gap-2">
           {% include 'partials/avatar.html' with avatar_user=listing.farmer avatar_class='h-6 w-6' %}
-          <a href="{% url 'farmer_profile' listing.farmer.username %}" class="truncate text-xs text-mute hover:text-leaf-deep">{{ listing.farmer.profile.public_name }}</a>
+          <a href="{% url 'farmer_profile' listing.farmer.username %}" class="inline-flex min-h-6 min-w-0 items-center truncate text-xs text-mute-strong hover:text-leaf-deep">{{ listing.farmer.profile.public_name }}</a>
         </span>
-        <span class="shrink-0 text-xs text-mute" data-listing-saves="{{ listing.public_id }}" aria-live="polite">{{ listing.likes_total }} save{{ listing.likes_total|pluralize }}</span>
+        <span class="shrink-0 text-xs text-mute-strong" data-listing-saves="{{ listing.public_id }}" aria-live="polite">{{ listing.likes_total }} save{{ listing.likes_total|pluralize }}</span>
       </div>
     </div>
 
