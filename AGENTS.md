@@ -289,7 +289,14 @@ must live under `templates/` and extend `base.html`.
   `active` or `draft` clears it and the restock note. Archiving a sold-out
   listing keeps `sold_out_at` for the planned notification job. A database
   check constraint enforces the invariant; use `Listing.objects.mark_sold_out()`
-  / `mark_active()` for bulk changes.
+  / `mark_active()` for bulk changes. Both update status and stock in one
+  statement, because a sold-out row may hold no stock and an active row must:
+  `mark_active()` raises a zero stock to one unit as it switches, and never in
+  a separate statement the sold-out constraint would reject.
+- The farmer dashboard's card carries a one-tap `Mark sold out` / `Mark
+  available` form (`listing_status`, POST, owner-scoped) for the two states a
+  farmer changes between deliveries. Drafts and archived listings have no
+  switch; they still go through the edit form.
 - Free and paid are mutually exclusive: `is_free=True` requires `price=None`;
   `is_free=False` requires a price of at least `0.01`. A database constraint
   enforces this.
@@ -456,6 +463,7 @@ one-off notice.
 | `/listings/locations/` | `location_suggestions` | GET | Signed in | JSON (`q`; PSGC place suggestions for the listing form) |
 | `/listings/markets/` | `nearby_markets` | GET | Signed in | JSON (`location`; nearest `PublicMarket` rows for the listing form) |
 | `/listings/<uuid>/like/` | `listing_like_toggle` | POST | Signed in | `listings/_like_button.html` for htmx, otherwise redirect |
+| `/listings/<uuid>/status/` | `listing_status` | POST | Owner | Redirects to `my_listings` |
 | `/listings/liked/` | `liked_listings` | any (use GET) | Signed in | `listings/liked_listings.html` |
 | `/listings/mine/` | `my_listings` | any (use GET) | Farmer | `listings/my_listings.html` |
 | `/orders/` | `buyer_orders` | GET | Signed in | Redirects to `profile?tab=orders` |

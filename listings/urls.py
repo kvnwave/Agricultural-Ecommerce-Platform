@@ -33,6 +33,11 @@ urlpatterns = [
         name="listing_like_toggle",
     ),
     path(
+        "<uuid:public_id>/status/",
+        views.listing_status,
+        name="listing_status",
+    ),
+    path(
         "<uuid:public_id>/edit/",
         views.listing_update,
         name="listing_update",

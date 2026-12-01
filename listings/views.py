@@ -1018,7 +1018,49 @@ def listing_delete(request, public_id):
     )
 
 
+@login_required
+@require_POST
+def listing_status(request, public_id):
+    """Flip one of the owner's listings between active and sold out.
+
+    The dashboard action covers the two states a farmer changes day to day;
+    drafts and archived rows still go through the edit form, which owns the
+    restock note and the photos.
+    """
+
+    # Owner-scoped lookup, not ``farmer_required``: a buyer who owns a listing
+    # can still manage it, and anybody else gets a 404.
+    listing = get_object_or_404(Listing, public_id=public_id, farmer=request.user)
+
+    if listing.status == Listing.Status.ACTIVE:
+        Listing.objects.filter(pk=listing.pk).mark_sold_out()
+        messages.success(
+            request,
+            f"“{listing.title}” is sold out. Buyers see it as sold out but keep "
+            "their saved listings.",
+        )
+    elif listing.status == Listing.Status.SOLD_OUT:
+        # ``mark_active`` restores a starting unit when the stock is zero, so a
+        # reopened listing never trips the active-needs-stock constraint.
+        Listing.objects.filter(pk=listing.pk).mark_active()
+        messages.success(
+            request,
+            f"“{listing.title}” is back on the market with 1 "
+            f"{listing.get_unit_display()} in stock. Edit it to set the real "
+            "amount.",
+        )
+    else:
+        messages.error(
+            request,
+            "Only an active or sold-out listing can be switched here. Use Edit "
+            "to change a draft or an archived listing.",
+        )
+
+    return redirect("my_listings")
+
+
 @farmer_required
+@login_required
 def my_listings(request):
     listings = (
         request.user.listings.select_related("category")

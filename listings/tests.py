@@ -271,6 +271,28 @@ class ListingModelTests(TestCase):
         self.assertFalse(listing.bulk_order)
         self.assertEqual(str(listing), "Test tomatoes")
 
+    def test_mark_active_raises_zero_stock_in_the_same_statement(self):
+        # save() clears the stock of a sold-out row, so this is the shape the
+        # constraint allows and the shape the dashboard reopens.
+        listing = self.make_listing(status=Listing.Status.SOLD_OUT)
+        listing.save()
+
+        Listing.objects.filter(pk=listing.pk).mark_active()
+
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.Status.ACTIVE)
+        self.assertEqual(listing.stock_quantity, Decimal("1"))
+        self.assertIsNone(listing.sold_out_at)
+
+    def test_mark_active_keeps_the_stock_it_already_has(self):
+        listing = self.make_listing()
+        listing.save()
+
+        Listing.objects.filter(pk=listing.pk).mark_active()
+
+        listing.refresh_from_db()
+        self.assertEqual(listing.stock_quantity, Decimal("25.00"))
+
     def test_public_ids_are_unique(self):
         first = self.make_listing(title="Tomatoes")
         first.save()
@@ -1702,6 +1724,96 @@ class ListingViewTests(TestCase):
         },
     }
 )
+
+
+class ListingStatusActionTests(TestCase):
+    """The dashboard's one-tap sold-out / available switch."""
+
+    def setUp(self):
+        self.farmer = create_farmer("status-farmer")
+        self.other_farmer = create_farmer("status-other")
+        self.category = Category.objects.create(name="Status Produce")
+        self.listing = Listing.objects.create(
+            farmer=self.farmer,
+            category=self.category,
+            title="Status tomatoes",
+            description="Fresh from the farm.",
+            price=Decimal("50.00"),
+            stock_quantity=Decimal("4"),
+        )
+        self.url = reverse("listing_status", args=[self.listing.public_id])
+
+    def reload(self):
+        self.listing.refresh_from_db()
+        return self.listing
+
+    def test_the_owner_marks_a_listing_sold_out(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(self.url)
+
+        self.assertRedirects(response, reverse("my_listings"))
+        listing = self.reload()
+        self.assertEqual(listing.status, Listing.Status.SOLD_OUT)
+        self.assertEqual(listing.stock_quantity, Decimal("0"))
+        self.assertIsNotNone(listing.sold_out_at)
+
+    def test_the_owner_puts_a_sold_out_listing_back(self):
+        Listing.objects.filter(pk=self.listing.pk).update(
+            status=Listing.Status.SOLD_OUT,
+            stock_quantity=Decimal("0"),
+            status_note="Back on Friday.",
+            sold_out_at=timezone.now(),
+        )
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(self.url)
+
+        self.assertRedirects(response, reverse("my_listings"))
+        listing = self.reload()
+        self.assertEqual(listing.status, Listing.Status.ACTIVE)
+        # Active needs stock, so the switch restores a starting unit.
+        self.assertEqual(listing.stock_quantity, Decimal("1"))
+        self.assertIsNone(listing.sold_out_at)
+        self.assertEqual(listing.status_note, "")
+
+    def test_another_farmer_gets_a_404(self):
+        self.client.force_login(self.other_farmer)
+
+        response = self.client.post(self.url)
+
+        self.assertEqual(response.status_code, 404)
+        self.assertEqual(self.reload().status, Listing.Status.ACTIVE)
+
+    def test_a_draft_is_left_alone(self):
+        Listing.objects.filter(pk=self.listing.pk).update(
+            status=Listing.Status.DRAFT
+        )
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(self.url, follow=True)
+
+        self.assertEqual(self.reload().status, Listing.Status.DRAFT)
+        self.assertContains(response, "Only an active or sold-out listing")
+
+    def test_get_is_not_allowed(self):
+        self.client.force_login(self.farmer)
+
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+
+    def test_anonymous_visitors_are_sent_to_login(self):
+        response = self.client.post(self.url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("account_login"), response.url)
+
+    def test_the_dashboard_offers_the_right_button(self):
+        self.client.force_login(self.farmer)
+
+        self.assertContains(self.client.get(reverse("my_listings")), "Mark sold out")
+
+        Listing.objects.filter(pk=self.listing.pk).mark_sold_out()
+        self.assertContains(self.client.get(reverse("my_listings")), "Mark available")
 
 
 class ListingAgeFilterTests(TestCase):
