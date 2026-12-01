@@ -174,6 +174,13 @@ class UsernameChangeForm(forms.Form):
             attrs={
                 "autocomplete": "username",
                 "maxlength": str(usernames.USERNAME_MAX_LENGTH),
+                # Tailwind's preflight removes the native input chrome, so a
+                # field without these classes renders as an invisible box.
+                "class": (
+                    "w-full rounded-xl border border-mist bg-paper px-3.5 py-2.5 "
+                    "text-sm text-ink placeholder:text-mute focus:border-leaf "
+                    "focus:outline-none focus:ring-2 focus:ring-leaf/40"
+                ),
             }
         ),
     )
@@ -182,6 +189,12 @@ class UsernameChangeForm(forms.Form):
         self.user = user
         super().__init__(*args, **kwargs)
         self.fields["username"].initial = user.username
+        # The signup copy offers to generate one when blank; here blank is an
+        # error, so drop that sentence.
+        self.fields["username"].help_text = (
+            f"{usernames.USERNAME_MIN_LENGTH}-{usernames.USERNAME_MAX_LENGTH} "
+            "characters. Letters, numbers, underscores, and hyphens."
+        )
 
     def clean_username(self):
         value = usernames.validate_username(self.cleaned_data["username"])

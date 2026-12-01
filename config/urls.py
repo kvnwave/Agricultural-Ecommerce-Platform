@@ -47,6 +47,39 @@ urlpatterns = [
         accounts_views.become_farmer,
         name='become_farmer',
     ),
+    # Settings dialogs: the Security rows post here instead of leaving the
+    # profile page. The full allauth pages stay as the no-JS path.
+    path(
+        'accounts/security/email/',
+        accounts_views.security_email,
+        name='security_email',
+    ),
+    path(
+        'accounts/security/password/',
+        accounts_views.security_password,
+        name='security_password',
+    ),
+    path(
+        'accounts/security/google/',
+        accounts_views.security_google,
+        name='security_google',
+    ),
+    path(
+        'accounts/security/email/change/',
+        accounts_views.security_email_change,
+        name='security_email_change',
+    ),
+    # The mailed link is the proof of the new inbox, so it works signed in or not.
+    path(
+        'accounts/email-change/<str:token>/',
+        accounts_views.security_email_confirm,
+        name='security_email_confirm',
+    ),
+    path(
+        'accounts/security/card/',
+        accounts_views.security_card,
+        name='security_card',
+    ),
     path(
         'accounts/username/',
         accounts_views.username_change,

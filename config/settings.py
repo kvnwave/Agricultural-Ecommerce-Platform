@@ -158,6 +158,9 @@ ACCOUNT_ADAPTER = 'accounts.adapters.AccountAdapter'
 USERNAME_CHANGE_COOLDOWN_DAYS = 7
 # Email is the account identifier, so an unverified address cannot log in.
 ACCOUNT_EMAIL_VERIFICATION = 'mandatory'
+# One address per account: the email is the login identifier here, not a list
+# of mailboxes. allauth hides its "add email" form once this is reached.
+ACCOUNT_MAX_EMAIL_ADDRESSES = 1
 # Make allauth's throttles explicit. The cache below is shared by every
 # process, so the limits hold across workers.
 ACCOUNT_RATE_LIMITS = {
