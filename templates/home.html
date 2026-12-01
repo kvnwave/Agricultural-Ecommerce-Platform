@@ -1,44 +1,62 @@
-{% extends 'bare.html' %}
+{% extends 'base.html' %}
 
-{% block title %}Menu{% endblock %}
+{% block title %}AgriCommerce — fresh produce from local farms{% endblock %}
 
 {% block content %}
-  <main class="mx-auto max-w-6xl px-4 py-8">
-    <h1 class="text-h5 font-semibold text-ink">Temporary menu</h1>
-    <p class="mt-2 text-sm text-mute">
-      Plain links to the pages that exist so far. This page is not part of the
-      final design.
-    </p>
-
-    <section class="mt-8">
-      <h2 class="text-sm font-semibold uppercase tracking-wide text-mute">Marketplace</h2>
-      <ul class="mt-2 space-y-2 text-sm">
-        <li><a class="text-leaf-deep underline hover:text-leaf" href="{% url 'listings' %}">Browse listings</a></li>
-        <li><a class="text-leaf-deep underline hover:text-leaf" href="{% url 'liked_listings' %}">Saved listings</a></li>
-        {% if user.is_authenticated and user.profile.role == 'farmer' %}
-          <li><a class="text-leaf-deep underline hover:text-leaf" href="{% url 'my_listings' %}">My listings</a></li>
-          <li><a class="text-leaf-deep underline hover:text-leaf" href="{% url 'listing_create' %}">Sell produce</a></li>
-        {% endif %}
-      </ul>
+  <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 py-10">
+    <section class="rounded-3xl bg-paper px-6 py-12 shadow-sm sm:px-10 sm:py-16">
+      <p class="text-xs font-semibold uppercase tracking-wide text-leaf-deep">Philippine agricultural marketplace</p>
+      <h1 class="mt-3 max-w-2xl text-h2 font-semibold text-ink sm:text-h1">
+        Fresh produce, straight from the farm.
+      </h1>
+      <p class="mt-4 max-w-xl text-base text-ink/70">
+        Browse what nearby farmers harvested this week, save what you like, and
+        agree on a price in chat. No middleman between you and the farm.
+      </p>
+      <div class="mt-8 flex flex-wrap gap-3">
+        <a href="{% url 'listings' %}" class="rounded-xl bg-leaf px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+          Browse produce
+        </a>
+        <a href="{% url 'category_index' %}" class="rounded-xl border border-leaf bg-paper px-5 py-2.5 text-sm font-semibold text-leaf-deep transition hover:bg-leaf/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+          Browse categories
+        </a>
+      </div>
     </section>
 
-    <section class="mt-8">
-      <h2 class="text-sm font-semibold uppercase tracking-wide text-mute">Account</h2>
-      <ul class="mt-2 space-y-2 text-sm">
-        <li><a class="text-leaf-deep underline hover:text-leaf" href="{% url 'profile' %}">Profile</a></li>
-        <li><a class="text-leaf-deep underline hover:text-leaf" href="{% url 'username_change' %}">Change username</a></li>
-        <li><a class="text-leaf-deep underline hover:text-leaf" href="{% url 'account_login' %}">Log in</a></li>
-        <li><a class="text-leaf-deep underline hover:text-leaf" href="{% url 'account_signup' %}">Sign up</a></li>
-      </ul>
+    <section class="mt-8 grid gap-4 sm:grid-cols-3" aria-label="How it works">
+      <div class="rounded-2xl border border-mist bg-paper p-5">
+        <h2 class="text-h6 font-semibold text-ink">1. Find what you need</h2>
+        <p class="mt-2 text-sm text-ink/70">Search the harvest by category, condition, price or the town it comes from.</p>
+      </div>
+      <div class="rounded-2xl border border-mist bg-paper p-5">
+        <h2 class="text-h6 font-semibold text-ink">2. Talk to the farmer</h2>
+        <p class="mt-2 text-sm text-ink/70">Ask about the harvest, then send an offer at the price and quantity you want.</p>
+      </div>
+      <div class="rounded-2xl border border-mist bg-paper p-5">
+        <h2 class="text-h6 font-semibold text-ink">3. Pick it up</h2>
+        <p class="mt-2 text-sm text-ink/70">Meet at the farm, the market, or arrange a delivery once the offer is accepted.</p>
+      </div>
     </section>
 
-    <section class="mt-8">
-      <h2 class="text-sm font-semibold uppercase tracking-wide text-mute">Other pages</h2>
-      <ul class="mt-2 space-y-2 text-sm">
-        <li><a class="text-leaf-deep underline hover:text-leaf" href="{% url 'chat' %}">Chat</a></li>
-        <li><a class="text-leaf-deep underline hover:text-leaf" href="{% url 'notifications' %}">Notifications</a></li>
-        <li><a class="text-leaf-deep underline hover:text-leaf" href="{% url 'admin:index' %}">Admin panel</a></li>
-      </ul>
+    <section class="mt-8 rounded-2xl border border-leaf/30 bg-leaf/10 p-6" aria-label="Sell produce">
+      <h2 class="text-h5 font-semibold text-ink">Have produce to sell?</h2>
+      <p class="mt-1 text-sm text-ink/70">
+        Post a listing in a few minutes, set your price per kilo or per piece, and
+        keep track of every deal in one place.
+      </p>
+      {% if user.is_authenticated and user.profile.role == 'farmer' %}
+        <a href="{% url 'listing_create' %}" class="mt-4 inline-block rounded-xl bg-leaf px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep">
+          Sell produce
+        </a>
+      {% elif user.is_authenticated %}
+        <a href="{% url 'profile' %}#start-selling" class="mt-4 inline-block rounded-xl bg-leaf px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep">
+          Start selling
+        </a>
+      {% else %}
+        <a href="{% url 'account_signup' %}" class="mt-4 inline-block rounded-xl bg-leaf px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep">
+          Create a farmer account
+        </a>
+      {% endif %}
     </section>
   </main>
 {% endblock %}

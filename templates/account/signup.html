@@ -53,6 +53,9 @@
           <path d="m8.5 10.5 3.5 3.5 3.5-3.5"/>
         </svg>
       </span>
+      {% if form.role.help_text %}
+        <p class="auth-help" id="{{ form.role.auto_id }}_helptext">{{ form.role.help_text }}</p>
+      {% endif %}
       {% for error in form.role.errors %}
         <p class="auth-error" role="alert">{{ error }}</p>
       {% endfor %}
@@ -64,6 +67,9 @@
         {{ form.password1.label }}
       </label>
       {% include 'partials/password_toggle.html' with input_id=form.password1.id_for_label %}
+      {% if form.password1.help_text %}
+        <div class="auth-help" id="{{ form.password1.auto_id }}_helptext">{{ form.password1.help_text }}</div>
+      {% endif %}
       {% for error in form.password1.errors %}
         <p class="auth-error" role="alert">{{ error }}</p>
       {% endfor %}
@@ -89,7 +95,7 @@
         <p class="auth-error" role="alert">{{ error }}</p>
       {% endfor %}
       {% if form.username.help_text %}
-        <p class="auth-help">{{ form.username.help_text }}</p>
+        <p class="auth-help" id="{{ form.username.auto_id }}_helptext">{{ form.username.help_text }}</p>
       {% endif %}
     </div>
 

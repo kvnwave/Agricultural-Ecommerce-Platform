@@ -514,10 +514,15 @@ SECURE_CSP = {
 }
 
 # Email
-# Local development prints messages to the console. Production must use SMTP;
-# allauth cannot verify addresses without it. Django 6.1 rejects the old
-# EMAIL_* SMTP settings alongside MAILERS, so these are plain locals.
+# Local development prints messages to the console. Production sends through
+# Mailjet's HTTPS API when its two keys are set, otherwise through SMTP.
+# Render's free web services block outbound SMTP (ports 25, 465 and 587), so
+# the API is the route that works there; it leaves over port 443. Django 6.1
+# rejects the old EMAIL_* SMTP settings alongside MAILERS, so these are plain
+# locals.
 
+mailjet_key = os.getenv("MAILJET_API_KEY", "")
+mailjet_secret = os.getenv("MAILJET_SECRET_KEY", "")
 smtp_host = os.getenv("EMAIL_HOST", "")
 smtp_port = int(os.getenv("EMAIL_PORT", "587"))
 smtp_user = os.getenv("EMAIL_HOST_USER", "")
@@ -533,6 +538,27 @@ if DEBUG and not env_bool("EMAIL_SMTP_IN_DEBUG"):
     MAILERS = {
         "default": {
             "BACKEND": "django.core.mail.backends.console.EmailBackend",
+        },
+    }
+elif bool(mailjet_key) != bool(mailjet_secret):
+    raise ImproperlyConfigured(
+        "Set both MAILJET_API_KEY and MAILJET_SECRET_KEY, or neither."
+    )
+elif mailjet_key and mailjet_secret:
+    # HTTPS API, so a host that blocks SMTP ports still delivers mail. The
+    # sender address has to be validated in Mailjet first.
+    if not DEFAULT_FROM_EMAIL:
+        raise ImproperlyConfigured(
+            "DEFAULT_FROM_EMAIL must be set when DEBUG is False."
+        )
+    MAILERS = {
+        "default": {
+            "BACKEND": "config.mailjet.MailjetEmailBackend",
+            "OPTIONS": {
+                "api_key": mailjet_key,
+                "secret_key": mailjet_secret,
+                "timeout": 10,
+            },
         },
     }
 else:

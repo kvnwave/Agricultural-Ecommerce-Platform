@@ -344,6 +344,21 @@ class BuyerOrdersTests(TestCase):
         self.client.force_login(self.farmer)
         self.assertNotContains(self.client.get(reverse("profile")), "?tab=orders")
 
+    def test_a_farmer_keeps_the_orders_from_before_the_role_change(self):
+        """Switching to farmer must not hide a purchase history."""
+
+        self.deal(title="Old Tomatoes")
+        self.buyer.profile.role = Profile.Role.FARMER
+        self.buyer.profile.save(update_fields=["role"])
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["tab"], "orders")
+        self.assertContains(response, "Old Tomatoes")
+        self.assertContains(self.client.get(reverse("profile")), "?tab=orders")
+
     def test_the_nav_no_longer_carries_an_orders_link(self):
         self.client.force_login(self.buyer)
 

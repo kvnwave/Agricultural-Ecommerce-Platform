@@ -194,18 +194,21 @@ Optional:
 | `SUPABASE_S3_QUERYSTRING_AUTH`, `SUPABASE_S3_CUSTOM_DOMAIN` | Signed URLs for a private bucket, and an optional custom storage domain. |
 | `MFA_TOTP_ISSUER` | Name shown in authenticator apps. |
 | `STAFF_MFA_REQUIRED` | Defaults to `True`. Set `False` only as a documented break-glass measure. |
+| `MAILJET_API_KEY`, `MAILJET_SECRET_KEY` | Transactional mail over the Mailjet HTTPS API. Both set switches production from SMTP to the API. |
 | `REDIS_URL` | Chat channel layer, e.g. `redis://127.0.0.1:6379/0`. Leave empty for the in-memory layer; required when running more than one process. With `DEBUG=True`, an unreachable Redis falls back to memory and logs a warning; production always uses the configured Redis so a broken layer is visible instead of silently splitting workers. |
 
 ### Email
 
-Local development prints email to the console. Production sends through Gmail
-SMTP, which signs SPF and DKIM for the sending address, so verification and
-notification mail lands in the inbox instead of the spam folder.
+Local development prints email to the console. Production sends through
+**Mailjet's HTTPS API** when `MAILJET_API_KEY` and `MAILJET_SECRET_KEY` are set,
+and through Gmail SMTP otherwise. The API is the route that works on hosts
+which block outbound SMTP, and it needs no Google App Password.
 
 To deliver real mail from `runserver` while `DEBUG` stays on, set
-`EMAIL_SMTP_IN_DEBUG=True`. The same SMTP backend production uses is then
-selected in development, so mail actually leaves the machine. Leave it unset
-for ordinary work so nothing is sent by accident.
+`EMAIL_SMTP_IN_DEBUG=True`. The production backend is then selected in
+development (Mailjet if its keys are set, otherwise SMTP), so mail actually
+leaves the machine. Leave it unset for ordinary work so nothing is sent by
+accident.
 
 | Variable | Value for Gmail |
 | --- | --- |
@@ -215,13 +218,35 @@ for ordinary work so nothing is sent by accident.
 | `EMAIL_HOST_PASSWORD` | A 16-character **App Password** from Google Account → Security → App passwords. Not the account password; 2-Step Verification must be on. |
 | `DEFAULT_FROM_EMAIL` | `AgriCommerce <the same gmail address>`. |
 | `EMAIL_USE_TLS`, `EMAIL_USE_SSL` | `True` and `False` for port 587. Set only one. |
-| `EMAIL_SMTP_IN_DEBUG` | `True` to send through SMTP while `DEBUG=True`; unset keeps the console backend. |
+| `EMAIL_SMTP_IN_DEBUG` | `True` to send real mail while `DEBUG=True`; unset keeps the console backend. |
 
-Gmail caps a single account at 500 messages a day. Mailjet remains the better
-choice once a domain exists: with its SPF and DKIM records in place, a
-`sender@yourdomain` address authenticates properly and needs no Google App
-Password. A Gmail address relayed through Mailjet lands in spam instead, because
-Mailjet cannot align DKIM for a domain it does not control.
+**Sending through Mailjet (works where SMTP is blocked).** Render's free web
+services block outbound traffic to SMTP ports 25, 465 and 587 (since September
+2025), so Gmail SMTP times out there. `config/mailjet.py` posts to
+`https://api.mailjet.com/v3.1/send` over port 443 instead; settings select it
+whenever both keys are present, and fall back to SMTP when they are not.
+
+| Variable | Value |
+| --- | --- |
+| `MAILJET_API_KEY` | The **API Key** from Mailjet → Account → API Key Management. |
+| `MAILJET_SECRET_KEY` | The **Secret Key** beside it. Set both or neither; one alone stops the app at startup. |
+| `DEFAULT_FROM_EMAIL` | The sender you validated in Mailjet, e.g. `AgriCommerce <you@gmail.com>`. Mailjet refuses an unvalidated sender. |
+
+Setup: create a Mailjet account, add and validate the sender address under
+**Senders**, then put the two keys and `DEFAULT_FROM_EMAIL` in the deployment's
+environment. No Python package is needed — the backend uses `requests`, which
+is already a dependency.
+
+A message the API refuses (for example an unvalidated sender) raises
+`MailjetError`; `accounts.adapters.AccountAdapter` catches it, logs on
+`accounts.mail`, and warns in the flash stack, so signup still completes instead
+of returning a 500. Accounts created while delivery was down stay unverified and
+need a verification resend once mail works.
+
+Gmail caps a single account at 500 messages a day. With a domain, add its SPF
+and DKIM records in Mailjet and send from `sender@yourdomain`; a Gmail sender
+relayed through Mailjet lands in spam, because Mailjet cannot align DKIM for a
+domain it does not control.
 
 Every message is multipart — a plain-text part plus the branded HTML part built
 from `templates/email/base_email.html`. Account overrides live in

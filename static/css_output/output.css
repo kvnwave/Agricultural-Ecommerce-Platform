@@ -34,10 +34,13 @@
     --text-sm--line-height: calc(1.25 / 0.875);
     --text-base: 1rem;
     --text-base--line-height: calc(1.5 / 1);
+    --text-xl: 1.25rem;
+    --text-xl--line-height: calc(1.75 / 1.25);
     --font-weight-normal: 400;
     --font-weight-medium: 500;
     --font-weight-semibold: 600;
     --font-weight-bold: 700;
+    --tracking-tight: -0.025em;
     --tracking-wide: 0.025em;
     --leading-tight: 1.25;
     --leading-snug: 1.375;
@@ -56,6 +59,7 @@
     --color-ink: #111111;
     --color-mist: #E8EDF2;
     --color-mute: #8B8E91;
+    --color-mute-strong: #5C6165;
     --color-restock: #FFEA93;
     --color-brand: #7EAD52;
     --color-brand-dark: #5F8A3A;
@@ -65,6 +69,7 @@
     --color-line: #D8D8D8;
     --color-page: #FFFFFF;
     --text-h1: 48px;
+    --text-h2: 40px;
     --text-h3: 33px;
     --text-h4: 28px;
     --text-h5: 23px;
@@ -484,6 +489,12 @@
   }
   .min-h-4 {
     min-height: calc(var(--spacing) * 4);
+  }
+  .min-h-6 {
+    min-height: calc(var(--spacing) * 6);
+  }
+  .min-h-8 {
+    min-height: calc(var(--spacing) * 8);
   }
   .min-h-screen {
     min-height: 100vh;
@@ -1005,6 +1016,9 @@
   .py-10 {
     padding-block: calc(var(--spacing) * 10);
   }
+  .py-12 {
+    padding-block: calc(var(--spacing) * 12);
+  }
   .py-16 {
     padding-block: calc(var(--spacing) * 16);
   }
@@ -1070,6 +1084,10 @@
     font-size: var(--text-sm);
     line-height: var(--tw-leading, var(--text-sm--line-height));
   }
+  .text-xl {
+    font-size: var(--text-xl);
+    line-height: var(--tw-leading, var(--text-xl--line-height));
+  }
   .text-xs {
     font-size: var(--text-xs);
     line-height: var(--tw-leading, var(--text-xs--line-height));
@@ -1085,6 +1103,9 @@
   }
   .text-h1 {
     font-size: var(--text-h1);
+  }
+  .text-h2 {
+    font-size: var(--text-h2);
   }
   .text-h3 {
     font-size: var(--text-h3);
@@ -1128,6 +1149,10 @@
   .tracking-\[0\.4em\] {
     --tw-tracking: 0.4em;
     letter-spacing: 0.4em;
+  }
+  .tracking-tight {
+    --tw-tracking: var(--tracking-tight);
+    letter-spacing: var(--tracking-tight);
   }
   .tracking-wide {
     --tw-tracking: var(--tracking-wide);
@@ -1181,6 +1206,9 @@
   .text-mute {
     color: var(--color-mute);
   }
+  .text-mute-strong {
+    color: var(--color-mute-strong);
+  }
   .text-mute\/30 {
     color: color-mix(in srgb, #8B8E91 30%, transparent);
     @supports (color: color-mix(in lab, red, red)) {
@@ -1225,6 +1253,9 @@
   }
   .underline {
     text-decoration-line: underline;
+  }
+  .decoration-mist {
+    text-decoration-color: var(--color-mist);
   }
   .underline-offset-2 {
     text-underline-offset: 2px;
@@ -1603,11 +1634,17 @@
     .sm\:px-6 {
       padding-inline: calc(var(--spacing) * 6);
     }
+    .sm\:px-10 {
+      padding-inline: calc(var(--spacing) * 10);
+    }
     .sm\:py-1\.5 {
       padding-block: calc(var(--spacing) * 1.5);
     }
     .sm\:py-8 {
       padding-block: calc(var(--spacing) * 8);
+    }
+    .sm\:py-16 {
+      padding-block: calc(var(--spacing) * 16);
     }
     .sm\:pl-6 {
       padding-left: calc(var(--spacing) * 6);
@@ -1618,6 +1655,9 @@
     .sm\:text-sm {
       font-size: var(--text-sm);
       line-height: var(--tw-leading, var(--text-sm--line-height));
+    }
+    .sm\:text-h1 {
+      font-size: var(--text-h1);
     }
     .sm\:text-h3 {
       font-size: var(--text-h3);

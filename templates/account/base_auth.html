@@ -13,6 +13,7 @@
   <title>{% block title %}Agricultural Ecommerce Platform{% endblock %}</title>
   {# `?v=` is the file's mtime, so a rebuilt stylesheet is not served from cache. #}
   <link href="{% static 'css_output/output.css' %}?v={{ css_version }}" rel="stylesheet">
+  <link rel="icon" type="image/svg+xml" href="{% static 'img/favicon.svg' %}">
   <script src="{% static 'js/auth.js' %}" defer></script>
   <script src="{% static 'js/flash.js' %}?v={{ js_version }}" defer></script>
 </head>

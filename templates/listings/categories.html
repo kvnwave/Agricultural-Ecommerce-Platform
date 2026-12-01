@@ -37,7 +37,7 @@
                       <span class="min-w-0 flex-1 text-base font-medium leading-snug text-ink">
                         {{ category.name }}
                       </span>
-                      <span class="shrink-0 text-sm text-mute">{{ children|length }} items</span>
+                      <span class="shrink-0 text-sm text-mute">{{ children|length }} subcategor{{ children|length|pluralize:"y,ies" }}</span>
                     </summary>
                     <ul class="space-y-0.5 pb-3 pl-20 pr-5">
                       <li>

@@ -9,6 +9,9 @@
   --color-ink: #1D1A1A;
   --color-mist: #E8EDF2;
   --color-mute: #8B8E91;
+  /* Small card text (location, seller, chips): 6.3:1 on paper and 5.3:1 on
+     mist, so 11-12px labels clear WCAG AA. --color-mute is 3.3:1 on paper. */
+  --color-mute-strong: #5C6165;
   /* Background of the restock note chip in a card's sold-out strip. */
   --color-restock: #FFEA93;
 
