@@ -1141,6 +1141,9 @@
   .text-leaf-deep {
     color: var(--color-leaf-deep);
   }
+  .text-logo {
+    color: var(--color-logo);
+  }
   .text-mute {
     color: var(--color-mute);
   }
