@@ -5,17 +5,19 @@ from decimal import Decimal
 from statistics import median
 
 from django.contrib import messages
+from django.contrib.auth.decorators import login_required
 from django.contrib.admin.views.decorators import staff_member_required
 from django.db.models import Count, Sum
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
-from accounts.models import Profile
+from accounts.models import Profile, User
 from listings.models import Listing
 from orders.models import Order
 
-from .models import PriceFlag
+from .forms import ReportForm
+from .models import PriceFlag, Report
 
 # Each feed is a sample: the panel is for spotting something odd today, and the
 # admin remains the place to edit a row.
@@ -128,6 +130,9 @@ def monitor(request):
             "open_flag_count": PriceFlag.objects.filter(
                 status=PriceFlag.Status.OPEN
             ).count(),
+            "open_report_count": Report.objects.filter(
+                status=Report.Status.OPEN
+            ).count(),
         },
     )
 
@@ -230,3 +235,119 @@ def flag_resolve(request, flag_id):
         % (flag.listing_title, flag.get_status_display().lower()),
     )
     return redirect("staff_flags")
+
+
+@login_required
+def report_create(request):
+    """File a report against a listing or an account.
+
+    The subject comes from the page the reporter clicked, never from a form
+    field: a report cannot be re-pointed at a different listing by editing the
+    POST body.
+    """
+
+    listing = None
+    reported_user = None
+
+    listing_id = request.GET.get("listing")
+    if listing_id:
+        listing = get_object_or_404(Listing, public_id=listing_id)
+        if listing.farmer_id == request.user.pk:
+            messages.error(request, "You cannot report your own listing.")
+            return redirect("listing_detail", public_id=listing.public_id)
+
+    username = request.GET.get("user")
+    if username and listing is None:
+        reported_user = get_object_or_404(User, username__iexact=username)
+        if reported_user.pk == request.user.pk:
+            messages.error(request, "You cannot report your own account.")
+            return redirect("profile")
+
+    if listing:
+        kind, subject = Report.Kind.LISTING, listing.title
+    elif reported_user:
+        kind, subject = Report.Kind.USER, reported_user.profile.public_name
+    else:
+        kind, subject = Report.Kind.OTHER, "General report"
+
+    if request.method == "POST":
+        form = ReportForm(request.POST)
+        if form.is_valid():
+            report = form.save(commit=False)
+            report.kind = kind
+            report.subject_label = subject[:140]
+            report.reporter = request.user
+            report.listing = listing
+            report.reported_user = reported_user
+            report.save()
+            messages.success(
+                request,
+                "Thanks — staff will review your report.",
+            )
+            return redirect("listings")
+    else:
+        form = ReportForm()
+
+    return render(
+        request,
+        "staffpanel/report_form.html",
+        {
+            "form": form,
+            "kind": kind,
+            "subject": subject,
+            "listing": listing,
+            "reported_user": reported_user,
+        },
+    )
+
+
+@staff_member_required
+def reports(request):
+    """The complaint queue: everything open, then what was settled recently."""
+
+    return render(
+        request,
+        "staffpanel/reports.html",
+        {
+            "open_reports": (
+                Report.objects.filter(status=Report.Status.OPEN)
+                .select_related("reporter__profile", "listing", "reported_user__profile")
+                .order_by("created_at", "id")
+            ),
+            "settled_reports": (
+                Report.objects.exclude(status=Report.Status.OPEN)
+                .select_related("reporter__profile", "resolved_by")
+                .order_by("-resolved_at", "-id")[:20]
+            ),
+        },
+    )
+
+
+@staff_member_required
+@require_POST
+def report_resolve(request, report_id):
+    """Close one report as resolved or dismissed, with a note."""
+
+    report = get_object_or_404(Report, pk=report_id)
+    outcome = request.POST.get("outcome")
+    if outcome not in {Report.Status.RESOLVED, Report.Status.DISMISSED}:
+        messages.error(request, "Choose Resolved or Dismissed.")
+        return redirect("staff_reports")
+
+    if not report.is_open:
+        messages.info(request, "That report was already settled.")
+        return redirect("staff_reports")
+
+    report.status = outcome
+    report.resolution = (request.POST.get("note") or "").strip()[:2000]
+    report.resolved_by = request.user
+    report.resolved_at = timezone.now()
+    report.save(
+        update_fields=["status", "resolution", "resolved_by", "resolved_at"]
+    )
+    messages.success(
+        request,
+        "“%s” is marked %s."
+        % (report.subject_label, report.get_status_display().lower()),
+    )
+    return redirect("staff_reports")

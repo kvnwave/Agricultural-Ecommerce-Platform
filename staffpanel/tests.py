@@ -10,7 +10,7 @@ from listings.models import Category, Listing
 from orders.models import Order
 
 from . import views
-from .models import PriceFlag
+from .models import PriceFlag, Report
 
 
 def make_user(username, role=Profile.Role.BUYER, staff=False):
@@ -300,3 +300,120 @@ class PriceFlagTests(TestCase):
         self.assertIsNone(flag.listing)
         self.assertEqual(flag.listing_title, "Pricey saffron")
         self.assertContains(self.client.get(reverse("staff_flags")), "listing deleted")
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class ReportTests(TestCase):
+    """Filing a complaint, and settling it from the staff queue."""
+
+    def setUp(self):
+        self.staff = make_user("staff", Profile.Role.FARMER, staff=True)
+        self.farmer = make_user("farmer", Profile.Role.FARMER)
+        self.buyer = make_user("buyer")
+        self.category = Category.objects.create(name="Report Produce")
+        self.listing = make_listing(self.farmer, self.category, title="Reported okra")
+        self.url = reverse("report_create") + f"?listing={self.listing.public_id}"
+
+    def test_a_buyer_reports_a_listing(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.post(
+            self.url,
+            {"message": "The photo does not match what arrived."},
+            follow=True,
+        )
+
+        report = Report.objects.get()
+        self.assertEqual(report.kind, Report.Kind.LISTING)
+        self.assertEqual(report.subject_label, "Reported okra")
+        self.assertEqual(report.listing, self.listing)
+        self.assertEqual(report.reporter, self.buyer)
+        self.assertEqual(report.status, Report.Status.OPEN)
+        self.assertContains(response, "Thanks — staff will review your report.")
+
+    def test_a_short_message_is_refused(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.post(self.url, {"message": "bad"})
+
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(Report.objects.exists())
+        self.assertContains(response, "Add a little more detail")
+
+    def test_a_farmer_cannot_report_their_own_listing(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertFalse(Report.objects.exists())
+
+    def test_an_anonymous_visitor_is_sent_to_login(self):
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("account_login"), response.url)
+
+    def test_an_account_can_be_reported(self):
+        self.client.force_login(self.buyer)
+
+        self.client.post(
+            reverse("report_create") + f"?user={self.farmer.username}",
+            {"message": "Kept asking me to pay outside the app."},
+        )
+
+        report = Report.objects.get()
+        self.assertEqual(report.kind, Report.Kind.USER)
+        self.assertEqual(report.reported_user, self.farmer)
+
+    def test_the_queue_lists_open_reports_and_settles_them(self):
+        Report.objects.create(
+            reporter=self.buyer,
+            kind=Report.Kind.LISTING,
+            listing=self.listing,
+            subject_label="Reported okra",
+            message="The photo does not match.",
+        )
+        self.client.force_login(self.staff)
+
+        queue = self.client.get(reverse("staff_reports"))
+        self.assertContains(queue, "Reported okra")
+        self.assertContains(queue, "1 open")
+
+        report = Report.objects.get()
+        response = self.client.post(
+            reverse("staff_report_resolve", args=[report.pk]),
+            {"outcome": Report.Status.RESOLVED, "note": "Seller warned."},
+            follow=True,
+        )
+
+        report.refresh_from_db()
+        self.assertEqual(report.status, Report.Status.RESOLVED)
+        self.assertEqual(report.resolution, "Seller warned.")
+        self.assertEqual(report.resolved_by, self.staff)
+        self.assertIsNotNone(report.resolved_at)
+        self.assertContains(response, "Seller warned.")
+
+    def test_an_unknown_outcome_changes_nothing(self):
+        report = Report.objects.create(
+            reporter=self.buyer,
+            subject_label="Something",
+            message="A complaint.",
+        )
+        self.client.force_login(self.staff)
+
+        self.client.post(
+            reverse("staff_report_resolve", args=[report.pk]),
+            {"outcome": "ignored"},
+        )
+
+        report.refresh_from_db()
+        self.assertEqual(report.status, Report.Status.OPEN)
+
+    def test_a_non_staff_visitor_cannot_open_the_queue(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("staff_reports"))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("admin:login"), response.url)

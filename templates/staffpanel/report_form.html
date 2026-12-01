@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+
+{% block title %}Report{% endblock %}
+
+{% block content %}
+  <main id="main" tabindex="-1" class="mx-auto max-w-2xl px-4 py-8">
+    <h1 class="text-h3 font-semibold text-ink">Report {{ kind|lower }}</h1>
+    <p class="mt-1 text-sm text-mute">
+      You are reporting <span class="font-medium text-ink">{{ subject }}</span>.
+      Staff read these; the person you report is not told who filed it.
+    </p>
+
+    <form method="post" class="mt-6 rounded-2xl border border-mist bg-paper p-5 shadow-sm">
+      {% csrf_token %}
+      {% include 'partials/form_errors.html' %}
+
+      <label for="id_message" class="block text-sm font-medium text-ink">
+        {{ form.message.label }}
+      </label>
+      <textarea
+        name="message"
+        id="id_message"
+        rows="6"
+        maxlength="2000"
+        required
+        placeholder="What happened? Include dates and amounts if you can."
+        class="mt-1.5 w-full rounded-xl border border-mist bg-paper px-3.5 py-2.5 text-sm text-ink placeholder:text-mute/70 focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40{% if form.message.errors %} border-red-500{% endif %}"
+      >{{ form.message.value|default:'' }}</textarea>
+      {% for error in form.message.errors %}
+        <p class="mt-1 text-xs text-red-600" role="alert">{{ error }}</p>
+      {% endfor %}
+
+      <div class="mt-4 flex flex-wrap items-center justify-end gap-2">
+        <a href="{% if listing %}{% url 'listing_detail' listing.public_id %}{% else %}{% url 'listings' %}{% endif %}"
+           class="rounded-xl border border-mist px-4 py-2.5 text-sm font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
+          Cancel
+        </a>
+        <button type="submit"
+                class="rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+          Send report
+        </button>
+      </div>
+    </form>
+  </main>
+{% endblock %}

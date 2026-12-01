@@ -24,6 +24,7 @@ from accounts import views as accounts_views
 from config.csp import csp_report_view
 from config.health import health_check
 from notifications import views as notifications_views
+from staffpanel import views as staffpanel_views
 
 urlpatterns = [
     # Temporary main page: a bare menu of links, no header or navigation.
@@ -106,8 +107,10 @@ urlpatterns = [
     path('notifications/', include('notifications.urls')),
     # Deals a farmer's accepted offers produced.
     path('orders/', include('orders.urls')),
-    # Staff monitoring; every view is wrapped in staff_member_required.
+    # Staff monitoring; every view is wrapped in staff_member_required except
+    # the reporter-facing form, which any signed-in account can open.
     path('staff/', include('staffpanel.urls')),
+    path('reports/new/', staffpanel_views.report_create, name='report_create'),
     path('reviews/', include('reviews.urls')),
 ] + static(settings.STATIC_URL, document_root=settings.STATIC_ROOT) + static(
     settings.MEDIA_URL, document_root=settings.MEDIA_ROOT

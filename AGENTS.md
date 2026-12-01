@@ -178,7 +178,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `chat/` | Conversations, messages, WebSocket consumer, inbox and thread views |
 | `notifications/` | In-app notifications, email outbox, and delivery command |
 | `orders/` | The deal recorded when a farmer accepts an offer: snapshot of amount, unit, parties and listing title |
-| `staffpanel/` | Staff-only monitoring of listings, prices and deals, plus the `PriceFlag` pricing queue |
+| `staffpanel/` | Staff-only monitoring of listings, prices and deals, plus the `PriceFlag` pricing queue and the `Report` complaint queue |
 | `reviews/` | Ratings tied to an accepted offer; `Follow` itself lives in `accounts/` |
 | `templates/` | Base shell, marketplace pages, account pages, allauth shells |
 | `assets/css/input.css` | Tailwind source and theme tokens |
@@ -212,6 +212,8 @@ must live under `templates/` and extend `base.html`.
 | `orders/sales.html` | `farmer_sales` | Sales: income, deal counts and the accepted-offer history |
 | `staffpanel/monitor.html` | `staff_monitor` | Staff monitoring: totals, price outliers, latest listings and deals |
 | `staffpanel/flags.html` | `staff_flags` | Pricing queue: open flags with Clear/Actioned, then recently settled |
+| `staffpanel/reports.html` | `staff_reports` | Complaint queue: open reports with Resolved/Dismissed, then recently settled |
+| `staffpanel/report_form.html` | `report_create` | Reporter-facing form: subject summary plus one message box |
 | `listings/_owner_listing_card.html` | `my_listings`, profile listings panel | Owner card: status banner, stock/saves pills, Edit/Delete footer |
 | `listings/listing_form.html` | `listing_create`, `listing_update` | Create/edit form |
 | `listings/listing_confirm_delete.html` | `listing_delete` | Delete confirmation |
@@ -476,6 +478,9 @@ one-off notice.
 | `/orders/sales/` | `farmer_sales` | GET | Farmer | `orders/sales.html` |
 | `/staff/monitor/` | `staff_monitor` | GET | Staff | `staffpanel/monitor.html` |
 | `/staff/flags/` | `staff_flags` | GET | Staff | `staffpanel/flags.html` |
+| `/staff/reports/` | `staff_reports` | GET | Staff | `staffpanel/reports.html` |
+| `/staff/reports/<int:report_id>/resolve/` | `staff_report_resolve` | POST | Staff | Redirects to `staff_reports` |
+| `/reports/new/` | `report_create` | GET, POST | Signed in | `staffpanel/report_form.html` |
 | `/staff/flags/<int:flag_id>/resolve/` | `staff_flag_resolve` | POST | Staff | Redirects to `staff_flags` |
 | `/staff/listings/<uuid>/flag/` | `staff_flag_price` | POST | Staff | Redirects to `staff_monitor` |
 | `/listings/new/` | `listing_create` | GET, POST | Farmer | `listings/listing_form.html` |
@@ -739,6 +744,9 @@ Photos:
 {% endfor %}
 ```
 
+A signed-in non-owner sees "Report this listing" under the chat buttons, linking
+to `report_create?listing=<uuid>`.
+
 Anonymous login link:
 
 ```django
@@ -898,6 +906,22 @@ duplicate, and settling the first frees the listing to be flagged again.
 `flag_resolve` accepts `outcome=cleared` (the price is fine) or
 `outcome=actioned` (it was dealt with), records `resolved_by`/`resolved_at`
 and an optional `note`, and refuses an unknown outcome or a second settle.
+
+#### Reports and disputes — `/staff/reports/`
+
+Anyone signed in files a report through `/reports/new/`, reached from "Report
+this listing" on a listing detail page and from `?user=<username>` for an
+account. The **subject comes from the query string, never from the POST body**,
+so a report cannot be re-pointed at another listing by editing the form; the
+reporter cannot report their own listing or account. `ReportForm` needs at
+least 10 characters and caps the message at 2000.
+
+Context: `open_reports` and `settled_reports` (last 20). `report_resolve`
+accepts `outcome=resolved` or `outcome=dismissed`, stores the staff note in
+`resolution` with `resolved_by`/`resolved_at`, refuses an unknown outcome and
+refuses a second settle. `Report` snapshots `subject_label` and keeps
+`listing`/`reported_user` nullable with `SET_NULL`, so a deleted listing or a
+closed account leaves the complaint readable.
 
 ### Create listing — `/listings/new/`
 
