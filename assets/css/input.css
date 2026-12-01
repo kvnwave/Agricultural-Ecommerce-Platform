@@ -1027,6 +1027,32 @@ html.js .flash-dismiss {
   }
 }
 
+/* Profile edit modal. The form is rendered once in accounts.html; the dialog
+   is opened with showModal() by the Edit profile buttons, and stays in the page
+   flow (--static) on the Settings tab so it works without JavaScript. */
+.profile-dialog {
+  width: min(32rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--color-mist);
+  border-radius: 1rem;
+  background-color: var(--color-paper);
+  color: var(--color-ink);
+  overflow-y: auto;
+}
+
+.profile-dialog::backdrop {
+  background-color: rgb(15 23 42 / 0.45);
+}
+
+.profile-dialog--static {
+  position: static;
+  width: 100%;
+  max-height: none;
+  margin: 1.5rem 0 0;
+}
+
 /* Base responsive styles. Layered so utility classes still win over these
    element defaults; an unlayered rule beats every utility in Tailwind v4. */
 @layer base {

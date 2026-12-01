@@ -1261,6 +1261,36 @@ class AvatarTests(TestCase):
             self.user.profile.public_name, "Santos Family Farm"
         )
 
+    def test_settings_tab_renders_the_edit_dialog_open(self):
+        """The Settings tab must show the form without JavaScript.
+
+        The profile form is rendered only inside the edit dialog, so the server
+        marks that dialog open on this tab and keeps it in the page flow.
+        """
+
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("profile"), {"tab": "settings"})
+
+        body = response.content.decode()
+        self.assertIn("profile-dialog--static", body)
+        self.assertRegex(body, r"<dialog[^>]*\sopen\b")
+        self.assertEqual(body.count('id="id_display_name"'), 1)
+        # One form, and it lives inside the dialog rather than beside it.
+        self.assertLess(
+            body.index('id="edit-profile"'), body.index('id="id_display_name"')
+        )
+
+    def test_listings_tab_keeps_the_edit_dialog_closed(self):
+        self.client.force_login(self.user)
+
+        response = self.client.get(reverse("profile"))
+
+        body = response.content.decode()
+        self.assertEqual(body.count('id="id_display_name"'), 1)
+        self.assertNotIn("profile-dialog--static", body)
+        self.assertNotRegex(body, r"<dialog[^>]*\sopen\b")
+
 
 class RoleUpgradeTests(TestCase):
     def setUp(self):
