@@ -6,9 +6,12 @@
   hx-target="this"
   hx-swap="outerHTML"
   {# The fresh partial carries the new count, which the page script copies to the card footer. #}
+  {# `data-likes-label` is the footer text with the server's pluralization, so the #}
+  {# script never rebuilds "N saves" in JavaScript. #}
   data-listing-like
   data-listing-id="{{ listing.public_id }}"
   data-likes-total="{{ listing.likes_total }}"
+  data-likes-label="{{ listing.likes_total }} save{{ listing.likes_total|pluralize }}"
   data-liked="{% if is_liked %}1{% else %}0{% endif %}"
 >
   {% csrf_token %}
@@ -19,7 +22,7 @@
   <button
     type="submit"
     aria-pressed="{{ is_liked|yesno:'true,false' }}"
-    class="{% if compact %}inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-black/30 text-white backdrop-blur-sm transition hover:bg-black/50{% else %}inline-flex items-center gap-1 rounded-full border border-leaf/60 bg-paper px-2.5 py-1 text-xs font-medium text-ink transition hover:bg-leaf/10 sm:gap-2 sm:px-4 sm:py-1.5 sm:text-sm{% endif %}"
+    class="{% if compact %}inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-black/30 text-white backdrop-blur-sm transition hover:bg-black/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white{% else %}inline-flex items-center gap-1 rounded-full border border-leaf/60 bg-paper px-2.5 py-1 text-xs font-medium text-ink transition hover:bg-leaf/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf sm:gap-2 sm:px-4 sm:py-1.5 sm:text-sm{% endif %}"
   >
     {% if compact %}
       <span class="sr-only">{% if is_liked %}♥ Saved{% else %}♡ Save{% endif %}</span>

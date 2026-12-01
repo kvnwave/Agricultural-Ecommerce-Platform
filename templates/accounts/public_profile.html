@@ -13,7 +13,7 @@
     Only public fields are rendered: display name, username, avatar, join
     date, location, and public listings. Never the email or real name.
   {% endcomment %}
-  <main class="mx-auto max-w-5xl px-4 py-8">
+  <main id="main" tabindex="-1" class="mx-auto max-w-5xl px-4 py-8">
     {% include 'accounts/_profile_header.html' with profile_user=profile_user is_owner=False %}
     {% include 'accounts/_profile_tabs.html' with is_owner=False %}
 

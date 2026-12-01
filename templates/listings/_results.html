@@ -30,8 +30,10 @@
   <p class="mt-8 rounded-2xl border border-dashed border-mist bg-paper px-4 py-8 text-center text-sm text-mute">
     {% if fuzzy_applied %}
       No exact matches. Try a different spelling.
+    {% elif query or selected_category or selected_condition or selected_pricing %}
+      No listings match your search.
     {% else %}
-      No listings match these filters yet.
+      No produce listed yet. Check back soon.
     {% endif %}
   </p>
 {% endif %}

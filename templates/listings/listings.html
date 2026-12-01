@@ -1,108 +1,13 @@
 {% extends 'base.html' %}
-{% load static %}
 
 {% block title %}Browse produce{% endblock %}
 
 {% block content %}
-  <main class="mx-auto max-w-6xl px-4 py-8">
-    <div class="flex flex-wrap items-center justify-between gap-4">
-      <h1 class="text-h3 font-semibold text-ink">Browse produce</h1>
-      <div class="flex items-center gap-4 text-sm">
-        {% if user.is_authenticated %}
-          <a href="{% url 'liked_listings' %}" class="text-leaf-deep underline hover:text-leaf">
-            Saved listings
-          </a>
-        {% endif %}
-        {% if user.is_authenticated and user.profile.role == 'farmer' %}
-          <a href="{% url 'my_listings' %}" class="text-leaf-deep underline hover:text-leaf">
-            Sell produce
-          </a>
-        {% elif user.is_authenticated %}
-          <a href="{% url 'profile' %}" class="text-leaf-deep underline hover:text-leaf">
-            Become a farmer
-          </a>
-        {% endif %}
-      </div>
-    </div>
-
-    <form id="browse-filters" method="get" class="mt-6 grid gap-4 rounded-2xl border border-mist bg-paper p-5 shadow-sm sm:grid-cols-2 lg:grid-cols-4">
-      <div class="relative mb-1.5">
-        <label for="search-input" class="block text-sm font-medium text-ink">Search</label>
-        <input
-          id="search-input"
-          type="search"
-          name="q"
-          value="{{ query }}"
-          placeholder="Produce, description, or farmer"
-          autocomplete="off"
-          role="combobox"
-          aria-expanded="false"
-          aria-controls="search-suggestions"
-          aria-autocomplete="list"
-          data-suggest-url="{% url 'listing_suggestions' %}"
-          class="mt-1.5 w-full rounded-xl border border-mist bg-paper px-3.5 py-2.5 text-sm font-normal text-ink placeholder:text-mute focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40"
-        >
-        <ul
-          id="search-suggestions"
-          role="listbox"
-          aria-label="Search suggestions"
-          class="absolute left-0 right-0 z-20 mt-1 hidden max-h-72 overflow-y-auto rounded-xl border border-mist bg-paper py-1 shadow-lg"
-        ></ul>
-        <p id="search-status" class="sr-only" role="status" aria-live="polite"></p>
-      </div>
-
-      <label class="mb-1.5 block text-sm font-medium text-ink">
-        Category
-        <select name="category" class="form-select mt-1.5 w-full rounded-xl border border-mist bg-paper px-3.5 py-2.5 text-sm font-normal text-ink focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
-          <option value="">All categories</option>
-          {% for category in categories %}
-            <option value="{{ category.slug }}" {% if category.slug == selected_category %}selected{% endif %}>
-              {{ category.name }}
-            </option>
-          {% endfor %}
-        </select>
-      </label>
-
-      <label class="mb-1.5 block text-sm font-medium text-ink">
-        Condition
-        <select name="condition" class="form-select mt-1.5 w-full rounded-xl border border-mist bg-paper px-3.5 py-2.5 text-sm font-normal text-ink focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
-          <option value="">Any condition</option>
-          {% for value, label in conditions %}
-            <option value="{{ value }}" {% if value == selected_condition %}selected{% endif %}>
-              {{ label }}
-            </option>
-          {% endfor %}
-        </select>
-      </label>
-
-      <label class="mb-1.5 block text-sm font-medium text-ink">
-        Price
-        <select name="pricing" class="form-select mt-1.5 w-full rounded-xl border border-mist bg-paper px-3.5 py-2.5 text-sm font-normal text-ink focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
-          <option value="">Free and paid</option>
-          {% for value, label in pricing_options %}
-            <option value="{{ value }}" {% if value == selected_pricing %}selected{% endif %}>
-              {{ label }}
-            </option>
-          {% endfor %}
-        </select>
-      </label>
-
-      <div class="flex items-end gap-3 sm:col-span-2 lg:col-span-4">
-        <button type="submit" class="rounded-xl bg-leaf px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
-          Filter listings
-        </button>
-        <a href="{% url 'listings' %}" class="text-sm text-leaf-deep underline hover:text-leaf">
-          Clear filters
-        </a>
-      </div>
-    </form>
+  <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 py-8">
+    <h1 class="text-h3 font-semibold text-ink">Browse produce</h1>
 
     <div id="listing-results">
       {% include 'listings/_results.html' %}
     </div>
   </main>
-{% endblock %}
-
-{% block extra_head %}
-  <script src="{% static 'js/browse-search.js' %}" defer></script>
 {% endblock %}

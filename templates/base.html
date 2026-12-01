@@ -26,6 +26,8 @@
   {% block extra_head %}{% endblock %}
 </head>
 <body class="bg-mist text-ink">
+  {# First focusable element on every marketplace page: jumps past the header nav. #}
+  <a href="#main" class="skip-link">Skip to content</a>
   {# Same notification stack as the auth shell: first in the body, one fixed spot. #}
   {% include 'partials/flash.html' %}
   <header class="border-b border-ink/10 bg-mist">
@@ -39,7 +41,6 @@
             Notifications{% if unread_notifications_count %}<span class="ml-1 rounded-full bg-leaf px-1.5 py-0.5 text-[11px] font-semibold text-white">{{ unread_notifications_count }}</span>{% endif %}
           </a>
           {% if user.profile.role == 'farmer' %}
-            <a href="{% url 'profile' %}?tab=listings" class="hover:text-ink">My listings</a>
             <a href="{% url 'listing_create' %}" class="rounded-full bg-leaf px-4 py-1.5 font-medium text-white transition hover:bg-leaf-deep">
               Sell produce
             </a>

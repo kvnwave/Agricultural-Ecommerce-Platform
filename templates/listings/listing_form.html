@@ -4,7 +4,7 @@
 {% block title %}{% if is_edit %}Edit listing{% else %}List an item{% endif %}{% endblock %}
 
 {% block content %}
-  <main class="px-4 py-8 sm:px-6 lg:px-8">
+  <main id="main" tabindex="-1" class="px-4 py-8 sm:px-6 lg:px-8">
     <div class="overflow-hidden rounded-2xl border border-mist bg-paper text-ink shadow-sm">
       <form id="listing-form" method="post" enctype="multipart/form-data" class="divide-y divide-mist"{% if not is_edit %} data-listing-draft="create" data-listing-draft-user="{{ user.pk }}"{% endif %}>
         {% csrf_token %}

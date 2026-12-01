@@ -353,6 +353,14 @@ exposes these blocks:
 - `content`
 - `extra_body`
 
+`base.html` opens the body with the shell's skip link:
+`<a href="#main" class="skip-link">Skip to content</a>`, styled by `.skip-link`
+in `assets/css/input.css` (parked off-screen, pinned top-left on focus). Every
+page that extends `base.html` gives its `<main>` `id="main" tabindex="-1"` so
+the link moves focus and not just the scroll position. The `bare.html`,
+`account/base_auth.html` and `socialaccount/base_entrance.html` shells have no
+navigation, so they carry neither the skip link nor the `#main` target.
+
 Do not add a second header, navigation, or logout form. The navigation shows:
 
 - Browse for everyone.
@@ -360,10 +368,12 @@ Do not add a second header, navigation, or logout form. The navigation shows:
   Messages opens the chat inbox at `/chat/`, so buyers and farmers can return
   to a conversation without starting a new inquiry. Notifications shows the
   user's unread count.
-- My listings and "Sell produce" only for signed-in farmers.
+- "Sell produce" only for signed-in farmers. The dashboard is reached from the
+  profile page's Listings tab; there is no separate "My listings" nav link.
 - "Start selling", Saved, Profile, and Log out for signed-in buyers. "Start
-  selling" opens the profile page's upgrade section (`#start-selling`); the
-  header has no second "Become a farmer" link.
+  selling" opens the profile page's upgrade section (`#start-selling`). The
+  browse page carries no duplicate "Saved listings" / "Sell produce" /
+  "Become a farmer" link row; the header is the only navigation.
 - Log in and Sign up for anonymous visitors.
 
 ### Feedback and error display
@@ -471,6 +481,12 @@ Context:
 | `category_banners` | list | Up to three categories matching the search, linked above the results |
 | `fuzzy_applied` | boolean | True when the typo fallback produced the results |
 
+The page renders the heading and the listing grid only: there is no search or
+filter card for now, so the browse page has no controls of its own. The view
+still honours `q`, `category`, `condition`, `pricing`, and the
+`X-Listings-Fragment` fragment request, so a filter link elsewhere keeps
+working; only the form is gone.
+
 Use `{% url 'listing_detail' listing.public_id %}` for cards,
 `{% url 'liked_listings' %}` for saved, and `{% url 'my_listings' %}` for the
 dashboard.
@@ -533,7 +549,10 @@ Anatomy, top to bottom:
 
 - A landscape 4:3 (`aspect-[4/3]`) cover photo (or a "No photo yet"
   placeholder), linked to the detail page and served from
-  `cover.thumbnail` with a fallback to `cover.image`.
+  `cover.thumbnail` with a fallback to `cover.image`. The `<img>` carries
+  `width="400" height="300"` (the thumbnail's 4:3 box, so a late photo cannot
+  shift the layout) and `loading="lazy"`, because cards are usually below the
+  fold.
 - A timestamp badge (`{{ listing.created_at|age_since }}`) in the top-left
   corner. `age_since` is a custom filter in
   `listings/templatetags/listing_filters.py` that reports one unit only —
@@ -541,6 +560,10 @@ Anatomy, top to bottom:
   ago", never Django's "18 hours, 59 minutes ago") — so the badge stays
   short. The badge column is bounded clear of the two cover buttons and
   truncates rather than sliding under them.
+- The cover buttons (the save heart and the three-dot button) carry a white
+  `focus-visible` outline (`outline-2 outline-offset-2 outline-white`) because
+  a dark ring would vanish against a photo; the card image's hover zoom is
+  switched off under `prefers-reduced-motion` (`motion-reduce:*`).
 - The save heart plus an inert three-dot "More options" button stacked in the
   top-right corner. The dots have no action yet; they copy the reference
   card design until a per-card menu exists. Both cover actions use the same
@@ -549,7 +572,16 @@ Anatomy, top to bottom:
   at the same spot above the card body.
 - A full-width banner across the bottom of the cover for a sold-out listing:
   a `Sold out` label with the restock `status_note` alongside it in the same
-  strip. The strip spans the cover rather than sitting in the top-left
+  strip. The strip has no background of its own: the `Sold out` label is white
+  over a cover with the shared `.photo-text` soft shadow, and falls back to
+  `text-ink` when the card has no photo, since white on the light placeholder
+  is unreadable. The note is a yellow chip (`bg-restock`, `text-ink`). The
+  timestamp keeps its dark pill (`rounded-lg bg-black/40` + `backdrop-blur`).
+  The owner dashboard card (`_owner_listing_card.html`) is the exception: its
+  status banner keeps a solid bar (`bg-leaf/90` for `active`, `bg-ink/75`
+  otherwise) because a shadow alone left the 10px status hard to read on a
+  photo, and the dashboard exists to show status at a glance.
+  The strip spans the cover rather than sitting in the top-left
   corner because a phone card's cover is only ~139px wide — next to the
   timestamp and the heart there is no room for a note, so the strip wraps
   the note onto its own line there and shows both on one line from `sm` up.
@@ -576,10 +608,12 @@ Anatomy, top to bottom:
   idempotent. Anonymous visitors get an equivalent round heart link to
   `account_login` whose `next` is the listing detail page.
 - A footer row, separated by a `border-t`, with the seller avatar
-  (`partials/avatar.html` with `avatar_class='h-6 w-6'`) and an "N saves"
-  count. The count span is `data-listing-saves="<public_id>"` with
-  `aria-live="polite"`, so the like script can rewrite it from the htmx
-  response; the `<article>` carries `data-listing-card` for the same reason.
+  (`partials/avatar.html` with `avatar_class='h-6 w-6'`) and a save count,
+  pluralized with `{{ listing.likes_total }} save{{ listing.likes_total|pluralize }}`
+  ("0 saves", "1 save", "2 saves") like the other counts in the app. The
+  count span is `data-listing-saves="<public_id>"` with `aria-live="polite"`,
+  so the like script can rewrite it from the htmx response; the `<article>`
+  carries `data-listing-card` for the same reason.
   The restock note is not body content: it lives in the cover's sold-out
   strip, so every card's body and footer are identical whether or not it has
   a note.
@@ -699,11 +733,13 @@ heart style; the detail page omits the field and gets the full pill. Both
 variants contain the `♥ Saved`/`♡ Save` strings the tests assert.
 
 The form also carries `data-listing-like`, `data-listing-id`,
-`data-likes-total`, and `data-liked`. The htmx swap replaces only the form, so
-`static/js/listing-likes.js` copies the response's `data-likes-total` into
+`data-likes-total`, `data-likes-label`, and `data-liked`. The htmx swap
+replaces only the form, so `static/js/listing-likes.js` copies the response's
+`data-likes-label` (the server-pluralized footer text, e.g. "1 save") into
 every `[data-listing-saves="<public_id>"]` on the page (the card footer), and
-into the card footer of other open tabs through a `BroadcastChannel`. Without
-the script the count updates on the next page load, as before.
+into the card footer of other open tabs through a `BroadcastChannel`. The
+script never builds "N saves" itself, so pluralization lives in the template
+only. Without the script the count updates on the next page load, as before.
 
 ### Saved listings — `/listings/liked/`
 
@@ -1451,8 +1487,8 @@ product behavior; do not weaken them to make a UI change pass:
   `LOCATION_SUGGEST_RATE`.
 - Social signup start returns 404 when the provider has no credentials.
 - The signup page links Google through `social_signup_start` for each role.
-- Navigation shows "Sell produce" and "My listings" only for farmers; buyers
-  see "Start selling" instead.
+- Navigation shows "Sell produce" only for farmers; buyers see "Start selling"
+  instead, and no role sees a "My listings" nav link.
 
 ## Backend conventions
 

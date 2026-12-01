@@ -1444,14 +1444,13 @@ class RoleUpgradeTests(TestCase):
         self.user.profile.refresh_from_db()
         self.assertEqual(self.user.profile.role, Profile.Role.FARMER)
         self.assertContains(response, "Sell produce")
-        self.assertContains(response, "My listings")
 
     def test_buyer_sees_the_upgrade_link(self):
         self.client.force_login(self.user)
 
         response = self.client.get(reverse("listings"))
 
-        self.assertContains(response, "Become a farmer")
+        self.assertContains(response, "Start selling")
         self.assertNotContains(response, "Sell produce")
 
 
@@ -1538,7 +1537,7 @@ class BaseNavigationTests(TestCase):
         response = self.client.get(reverse("profile"))
 
         self.assertContains(response, "Sell produce")
-        self.assertContains(response, "My listings")
+        self.assertNotContains(response, "My listings")
         self.assertContains(response, "Log out")
 
 
