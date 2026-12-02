@@ -3,7 +3,6 @@
 import statistics
 from datetime import timedelta
 from decimal import Decimal
-from statistics import median
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -24,6 +23,7 @@ from config.permissions import (
 )
 from listings.models import Listing
 from orders.models import Order
+from pricing.services import category_medians
 
 from .forms import ReportForm, StaffAccountForm
 from .models import PriceFlag, Report
@@ -35,29 +35,6 @@ FEED_SIZE = 20
 OUTLIER_RATIO = 3
 # Fewer rows than this make a median meaningless; the category is skipped.
 MIN_SAMPLE = 5
-
-
-def category_medians():
-    """Median asking price per category, for categories with enough listings.
-
-    Free listings have no price, and drafts or archived rows are not on the
-    market, so both are left out of the sample.
-    """
-
-    rows = Listing.objects.filter(
-        status=Listing.Status.ACTIVE,
-        is_free=False,
-        price__isnull=False,
-    ).values_list("category__name", "price")
-
-    samples = {}
-    for name, price in rows:
-        samples.setdefault(name, []).append(price)
-    return {
-        name: median(prices)
-        for name, prices in samples.items()
-        if len(prices) >= MIN_SAMPLE
-    }
 
 
 def price_outliers(medians):

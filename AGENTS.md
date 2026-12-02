@@ -180,6 +180,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `chat/` | Conversations, messages, WebSocket consumer, inbox and thread views |
 | `notifications/` | In-app notifications, email outbox, and delivery command |
 | `orders/` | The deal recorded when a farmer accepts an offer: snapshot of amount, unit, parties and listing title |
+| `pricing/` | The marketplace's own reference price per commodity: one daily snapshot of the median asking price and its middle half |
 | `staffpanel/` | Staff-only monitoring of listings, prices and deals, plus the `PriceFlag` pricing queue and the `Report` complaint queue |
 | `reviews/` | Ratings tied to an accepted offer; `Follow` itself lives in `accounts/` |
 | `templates/` | Base shell, marketplace pages, account pages, allauth shells |
@@ -353,6 +354,27 @@ must live under `templates/` and extend `base.html`.
   empty `thumbnail` and templates fall back to `image`.
 - Photos are stored under `listings/<public_id>/<uuid>.<ext>`; the thumbnail
   gets its own random name in the same folder and is deleted with the photo.
+
+### Market price
+
+The marketplace publishes its own reference price per **commodity**, which is
+a category plus a unit: a median that mixed ₱/kg with ₱/piece would describe
+neither price. `pricing.services` owns the rule, and the staff monitor's
+category median reads the same `median_price` helper through
+`category_medians()`.
+
+- The sample is the asking prices of the **active, paid** listings from
+  active farmers created in the last `SAMPLE_DAYS` (30) days. Free listings
+  have no price; draft, archived and sold-out rows are not on the market.
+- Fewer than `MIN_SAMPLE` (5) rows: no snapshot, and the page says there is
+  not enough recent data instead of showing a number.
+- A row is the median plus the middle half (25th–75th percentile) as its
+  range, never cheapest–dearest, so one absurd price cannot stretch it.
+- `snapshot_reference_prices` writes one row per commodity per trading day
+  and is idempotent; a row that already exists is left exactly as it was, so
+  the history never changes after the day closes.
+- `ReferencePrice` rows are queried through `pricing.services.latest_reference`
+  and `pricing.services.history`; nothing else writes them.
 
 ### Reviews and follows
 

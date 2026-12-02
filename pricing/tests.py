@@ -1,0 +1,197 @@
+from datetime import timedelta
+from decimal import Decimal
+
+from django.db import IntegrityError
+from django.test import TestCase
+from django.utils import timezone
+
+from accounts.models import Profile, User
+from listings.models import Category, Listing
+
+from .models import ReferencePrice
+from .services import MIN_SAMPLE, SAMPLE_DAYS, category_medians, snapshot
+
+
+def make_farmer(username="price-farmer"):
+    user = User.objects.create_user(
+        username=username,
+        email=f"{username}@example.com",
+        password="temporary-pass-1",
+    )
+    user.profile.set_role(Profile.Role.FARMER)
+    return user
+
+
+def make_listing(
+    farmer,
+    category,
+    price=Decimal("100.00"),
+    unit=Listing.Unit.KILOGRAM,
+    is_free=False,
+    status=Listing.Status.ACTIVE,
+    age=None,
+):
+    listing = Listing.objects.create(
+        farmer=farmer,
+        category=category,
+        title=f"{category.name} listing",
+        description="Fresh from the farm.",
+        price=None if is_free else price,
+        is_free=is_free,
+        unit=unit,
+        stock_quantity=Decimal("10"),
+        meetup_location="Public market",
+        status=status,
+    )
+    if age is not None:
+        # created_at is auto_now_add, so an old row is only reachable with an
+        # update after the insert.
+        Listing.objects.filter(pk=listing.pk).update(
+            created_at=timezone.now() - age
+        )
+    return listing
+
+
+class SnapshotTests(TestCase):
+    def setUp(self):
+        self.farmer = make_farmer()
+        self.category = Category.objects.create(name="Snapshot Produce")
+
+    def make_sample(self, prices, unit=Listing.Unit.KILOGRAM):
+        return [
+            make_listing(self.farmer, self.category, price=price, unit=unit)
+            for price in prices
+        ]
+
+    def test_a_thin_sample_writes_no_row(self):
+        self.make_sample([Decimal("10")] * (MIN_SAMPLE - 1))
+
+        written, kept = snapshot()
+
+        self.assertEqual(written, [])
+        self.assertEqual(kept, 0)
+        self.assertFalse(ReferencePrice.objects.exists())
+
+    def test_the_row_keeps_the_median_and_the_middle_half(self):
+        self.make_sample(
+            [
+                Decimal("100.00"),
+                Decimal("120.00"),
+                Decimal("140.00"),
+                Decimal("160.00"),
+                Decimal("200.00"),
+            ]
+        )
+
+        written, _ = snapshot()
+
+        self.assertEqual(len(written), 1)
+        row = ReferencePrice.objects.get()
+        self.assertEqual(row.median, Decimal("140.00"))
+        self.assertEqual(row.low, Decimal("120.00"))
+        self.assertEqual(row.high, Decimal("160.00"))
+        self.assertEqual(row.sample_size, 5)
+
+    def test_each_unit_is_its_own_commodity(self):
+        self.make_sample([Decimal("100.00")] * MIN_SAMPLE)
+        self.make_sample([Decimal("10.00")] * MIN_SAMPLE, unit=Listing.Unit.PIECE)
+
+        snapshot()
+
+        self.assertEqual(ReferencePrice.objects.count(), 2)
+        self.assertEqual(
+            ReferencePrice.objects.get(unit=Listing.Unit.PIECE).median,
+            Decimal("10.00"),
+        )
+
+    def test_free_draft_and_archived_listings_are_left_out(self):
+        self.make_sample([Decimal("100.00")] * MIN_SAMPLE)
+        for index in range(MIN_SAMPLE):
+            make_listing(self.farmer, self.category, is_free=True)
+            make_listing(
+                self.farmer,
+                self.category,
+                status=Listing.Status.DRAFT,
+            )
+            make_listing(
+                self.farmer,
+                self.category,
+                status=Listing.Status.ARCHIVED,
+            )
+
+        snapshot()
+
+        row = ReferencePrice.objects.get()
+        self.assertEqual(row.sample_size, MIN_SAMPLE)
+        self.assertEqual(row.median, Decimal("100.00"))
+
+    def test_a_listing_older_than_the_window_is_left_out(self):
+        self.make_sample([Decimal("100.00")] * (MIN_SAMPLE - 1))
+        make_listing(
+            self.farmer,
+            self.category,
+            price=Decimal("900.00"),
+            age=timedelta(days=SAMPLE_DAYS + 1),
+        )
+
+        written, _ = snapshot()
+
+        self.assertEqual(written, [])
+        self.assertFalse(ReferencePrice.objects.exists())
+
+    def test_the_snapshot_is_written_once_per_day(self):
+        self.make_sample([Decimal("100.00")] * MIN_SAMPLE)
+
+        snapshot()
+        written, kept = snapshot()
+
+        self.assertEqual(written, [])
+        self.assertEqual(kept, 1)
+        self.assertEqual(ReferencePrice.objects.count(), 1)
+
+    def test_a_later_snapshot_does_not_rewrite_an_earlier_day(self):
+        self.make_sample([Decimal("100.00")] * MIN_SAMPLE)
+        snapshot()
+
+        # Prices change after the day closed; the stored row must not move.
+        Listing.objects.update(price=Decimal("500.00"))
+        snapshot(trading_date=timezone.localdate() + timedelta(days=1))
+
+        row = ReferencePrice.objects.get(
+            trading_date=timezone.localdate()
+        )
+        self.assertEqual(row.median, Decimal("100.00"))
+
+    def test_one_row_per_commodity_day_is_enforced(self):
+        self.make_sample([Decimal("100.00")] * MIN_SAMPLE)
+        snapshot()
+        row = ReferencePrice.objects.get()
+
+        with self.assertRaises(IntegrityError):
+            ReferencePrice.objects.create(
+                category=self.category,
+                unit=row.unit,
+                trading_date=row.trading_date,
+                sample_size=5,
+                median=Decimal("1.00"),
+                low=Decimal("1.00"),
+                high=Decimal("1.00"),
+            )
+
+    def test_category_medians_uses_the_same_rule(self):
+        self.make_sample([Decimal("100.00")] * (MIN_SAMPLE - 1))
+
+        self.assertEqual(category_medians(), {})
+
+        self.make_sample([Decimal("200.00")])
+        snapshot()
+
+        # The staff monitor and the snapshot must agree on what the median is.
+        self.assertEqual(
+            category_medians(),
+            {"Snapshot Produce": ReferencePrice.objects.get().median},
+        )
+        self.assertEqual(
+            category_medians()["Snapshot Produce"],
+            Decimal("100.00"),
+        )
