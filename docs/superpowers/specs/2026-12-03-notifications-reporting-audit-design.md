@@ -179,3 +179,16 @@ reviewer should read the struck clause as superseded, not as missing work: the
 matching rule compares a saved search's category, unit and price range with a
 new listing, one notification per (saved search, listing), and skips the
 owner's own listings.
+
+## Per-admin report: kept by decision, retention permanent
+
+SRS 6's per-admin commodity report was struck in the plan. The product
+decision was to keep it, so `/staff/reports/per-admin/` ships with a summary
+and per-admin detail rows over a 30-day default range. A reviewer reads the
+struck clause as superseded.
+
+Audit retention is permanent, not one year: "1 year" is a minimum, so the
+audit log is never pruned. There is no sweep command and no deletion path;
+deleting an account sets the actor link to null and keeps `actor_label`, so
+the trail survives the account it names. The account-deletion tests already
+pin that anonymization.
