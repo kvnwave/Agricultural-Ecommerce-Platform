@@ -2199,6 +2199,10 @@ class ListingBrowseTests(TestCase):
                 reverse("report_create"), self.active.public_id
             ),
         )
+        self.assertContains(
+            response,
+            "block px-3 py-2 text-red-600 hover:bg-red-50",
+        )
 
     def test_card_menu_save_carries_the_state_it_wants(self):
         buyer = create_farmer("card-menu-saver")

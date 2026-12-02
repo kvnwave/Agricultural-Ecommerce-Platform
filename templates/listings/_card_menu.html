@@ -64,7 +64,7 @@
       {% if user.is_authenticated and user.pk != listing.farmer_id %}
         <li>
           <a href="{% url 'report_create' %}?listing={{ listing.public_id }}"
-             class="block px-3 py-2 hover:bg-mist focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+             class="block px-3 py-2 text-red-600 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600">
             Report listing
           </a>
         </li>
