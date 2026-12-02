@@ -26,6 +26,7 @@ def make_user(username, role):
 def make_listing(farmer):
     category, _ = Category.objects.get_or_create(name="Tomato")
     return Listing.objects.create(
+        available_on="2026-12-01",
         farmer=farmer,
         category=category,
         title="Tomatoes",

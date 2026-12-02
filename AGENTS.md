@@ -175,6 +175,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `listings/management/commands/seed_demo_listings.py` | Demo farmer (`demo-farmer@example.com`) with eight sample listings and real produce photos; `--drawn-photos` draws them instead; `delete_demo_listings` removes them |
 | `listings/management/commands/seed_simulation.py` | 50 simulated farms (`@sim.example.com`) with one listing each, Filipino display names, randomuser.me portraits and a real produce photo per listing; `--count`, `--keep`, `--no-avatars`, `--drawn-photos` |
 | `listings/management/commands/delete_simulation_data.py` | Deletes only the `@sim.example.com` accounts and their listings, photos and profiles; `--dry-run` reports first |
+| `listings/management/commands/expire_listings.py` | Warns the owner `LISTING_EXPIRY_WARNING_DAYS` before a listing expires, then marks it expired; skips a listing with a pending or accepted offer; `--days`, `--dry-run` |
 | `listings/demo_photos.py` | Product photo for a seed listing: the lead image of the produce's Wikipedia article, its licence recorded, with a drawn card as the fallback |
 | `listings/data/demo_photo_credits.json` | Attribution for every Commons file the seed commands stored (author, licence, file page) |
 | `chat/` | Conversations, messages, WebSocket consumer, inbox and thread views |
@@ -257,6 +258,7 @@ must live under `templates/` and extend `base.html`.
 | `notifications/notifications.html` | `notifications_view` | Paginated list; opening marks items read |
 | `notifications/email/new_message.txt` / `.html` | Delivery command | New-message email; text part plus HTML alternative |
 | `notifications/email/new_offer.txt` / `.html` | Delivery command | New-offer email; text part plus HTML alternative |
+| `notifications/email/listing_expiring.txt` / `.html` | Delivery command | Listing-expiry reminder email; text part plus HTML alternative |
 | `email/base_email.html` | Every email with an HTML part | Shared shell: brand bar, card, blocks `headline`, `lead`, `cta`, `fallback`, `footer` |
 | `email/_button.html` | Emails with a call to action | Green pill button; expects `url` and `label` |
 | `account/email/<name>_subject.txt`, `<name>_message.txt` / `.html` | allauth | Subjects and bodies for the six account emails |
@@ -325,10 +327,20 @@ must live under `templates/` and extend `base.html`.
 ### Listings
 
 - URLs use `listing.public_id` (UUID), never the numeric `id`.
-- Statuses: `draft`, `active`, `sold_out`, `archived`.
+- Statuses: `draft`, `active`, `sold_out`, `archived`, `expired`.
 - Public browse and detail show only `active` and `sold_out`.
-- Owners can preview their own `draft` and `archived` listings; everyone else
-  gets 404.
+- Owners can preview their own `draft`, `archived` and `expired` listings;
+  everyone else gets 404.
+- `expired` means the listing sat idle and left the market.
+  `expire_listings` runs daily: it marks `active` and `sold_out` rows whose
+  `updated_at` is older than `LISTING_EXPIRY_DAYS` (30) days as `expired`,
+  skipping a listing with a pending or accepted offer, and reports through
+  `--dry-run` / `--days`. The same run sends one reminder per idle stretch
+  `LISTING_EXPIRY_WARNING_DAYS` (3) before the listing expires; saving the
+  listing (or restoring it) starts a new warning. The form never offers the
+  state: the status select
+  omits it, and an expired listing opens as `active` so saving puts it back on
+  the market. The dashboard's Restore button does the same.
 - `active` requires stock greater than zero.
 - `sold_out` clears stock to zero and sets `sold_out_at`; returning to
   `active` or `draft` clears it and the restock note. Archiving a sold-out
@@ -340,13 +352,22 @@ must live under `templates/` and extend `base.html`.
   a separate statement the sold-out constraint would reject.
 - The farmer dashboard's card carries a one-tap `Mark sold out` / `Mark
   available` form (`listing_status`, POST, owner-scoped) for the two states a
-  farmer changes between deliveries. Drafts and archived listings have no
-  switch; they still go through the edit form.
+  farmer changes between deliveries; an expired listing gets a Restore button
+  there instead. Drafts and archived listings have no switch; they still go
+  through the edit form.
 - Free and paid are mutually exclusive: `is_free=True` requires `price=None`;
   `is_free=False` requires a price of at least `0.01`. A database constraint
   enforces this.
 - Prices are in Philippine pesos (PHP) per `unit`.
-- At most 25 open listings per farmer (archived listings do not count).
+- `available_on` is the day the produce is ready ("Available from"), not
+  the day the listing was posted. It is required: the form refuses a listing
+  without it, and rows stored before the field became mandatory were
+  backfilled from their posting date.
+- At most 25 open listings per farmer (archived and expired listings do not
+  count).
+- A batch is the listing row itself, so a farmer may hold several active
+  listings of the same commodity; nothing enforces one per category, and the
+  25 open cap counts every batch.
 - At most 10 listings created per rolling 24 hours.
 - At most 5 photos per listing. Each photo is at most 5 MB and 12 megapixels.
 - JPEG, PNG, and WebP only. Uploads are re-encoded to strip EXIF, GPS, and

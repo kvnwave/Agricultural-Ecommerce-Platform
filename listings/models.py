@@ -325,6 +325,8 @@ class Listing(models.Model):
         ACTIVE = "active", "Active"
         SOLD_OUT = "sold_out", "Sold out"
         ARCHIVED = "archived", "Archived"
+        # Set by the idle sweep, never by hand; the owner restores it.
+        EXPIRED = "expired", "Expired"
 
     # Sequential IDs stay internal; random public IDs keep URLs non-guessable.
     public_id = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
@@ -369,6 +371,13 @@ class Listing(models.Model):
         default=1,
         validators=[MinValueValidator(Decimal("0"))],
         help_text="Available stock in the selected unit.",
+    )
+    # The day the produce is ready ("Available from"), not the day the
+    # listing was posted. Required: an incomplete listing is never published,
+    # and rows saved before the field existed were backfilled from their
+    # posting date.
+    available_on = models.DateField(
+        help_text="The day this produce is ready.",
     )
     bulk_order = models.BooleanField(
         default=False,
@@ -457,14 +466,14 @@ class Listing(models.Model):
                 name="listing_sold_out_has_no_stock",
             ),
             # sold_out_at records when selling stopped. An archived listing may
-            # keep it (the planned like-notification job needs it); draft and
-            # active listings must not claim a sold-out time.
+            # keep it (the planned like-notification job needs it); draft,
+            # active, and expired listings must not claim a sold-out time.
             models.CheckConstraint(
                 condition=(
                     models.Q(status="sold_out", sold_out_at__isnull=False)
                     | models.Q(status="archived")
-                    | models.Q(
-                        status__in=["draft", "active"],
+                    |                     models.Q(
+                        status__in=["draft", "active", "expired"],
                         sold_out_at__isnull=True,
                     )
                 ),
@@ -524,7 +533,11 @@ class Listing(models.Model):
             self.stock_quantity = Decimal("0")
             if self.sold_out_at is None:
                 self.sold_out_at = timezone.now()
-        elif self.status in (self.Status.ACTIVE, self.Status.DRAFT):
+        elif self.status in (
+            self.Status.ACTIVE,
+            self.Status.DRAFT,
+            self.Status.EXPIRED,
+        ):
             self.sold_out_at = None
             self.status_note = ""
 
@@ -562,7 +575,12 @@ class Listing(models.Model):
                 if update_fields is not None:
                     update_fields.add("sold_out_at")
             elif (
-                self.status in (self.Status.ACTIVE, self.Status.DRAFT)
+                self.status
+                in (
+                    self.Status.ACTIVE,
+                    self.Status.DRAFT,
+                    self.Status.EXPIRED,
+                )
                 and self.sold_out_at is not None
             ):
                 self.sold_out_at = None

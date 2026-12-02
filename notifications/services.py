@@ -16,6 +16,7 @@ from django.db import connections, transaction
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
+from django.utils.formats import date_format
 
 from .models import Notification, NotificationDelivery
 
@@ -27,6 +28,7 @@ PREVIEW_LENGTH = 140
 MAX_DELIVERY_ATTEMPTS = 3
 EMAIL_TEMPLATE = "notifications/email/new_message.txt"
 OFFER_EMAIL_TEMPLATE = "notifications/email/new_offer.txt"
+EXPIRY_EMAIL_TEMPLATE = "notifications/email/listing_expiring.txt"
 
 
 def send_mail(
@@ -216,6 +218,66 @@ def notify_new_offer(offer_id):
     return notification
 
 
+def notify_listing_expiring(listing_id):
+    """Warn the owner that an idle listing will soon leave the market.
+
+    The daily sweep calls this while the listing is still listed. One
+    reminder per idle stretch: the sweep runs again tomorrow, and saving the
+    listing (or restoring it from the dashboard) starts a fresh warning.
+    """
+
+    from listings.models import Listing
+
+    with transaction.atomic():
+        try:
+            listing = (
+                Listing.objects.select_for_update()
+                .select_related("farmer__profile")
+                .get(pk=listing_id)
+            )
+        except Listing.DoesNotExist:
+            return None
+
+        recipient = listing.farmer
+        if recipient is None or not recipient.is_active:
+            return None
+
+        # A reminder older than the listing's last activity is stale: the
+        # owner has saved the listing since, so the idle stretch is new.
+        already_sent = Notification.objects.filter(
+            recipient=recipient,
+            listing=listing,
+            kind=Notification.Kind.LISTING_EXPIRY,
+            created_at__gte=listing.updated_at,
+        ).exists()
+        if already_sent:
+            return None
+
+        expires_on = (
+            listing.updated_at + timedelta(days=settings.LISTING_EXPIRY_DAYS)
+        ).date()
+        title = f"Your listing “{listing.title}” expires soon"
+        title = title[: Notification._meta.get_field("title").max_length]
+        body = (
+            "It has not been updated for a while, so it will leave the "
+            f"market on {date_format(expires_on, 'M j')}. Edit it to keep "
+            "it listed."
+        )
+        notification = Notification.objects.create(
+            recipient=recipient,
+            kind=Notification.Kind.LISTING_EXPIRY,
+            listing=listing,
+            title=title,
+            body=body[: Notification._meta.get_field("body").max_length],
+            url=reverse("my_listings"),
+        )
+        queue_email(
+            notification,
+            f"listing-expiry:{listing.pk}:{listing.updated_at.date()}",
+        )
+    return notification
+
+
 def queue_email(notification, dedupe_key):
     """Queue one email unless the recipient opted out or one is already queued."""
 
@@ -237,11 +299,11 @@ def send_email(delivery):
 
     notification = delivery.notification
     recipient = notification.recipient
-    template = (
-        OFFER_EMAIL_TEMPLATE
-        if notification.kind == Notification.Kind.OFFER
-        else EMAIL_TEMPLATE
-    )
+    templates = {
+        Notification.Kind.OFFER: OFFER_EMAIL_TEMPLATE,
+        Notification.Kind.LISTING_EXPIRY: EXPIRY_EMAIL_TEMPLATE,
+    }
+    template = templates.get(notification.kind, EMAIL_TEMPLATE)
     context = {
         "notification": notification,
         "recipient": recipient,

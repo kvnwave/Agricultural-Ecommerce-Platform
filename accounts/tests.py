@@ -2772,6 +2772,7 @@ class BuyerReviewsSurviveSellingTests(TestCase):
 
         category = Category.objects.create(name="Review Produce")
         listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.farmer,
             category=category,
             title="Review tomatoes",
@@ -2865,6 +2866,7 @@ class DeleteAccountTests(TestCase):
 
         category, _ = Category.objects.get_or_create(name="Delete Produce")
         return Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.user,
             category=category,
             title="Delete carrots",

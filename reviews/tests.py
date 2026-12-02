@@ -39,6 +39,7 @@ class ReviewTests(TestCase):
 
     def make_deal(self, buyer, farmer, title):
         listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=farmer,
             category=self.category,
             title=title,

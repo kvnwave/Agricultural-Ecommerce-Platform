@@ -93,6 +93,7 @@ class ListingForm(forms.ModelForm):
         "is_free",
         "unit",
         "stock_quantity",
+        "available_on",
         "bulk_order",
         "meetup_location",
         "meetup_notes",
@@ -116,6 +117,7 @@ class ListingForm(forms.ModelForm):
             "is_free",
             "unit",
             "stock_quantity",
+            "available_on",
             "bulk_order",
             "meetup_location",
             "meetup_notes",
@@ -137,6 +139,16 @@ class ListingForm(forms.ModelForm):
         # Choices live on the widget instance, so pass them to the new one.
         condition = self.fields["condition"]
         condition.widget = forms.RadioSelect(choices=condition.choices)
+
+        # The idle sweep owns expiry, so the form never offers it. An expired
+        # row opens as active: a successful save puts it back on the market.
+        self.fields["status"].choices = [
+            choice
+            for choice in Listing.Status.choices
+            if choice[0] != Listing.Status.EXPIRED
+        ]
+        if self.instance.pk and self.instance.status == Listing.Status.EXPIRED:
+            self.initial["status"] = Listing.Status.ACTIVE
 
         # The model column predates the rule, so it is blank at the database
         # level to keep legacy rows valid; every form submission must fill it.

@@ -35,6 +35,7 @@ def create_buyer(username="buyer"):
 def create_listing(farmer, title="Tomatoes", status=Listing.Status.ACTIVE):
     category, _ = Category.objects.get_or_create(name="Tomato")
     return Listing.objects.create(
+        available_on="2026-12-01",
         farmer=farmer,
         category=category,
         title=title,
@@ -763,6 +764,7 @@ class OfferTests(TestCase):
 
     def test_free_listing_offers_never_flag(self):
         free_listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.farmer,
             category=self.listing.category,
             title="Free chayote",

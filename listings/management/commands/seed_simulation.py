@@ -24,6 +24,7 @@ from allauth.account.models import EmailAddress
 from django.core.files.base import ContentFile
 from django.core.management.base import BaseCommand
 from django.db import transaction
+from django.utils import timezone
 
 from accounts.models import Profile, User
 from listings.demo_photos import photo_bytes, save_credits, subject_photo
@@ -878,6 +879,7 @@ class Command(BaseCommand):
             is_free=price_value is None,
             unit=unit,
             stock_quantity=Decimal(stock),
+            available_on=timezone.localdate(),
             bulk_order=title in {"Dinorado Rice", "Highland Cabbage"},
             meetup_location=location,
             meetup_notes="Message me in the app to arrange pickup.",

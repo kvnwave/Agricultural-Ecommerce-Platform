@@ -35,6 +35,7 @@ def make_listing(
     status=Listing.Status.ACTIVE,
 ):
     return Listing.objects.create(
+        available_on="2026-12-01",
         farmer=farmer,
         category=category,
         title=title,

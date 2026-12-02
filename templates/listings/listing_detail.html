@@ -115,6 +115,12 @@
           {% if listing.bulk_order %}· Bulk orders welcome{% endif %}
         </p>
 
+        {% if listing.available_on %}
+          <p class="mt-1 text-sm text-ink/70">
+            Available from {{ listing.available_on|date:"M j, Y" }}
+          </p>
+        {% endif %}
+
         {# Only a sold-out listing has a current restock note. #}
         {% if listing.is_sold_out and listing.status_note %}
           <p class="mt-4 rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink/70">

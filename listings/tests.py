@@ -16,6 +16,7 @@ from django.core.exceptions import ValidationError
 from django.core.files.storage import storages
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import IntegrityError, connection, transaction
 from django.db.models import ProtectedError
 from django.test import TestCase, override_settings
@@ -26,7 +27,9 @@ from django.utils import timezone
 from PIL import Image
 
 from accounts.models import Profile, User
+from chat.models import Conversation, Offer
 from config.tests import flash_stack_state
+from notifications.models import Notification
 
 from .category_data import iter_categories
 from .forms import ListingForm
@@ -254,6 +257,7 @@ class ListingModelTests(TestCase):
             "price": Decimal("120.00"),
             "unit": Listing.Unit.KILOGRAM,
             "stock_quantity": Decimal("25.00"),
+            "available_on": "2026-12-01",
             "meetup_location": "Public market",
         }
         data.update(overrides)
@@ -534,6 +538,7 @@ class CategoryDetailTests(TestCase):
             "description": "Fresh from the farm.",
             "price": Decimal("100.00"),
             "stock_quantity": Decimal("10"),
+            "available_on": "2026-12-01",
         }
         data.update(overrides)
         return Listing.objects.create(**data)
@@ -636,6 +641,7 @@ class ListingImageTests(TestCase):
         self.farmer = create_farmer()
         self.category = Category.objects.create(name="Test Produce")
         self.listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.farmer,
             category=self.category,
             title="Test tomatoes",
@@ -767,6 +773,7 @@ class ListingImageStorageTests(TestCase):
         self.farmer = create_farmer("storage-farmer")
         self.category = Category.objects.create(name="Storage Produce")
         self.listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.farmer,
             category=self.category,
             title="Stored tomatoes",
@@ -835,6 +842,7 @@ class ListingFormTests(TestCase):
             "unit": Listing.Unit.KILOGRAM,
             "stock_quantity": "25",
             "status": Listing.Status.ACTIVE,
+            "available_on": "2026-12-01",
             "meetup_location": "Quezon City",
         }
         data.update(overrides)
@@ -853,6 +861,36 @@ class ListingFormTests(TestCase):
         )
 
         self.assertTrue(form.is_valid(), form.errors)
+
+    def test_create_requires_the_available_date(self):
+        data = self.valid_data()
+        data.pop("available_on")
+
+        form = ListingForm(data=data, files={"images": [uploaded_image()]})
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("available_on", form.errors)
+
+    def test_create_stores_the_available_date(self):
+        form = ListingForm(
+            data=self.valid_data(available_on="2026-12-10"),
+            files={"images": [uploaded_image()]},
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+        form.instance.farmer = self.farmer
+        listing = form.save()
+
+        self.assertEqual(listing.available_on.isoformat(), "2026-12-10")
+
+    def test_create_rejects_a_malformed_available_date(self):
+        form = ListingForm(
+            data=self.valid_data(available_on="next week"),
+            files={"images": [uploaded_image()]},
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("available_on", form.errors)
 
     def test_upload_strips_exif_gps_and_applies_orientation(self):
         upload = SimpleUploadedFile(
@@ -1010,6 +1048,34 @@ class ListingFormTests(TestCase):
         self.assertTrue(form.fields["meetup_location"].required)
         self.assertEqual(form.fields["meetup_location"].label, "Location")
 
+    def test_expired_cannot_be_chosen_by_hand(self):
+        form = ListingForm()
+
+        statuses = [value for value, label in form.fields["status"].choices]
+
+        self.assertNotIn(Listing.Status.EXPIRED, statuses)
+        self.assertIn(Listing.Status.ARCHIVED, statuses)
+
+    def test_an_expired_listing_opens_as_active(self):
+        listing = Listing.objects.create(
+            available_on="2026-12-01",
+            farmer=self.farmer,
+            category=self.category,
+            title="Expired squash",
+            description="Sat idle.",
+            price=Decimal("90.00"),
+            stock_quantity=Decimal("3"),
+            meetup_location="Quezon City",
+        )
+        Listing.objects.filter(pk=listing.pk).update(
+            status=Listing.Status.EXPIRED
+        )
+        listing.refresh_from_db()
+
+        form = ListingForm(instance=listing)
+
+        self.assertEqual(form["status"].value(), Listing.Status.ACTIVE)
+
     def test_sold_out_listing_accepts_blank_restock_note(self):
         form = ListingForm(
             data=self.valid_data(
@@ -1050,6 +1116,7 @@ class ListingFormTests(TestCase):
 
     def test_edit_accepts_existing_photo_without_new_upload(self):
         listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.farmer,
             category=self.category,
             title="Existing",
@@ -1067,6 +1134,7 @@ class ListingFormTests(TestCase):
 
     def test_edit_rejects_removing_the_last_photo(self):
         listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.farmer,
             category=self.category,
             title="Existing",
@@ -1091,6 +1159,7 @@ class ListingFormTests(TestCase):
 
     def test_edit_counts_existing_and_new_photos_together(self):
         listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.farmer,
             category=self.category,
             title="Existing",
@@ -1151,6 +1220,7 @@ class ListingFormTests(TestCase):
 
     def test_failed_upload_restores_removed_photo_and_listing(self):
         listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.farmer,
             category=self.category,
             title="Existing",
@@ -1213,6 +1283,7 @@ class ListingViewTests(TestCase):
         self.addCleanup(shutil.rmtree, self.media_root, ignore_errors=True)
 
         self.listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.farmer,
             category=self.category,
             title="Existing tomatoes",
@@ -1236,6 +1307,7 @@ class ListingViewTests(TestCase):
                 title=f"Bulk listing {index}",
                 description="Bulk listing.",
                 price=Decimal("10.00"),
+                available_on="2026-12-01",
                 status=status,
             )
             for index in range(count)
@@ -1255,6 +1327,7 @@ class ListingViewTests(TestCase):
             "unit": Listing.Unit.KILOGRAM,
             "stock_quantity": "25",
             "status": Listing.Status.ACTIVE,
+            "available_on": "2026-12-01",
             "meetup_location": "Quezon City",
         }
         data.update(overrides)
@@ -1290,6 +1363,20 @@ class ListingViewTests(TestCase):
         listing = Listing.objects.get(title="Fresh tomatoes")
         self.assertEqual(listing.farmer, self.farmer)
         self.assertEqual(listing.images.count(), 1)
+
+    def test_expired_listings_do_not_count_against_the_open_limit(self):
+        self.create_listings(Listing.MAX_OPEN_LISTINGS - 1)
+        Listing.objects.filter(farmer=self.farmer).update(
+            status=Listing.Status.EXPIRED
+        )
+        ListingCreationEvent.objects.filter(farmer=self.farmer).update(
+            created_at=timezone.now() - timedelta(days=2)
+        )
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(reverse("listing_create"))
+
+        self.assertEqual(response.status_code, 200)
 
     def test_create_page_redirects_when_open_listing_limit_is_reached(self):
         self.create_listings(Listing.MAX_OPEN_LISTINGS - 1)
@@ -1603,6 +1690,7 @@ class ListingViewTests(TestCase):
 
     def test_my_listings_only_shows_own(self):
         other_listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.other_farmer,
             category=self.category,
             title="Someone else's tomatoes",
@@ -1734,6 +1822,7 @@ class ListingStatusActionTests(TestCase):
         self.other_farmer = create_farmer("status-other")
         self.category = Category.objects.create(name="Status Produce")
         self.listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.farmer,
             category=self.category,
             title="Status tomatoes",
@@ -1794,7 +1883,36 @@ class ListingStatusActionTests(TestCase):
         response = self.client.post(self.url, follow=True)
 
         self.assertEqual(self.reload().status, Listing.Status.DRAFT)
-        self.assertContains(response, "Only an active or sold-out listing")
+        self.assertContains(response, "Only a live listing")
+
+    def test_the_owner_restores_an_expired_listing(self):
+        Listing.objects.filter(pk=self.listing.pk).update(
+            status=Listing.Status.EXPIRED,
+            status_note="",
+        )
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(self.url)
+
+        self.assertRedirects(response, reverse("my_listings"))
+        listing = self.reload()
+        self.assertEqual(listing.status, Listing.Status.ACTIVE)
+        self.assertEqual(listing.stock_quantity, Decimal("4"))
+        self.assertEqual(listing.status_note, "")
+
+    def test_an_expired_sold_out_listing_gets_a_starting_unit(self):
+        Listing.objects.filter(pk=self.listing.pk).update(
+            status=Listing.Status.EXPIRED,
+            stock_quantity=Decimal("0"),
+            sold_out_at=None,
+        )
+        self.client.force_login(self.farmer)
+
+        self.client.post(self.url)
+
+        listing = self.reload()
+        self.assertEqual(listing.status, Listing.Status.ACTIVE)
+        self.assertEqual(listing.stock_quantity, Decimal("1"))
 
     def test_get_is_not_allowed(self):
         self.client.force_login(self.farmer)
@@ -1846,6 +1964,7 @@ class ListingAgeFilterTests(TestCase):
 
     def test_card_shows_single_unit_age(self):
         listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=create_farmer("agefarmer"),
             category=Category.objects.create(name="Age Test Produce"),
             title="Aged squash",
@@ -1914,6 +2033,7 @@ class ListingBrowseTests(TestCase):
             "description": "Fresh from the farm.",
             "price": Decimal("100.00"),
             "stock_quantity": Decimal("10"),
+            "available_on": "2026-12-01",
             "meetup_location": "Public market",
         }
         data.update(overrides)
@@ -1930,6 +2050,11 @@ class ListingBrowseTests(TestCase):
         )
 
     def test_browse_shows_only_public_statuses(self):
+        expired = self.make_listing(
+            "Expired cabbage",
+            status=Listing.Status.EXPIRED,
+        )
+
         response = self.client.get(reverse("listings"))
 
         self.assertContains(response, self.active.title)
@@ -1937,6 +2062,7 @@ class ListingBrowseTests(TestCase):
         self.assertContains(response, self.free.title)
         self.assertNotContains(response, self.draft.title)
         self.assertNotContains(response, self.archived.title)
+        self.assertNotContains(response, expired.title)
 
     def test_browse_card_shows_saved_state_for_the_liker(self):
         buyer = create_farmer("browse-liker")
@@ -2341,6 +2467,26 @@ class ListingBrowseTests(TestCase):
         self.assertContains(response, "Public market")
         self.assertContains(response, self.farmer.profile.public_name)
 
+    def test_detail_shows_the_available_date(self):
+        response = self.client.get(
+            reverse("listing_detail", args=[self.active.public_id])
+        )
+
+        self.assertContains(response, "Available from Dec 1, 2026")
+
+    def test_owner_can_preview_an_expired_listing(self):
+        Listing.objects.filter(pk=self.active.pk).update(
+            status=Listing.Status.EXPIRED
+        )
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(
+            reverse("listing_detail", args=[self.active.public_id])
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Your listing is currently expired.")
+
     def test_detail_shows_sold_out_note(self):
         self.sold_out.status_note = "Back in stock next week."
         self.sold_out.save(update_fields=["status_note"])
@@ -2353,7 +2499,18 @@ class ListingBrowseTests(TestCase):
         self.assertContains(response, "Back in stock next week.")
 
     def test_detail_hides_unpublished_listings_from_public(self):
-        for listing in (self.draft, self.archived):
+        expired = Listing.objects.create(
+            available_on="2026-12-01",
+            farmer=self.farmer,
+            category=self.category,
+            title="Expired cabbage",
+            description="Sat idle.",
+            price=Decimal("70.00"),
+            stock_quantity=Decimal("2"),
+            meetup_location="Quezon City",
+            status=Listing.Status.EXPIRED,
+        )
+        for listing in (self.draft, self.archived, expired):
             with self.subTest(status=listing.status):
                 response = self.client.get(
                     reverse("listing_detail", args=[listing.public_id])
@@ -2951,6 +3108,7 @@ class MarketSelectionTests(TestCase):
             # Draft keeps photo uploads out of the validation tests; photo
             # handling has its own suite.
             "status": Listing.Status.DRAFT,
+            "available_on": "2026-12-01",
             "meetup_location": "Lucena City, Quezon",
         }
         data.update(overrides)
@@ -2964,6 +3122,7 @@ class MarketSelectionTests(TestCase):
             "description": "Picked this morning.",
             "price": Decimal("120.00"),
             "stock_quantity": Decimal("25"),
+            "available_on": "2026-12-01",
             "meetup_location": "Lucena City, Quezon",
         }
         data.update(overrides)
@@ -3129,6 +3288,7 @@ class ListingLikeViewTests(TestCase):
             "description": "Fresh from the farm.",
             "price": Decimal("100.00"),
             "stock_quantity": Decimal("10"),
+            "available_on": "2026-12-01",
         }
         data.update(overrides)
         return Listing.objects.create(**data)
@@ -3359,6 +3519,18 @@ class ListingLikeViewTests(TestCase):
         self.assertNotContains(response, self.other_listing.title)
         self.assertNotContains(response, self.draft.title)
 
+    def test_liked_listings_hides_expired_listings(self):
+        expired = self.make_listing(
+            "Expired saved tomatoes",
+            status=Listing.Status.EXPIRED,
+        )
+        ListingLike.objects.create(user=self.buyer, listing=expired)
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("liked_listings"))
+
+        self.assertNotContains(response, expired.title)
+
     def test_liked_listings_keeps_sold_out_listings(self):
         sold_out = self.make_listing(
             "Sold out tomatoes",
@@ -3568,6 +3740,7 @@ class ListingAdminTests(TestCase):
         )
         self.category = Category.objects.create(name="Admin Produce")
         self.listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.farmer,
             category=self.category,
             title="Admin tomatoes",
@@ -3615,6 +3788,7 @@ class ListingLikeTests(TestCase):
         )
         self.category = Category.objects.create(name="Test Produce")
         self.listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.farmer,
             category=self.category,
             title="Test tomatoes",
@@ -3662,6 +3836,7 @@ class DeleteDemoListingsCommandTests(TestCase):
 
     def make_listing(self, farmer, title):
         return Listing.objects.create(
+            available_on="2026-12-01",
             farmer=farmer,
             category=self.category,
             title=title,
@@ -3748,6 +3923,7 @@ class FollowBoostTests(TestCase):
 
     def _listing(self, farmer, title, category, created_at):
         listing = self.Listing.objects.create(
+            available_on="2026-12-01",
             farmer=farmer,
             category=category,
             title=title,
@@ -3774,3 +3950,278 @@ class FollowBoostTests(TestCase):
         body = self.client.get(reverse("listings")).content
 
         self.assertLess(body.index(b"Other newer"), body.index(b"Followed older"))
+
+
+class ExpireListingsCommandTests(TestCase):
+    """The daily sweep that takes idle listings off the market."""
+
+    def setUp(self):
+        self.farmer = create_farmer("expiry-farmer")
+        self.buyer = User.objects.create_user(
+            "expiry-buyer",
+            email="expiry-buyer@example.com",
+            password="temporary-pass-1",
+        )
+        self.category = Category.objects.create(name="Expiry Produce")
+
+    def make_listing(self, title, **overrides):
+        data = {
+            "farmer": self.farmer,
+            "category": self.category,
+            "title": title,
+            "description": "Fresh from the farm.",
+            "price": Decimal("100.00"),
+            "stock_quantity": Decimal("10"),
+            "available_on": "2026-12-01",
+            "meetup_location": "Public market",
+        }
+        data.update(overrides)
+        return Listing.objects.create(**data)
+
+    def age(self, listing, days):
+        # auto_now ignores a passed value, so pin the clock after the save.
+        Listing.objects.filter(pk=listing.pk).update(
+            updated_at=timezone.now() - timedelta(days=days)
+        )
+
+    def open_deal(self, listing, status=Offer.Status.PENDING):
+        conversation = Conversation.objects.create(
+            listing=listing,
+            buyer=self.buyer,
+            farmer=self.farmer,
+            listing_title=listing.title,
+        )
+        return Offer.objects.create(
+            conversation=conversation,
+            buyer=self.buyer,
+            unit_price=Decimal("90.00"),
+            unit=listing.unit,
+            quantity=Decimal("1"),
+            status=status,
+        )
+
+    def call(self, *args):
+        output = StringIO()
+        call_command("expire_listings", *args, stdout=output)
+        return output.getvalue()
+
+    def test_an_idle_listing_leaves_the_market(self):
+        listing = self.make_listing("Idle tomatoes")
+        self.age(listing, settings.LISTING_EXPIRY_DAYS + 1)
+
+        output = self.call()
+
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.Status.EXPIRED)
+        self.assertIn("1 listing(s) expired", output)
+        self.assertNotContains(
+            self.client.get(reverse("listings")), listing.title
+        )
+
+    def test_a_sold_out_listing_also_expires(self):
+        listing = self.make_listing(
+            "Idle sold out squash",
+            status=Listing.Status.SOLD_OUT,
+            status_note="Back next week.",
+        )
+        self.age(listing, settings.LISTING_EXPIRY_DAYS + 1)
+
+        self.call()
+
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.Status.EXPIRED)
+        self.assertIsNone(listing.sold_out_at)
+        self.assertEqual(listing.status_note, "")
+
+    def test_a_fresh_listing_is_left_alone(self):
+        listing = self.make_listing("Fresh okra")
+        self.age(listing, settings.LISTING_EXPIRY_DAYS - 1)
+
+        self.call()
+
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.Status.ACTIVE)
+
+    def test_drafts_and_archived_listings_are_left_alone(self):
+        draft = self.make_listing(
+            "Idle draft", status=Listing.Status.DRAFT
+        )
+        archived = self.make_listing(
+            "Idle archived", status=Listing.Status.ARCHIVED
+        )
+        self.age(draft, settings.LISTING_EXPIRY_DAYS + 30)
+        self.age(archived, settings.LISTING_EXPIRY_DAYS + 30)
+
+        self.call()
+
+        draft.refresh_from_db()
+        archived.refresh_from_db()
+        self.assertEqual(draft.status, Listing.Status.DRAFT)
+        self.assertEqual(archived.status, Listing.Status.ARCHIVED)
+
+    def test_a_pending_offer_keeps_the_listing(self):
+        listing = self.make_listing("Negotiating tomatoes")
+        self.open_deal(listing)
+        self.age(listing, settings.LISTING_EXPIRY_DAYS + 1)
+
+        self.call()
+
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.Status.ACTIVE)
+
+    def test_an_accepted_offer_keeps_the_listing(self):
+        listing = self.make_listing("Sold by offer")
+        self.open_deal(listing, status=Offer.Status.ACCEPTED)
+        self.age(listing, settings.LISTING_EXPIRY_DAYS + 1)
+
+        self.call()
+
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.Status.ACTIVE)
+
+    def test_the_listing_expires_once_its_deal_is_settled(self):
+        listing = self.make_listing("Settled tomatoes")
+        offer = self.open_deal(listing)
+        self.age(listing, settings.LISTING_EXPIRY_DAYS + 1)
+        offer.status = Offer.Status.DECLINED
+        offer.save(update_fields=["status"])
+
+        self.call()
+
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.Status.EXPIRED)
+
+    def test_a_dry_run_writes_nothing(self):
+        listing = self.make_listing("Idle eggplant")
+        self.age(listing, settings.LISTING_EXPIRY_DAYS + 1)
+
+        output = self.call("--dry-run")
+
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.Status.ACTIVE)
+        self.assertIn("1 listing(s) would expire", output)
+
+    def test_a_second_run_writes_nothing(self):
+        listing = self.make_listing("Idle cabbage")
+        self.age(listing, settings.LISTING_EXPIRY_DAYS + 1)
+        self.call()
+
+        output = self.call()
+
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.Status.EXPIRED)
+        self.assertIn("0 listing(s) expired", output)
+
+    def test_a_listing_near_expiry_queues_a_reminder(self):
+        listing = self.make_listing("Nearly idle lettuce")
+        self.age(listing, settings.LISTING_EXPIRY_DAYS - 1)
+
+        output = self.call()
+
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.Status.ACTIVE)
+        self.assertTrue(
+            Notification.objects.filter(
+                listing=listing,
+                kind=Notification.Kind.LISTING_EXPIRY,
+            ).exists()
+        )
+        self.assertIn("1 reminder(s) sent", output)
+        self.assertIn("0 listing(s) expired", output)
+
+    def test_a_dry_run_sends_no_reminder(self):
+        listing = self.make_listing("Nearly idle chard")
+        self.age(listing, settings.LISTING_EXPIRY_DAYS - 1)
+
+        output = self.call("--dry-run")
+
+        self.assertFalse(
+            Notification.objects.filter(
+                kind=Notification.Kind.LISTING_EXPIRY
+            ).exists()
+        )
+        self.assertIn("1 reminder(s) would go out", output)
+
+    def test_the_expiry_run_sends_no_late_reminder(self):
+        listing = self.make_listing("Overdue chard")
+        self.age(listing, settings.LISTING_EXPIRY_DAYS + 1)
+
+        self.call()
+
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.Status.EXPIRED)
+        self.assertFalse(
+            Notification.objects.filter(
+                kind=Notification.Kind.LISTING_EXPIRY
+            ).exists()
+        )
+
+    def test_the_days_option_overrides_the_window(self):
+        listing = self.make_listing("Ten day old beans")
+        self.age(listing, 10)
+
+        self.call("--days", "5")
+
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.Status.EXPIRED)
+
+    def test_a_negative_window_is_refused(self):
+        with self.assertRaises(CommandError):
+            self.call("--days", "-1")
+
+
+class MultipleBatchesTests(TestCase):
+    """Several batches of one commodity may be on the market at once."""
+
+    def setUp(self):
+        self.farmer = create_farmer("batches-farmer")
+        self.category = Category.objects.create(name="Batches Produce")
+
+    def make_listing(self, title):
+        return Listing.objects.create(
+            available_on="2026-12-01",
+            farmer=self.farmer,
+            category=self.category,
+            title=title,
+            description="A separate harvest.",
+            price=Decimal("50.00"),
+            stock_quantity=Decimal("5"),
+            meetup_location="Public market",
+        )
+
+    def test_a_farmer_can_hold_two_batches_of_one_produce(self):
+        first = self.make_listing("Morning harvest")
+        second = self.make_listing("Afternoon harvest")
+
+        self.assertEqual(first.category, second.category)
+        self.assertEqual(
+            Listing.objects.filter(
+                farmer=self.farmer,
+                category=self.category,
+                status=Listing.Status.ACTIVE,
+            ).count(),
+            2,
+        )
+
+    def test_each_batch_keeps_its_own_stock_and_price(self):
+        first = self.make_listing("Morning harvest")
+        second = self.make_listing("Afternoon harvest")
+        Listing.objects.filter(pk=second.pk).update(
+            stock_quantity=Decimal("2"),
+            price=Decimal("40.00"),
+        )
+        second.refresh_from_db()
+
+        self.assertNotEqual(
+            (first.stock_quantity, first.price),
+            (second.stock_quantity, second.price),
+        )
+
+    def test_the_open_cap_counts_every_batch(self):
+        for index in range(Listing.MAX_OPEN_LISTINGS):
+            self.make_listing(f"Batch {index}")
+
+        self.client.force_login(self.farmer)
+        response = self.client.get(reverse("listing_create"))
+
+        self.assertRedirects(response, reverse("my_listings"))

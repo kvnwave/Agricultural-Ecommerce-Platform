@@ -14,7 +14,7 @@ A Django marketplace for agricultural products. Farmers post produce listings. B
 | Profile: display name, photo, notification and Google-avatar preferences | Done |
 | Username change with a 7-day cooldown and full history | Done |
 | Two-factor authentication (TOTP + recovery codes; required for staff) | Done |
-| Farmer listings: create, edit, delete, up to 5 photos, draft/active/sold-out/archived, on-device draft autosave | Done |
+| Farmer listings: create, edit, delete, up to 5 photos, draft/active/sold-out/archived/expired, ready date, on-device draft autosave | Done |
 | Browse, instant search with autocomplete and typo tolerance, filters, saved listings | Done |
 | Listing location suggestions from the PSA PSGC barangay list, with fuzzy matching | Done |
 | Two-level category taxonomy (271 categories) with category pages | Done |
@@ -449,6 +449,7 @@ Removal is permanent, including the stored photos.
 13. Schedule `python manage.py send_notification_emails` every 1–2 minutes (Render Cron Job or equivalent). Without it, in-app notifications still work but email deliveries stay `pending`.
 14. Schedule `python manage.py snapshot_reference_prices` once per trading day (Render Cron Job). Without it, the reference panels show the last snapshot with its date, or say there is not enough recent data.
 15. Import the department's published prices with `python manage.py import_external_prices <file.csv> --source "Department of Agriculture"`. The file needs `category,unit,date,price`; re-importing corrects a row, an unknown category is reported, and no screen types a price in.
+16. Schedule `python manage.py expire_listings` once a day (Render Cron Job). Without it, no listing ever expires. `--days N` overrides `LISTING_EXPIRY_DAYS` for one run, `--dry-run` reports first, and a listing with a pending or accepted offer is skipped until the deal settles.
 
 ## Supabase Notes
 
