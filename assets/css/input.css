@@ -613,9 +613,9 @@
   pointer-events: none;
 }
 
-/* For Sale / For Free segmented toggle */
-.price-toggle:has(input:checked) .for-free,
-.price-toggle:has(input:not(:checked)) .for-sale {
+/* For Sale / For Free segmented choice. Two radios, one per label; the
+   label that owns the checked radio is the selected side. */
+.price-toggle label:has(input:checked) {
   background-color: var(--color-leaf);
   color: #ffffff;
 }
