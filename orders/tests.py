@@ -7,7 +7,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import Profile, User
-from chat.models import Conversation, Offer
+from chat.models import Conversation, Message, Offer
 from listings.models import Category, Listing
 from orders.models import Order
 from reviews.models import Review
@@ -453,6 +453,18 @@ class OrderStatusTests(TestCase):
 
     def test_seven_quiet_days_make_it_semi_completed(self):
         self.age(7)
+
+        self.assertEqual(self.order.status, Order.Status.SEMI_COMPLETED)
+
+    def test_a_message_after_acceptance_does_not_stop_the_clock(self):
+        """Chatter is not settlement: only a review moves the deal."""
+
+        Message.objects.create(
+            conversation=self.conversation,
+            sender=self.buyer,
+            body="Is it still available?",
+        )
+        self.age(9)
 
         self.assertEqual(self.order.status, Order.Status.SEMI_COMPLETED)
 

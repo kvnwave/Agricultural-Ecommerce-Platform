@@ -1449,8 +1449,10 @@ snapshot. Deleting the listing later nulls `Order.listing` and keeps the money
 facts; an offer stored before quantities existed records no order. The row is
 read-only in the admin and `PROTECT`s its offer, conversation and users.
 `Order.status` is derived, never stored: **completed** once both the buyer and
-the farmer reviewed the offer, **semi-completed** when seven days pass with no
-review (`SEMI_COMPLETED_AFTER`), otherwise **agreed**. Reviews win over the
+the farmer reviewed the offer, **semi-completed** when seven days pass from
+acceptance with fewer than two reviews (`SEMI_COMPLETED_AFTER`) — a message
+after acceptance does not reset the clock, because a review is the only action
+that settles a deal — otherwise **agreed**. Reviews win over the
 clock, so a late review still completes a semi-completed deal and no
 scheduled job is needed. **Acceptance never completes a deal:** the SRS states
 both readings (p.5 auto-complete on acceptance, p.8 completion after both
