@@ -1603,6 +1603,15 @@ class LanguageSwitchPlacementTests(TestCase):
             'href="{}#security"'.format(reverse("privacy_notice")), footer
         )
 
+    def test_language_switch_is_a_green_pill(self):
+        response = self.client.get(reverse("listings"))
+
+        html = response.content.decode()
+        footer = html.split("<footer", 1)[1].split("</footer>", 1)[0]
+
+        self.assertIn("bg-leaf", footer)
+        self.assertIn("text-white", footer)
+
 
 class TwoFactorTests(TestCase):
     password = "temporary-pass-1"
