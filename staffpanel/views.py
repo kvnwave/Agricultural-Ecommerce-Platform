@@ -11,6 +11,7 @@ from django.db.models import Count, Q, Sum
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_POST
 
 from accounts.models import Profile, User
@@ -176,6 +177,59 @@ def flag_price(request, public_id):
         "“%s” is in the pricing queue." % listing.title,
     )
     return redirect("staff_monitor")
+
+
+def _audit_filters(request):
+    """Validated action, actor and date-range filters for the audit page."""
+
+    action = (request.GET.get("action") or "").strip()
+    if action not in AuditEntry.Action.values:
+        action = ""
+    actor = (request.GET.get("actor") or "").strip()
+    if not actor.isdigit():
+        actor = ""
+
+    start = parse_date((request.GET.get("from") or "").strip())
+    end = parse_date((request.GET.get("to") or "").strip())
+    if start and end and start > end:
+        start, end = end, start
+    return action, actor, start, end
+
+
+@capability_required(MODERATE_LISTINGS)
+def audit_log(request):
+    """The staff action log, newest first, filterable to a slice."""
+
+    action, actor, start, end = _audit_filters(request)
+    entries = AuditEntry.objects.select_related("actor__profile")
+    if action:
+        entries = entries.filter(action=action)
+    if actor:
+        entries = entries.filter(actor_id=int(actor))
+    if start:
+        entries = entries.filter(created_at__date__gte=start)
+    if end:
+        entries = entries.filter(created_at__date__lte=end)
+
+    page_obj = Paginator(entries, 50).get_page(request.GET.get("page"))
+    return render(
+        request,
+        "staffpanel/audit.html",
+        {
+            "page_obj": page_obj,
+            "entries": page_obj.object_list,
+            "actions": AuditEntry.Action.choices,
+            "actors": (
+                User.objects.filter(audit_entries__isnull=False)
+                .distinct()
+                .order_by("email")
+            ),
+            "selected_action": action,
+            "selected_actor": actor,
+            "from_date": start.isoformat() if start else "",
+            "to_date": end.isoformat() if end else "",
+        },
+    )
 
 
 @capability_required(MANAGE_MARKET_DATA)

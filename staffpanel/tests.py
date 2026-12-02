@@ -1,3 +1,4 @@
+from datetime import timedelta
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
@@ -1144,3 +1145,85 @@ class AuditLogTests(TestCase):
         self.assertEqual(entry.actor, self.staff)
         self.assertEqual(entry.action, AuditEntry.Action.ROLE_CHANGED)
         self.assertEqual(entry.detail, "buyer -> farmer")
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class AuditPageTests(TestCase):
+    def setUp(self):
+        self.staff = make_user("audit-page-staff", Profile.Role.FARMER, staff=True)
+        self.other = make_user("audit-page-other", Profile.Role.FARMER, staff=True)
+        self.buyer = make_user("audit-page-buyer")
+        self.mine = AuditEntry.objects.create(
+            actor=self.staff,
+            action=AuditEntry.Action.PRICE_FLAGGED,
+            target_label="Tomatoes",
+            detail="₱100.00 / kg",
+        )
+        self.theirs = AuditEntry.objects.create(
+            actor=self.other,
+            action=AuditEntry.Action.ACCOUNT_SUSPENDED,
+            target_label="Suspended account",
+        )
+
+    def test_staff_can_read_the_log(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(reverse("staff_audit"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Tomatoes")
+        self.assertContains(response, "Suspended account")
+        self.assertContains(response, "Price flagged")
+
+    def test_a_buyer_is_sent_to_the_admin_login(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("staff_audit"))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("admin:login"), response.url)
+
+    def test_filtering_by_action(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(
+            reverse("staff_audit"),
+            {"action": AuditEntry.Action.PRICE_FLAGGED},
+        )
+
+        self.assertContains(response, "Tomatoes")
+        self.assertNotContains(response, "Suspended account")
+
+    def test_filtering_by_actor(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(
+            reverse("staff_audit"), {"actor": self.other.pk}
+        )
+
+        self.assertNotContains(response, "Tomatoes")
+        self.assertContains(response, "Suspended account")
+
+    def test_a_date_range_leaves_out_older_entries(self):
+        AuditEntry.objects.filter(pk=self.theirs.pk).update(
+            created_at=timezone.now() - timedelta(days=10)
+        )
+        self.client.force_login(self.staff)
+
+        response = self.client.get(
+            reverse("staff_audit"),
+            {"from": (timezone.localdate() - timedelta(days=2)).isoformat()},
+        )
+
+        self.assertContains(response, "Tomatoes")
+        self.assertNotContains(response, "Suspended account")
+
+    def test_newest_first(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(reverse("staff_audit"))
+
+        self.assertEqual(
+            list(response.context["entries"]),
+            [self.theirs, self.mine],
+        )

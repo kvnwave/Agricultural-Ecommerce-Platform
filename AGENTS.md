@@ -224,6 +224,7 @@ must live under `templates/` and extend `base.html`.
 | `staffpanel/report_detail.html` | `staff_report_detail` | One report with its deal, listing, contact log, offers and messages |
 | `staffpanel/users.html` | `staff_users` | Accounts: search and role/status filters, role switch and suspend/reinstate |
 | `staffpanel/analytics.html` | `staff_analytics` | System report: users, products, prices and transactions over 7/30/90 days |
+| `staffpanel/audit.html` | `staff_audit` | Staff action log, newest first, filtered by action, staff member and date range |
 | `staffpanel/report_form.html` | `report_create` | Reporter-facing form: subject summary plus one message box |
 | `listings/_owner_listing_card.html` | `my_listings`, profile listings panel | Owner card: status banner, stock/saves pills, Edit/Delete footer |
 | `listings/listing_form.html` | `listing_create`, `listing_update` | Create/edit form; the price section fetches the reference panel |
@@ -622,6 +623,7 @@ one-off notice.
 | `/staff/prices/` | `staff_prices` | GET | Market data | `staffpanel/prices.html` |
 | `/staff/flags/` | `staff_flags` | GET | Staff | `staffpanel/flags.html` |
 | `/staff/analytics/` | `staff_analytics` | GET | Staff | `staffpanel/analytics.html` |
+| `/staff/audit/` | `staff_audit` | GET | Staff | `staffpanel/audit.html` |
 | `/staff/users/` | `staff_users` | GET | Staff | `staffpanel/users.html` |
 | `/staff/users/create/` | `staff_user_create` | POST | Superuser | Redirects to `staff_users` |
 | `/staff/users/<int:user_id>/status/` | `staff_user_status` | POST | Staff | Redirects to `staff_users` |
@@ -1063,6 +1065,19 @@ card instead of the money. The status comes from `Order.status`; the view
 annotates `reviews_count` so a page of deals costs one query, and totals are
 summed in Python — revisit if a seller ever holds thousands of deals. The page
 is reached from the Sales button on `/listings/mine/`.
+
+### Staff audit log — `/staff/audit/`
+
+`GET` only, staff-gated, 50 entries a page newest first. Filters are `action`
+(one of `AuditEntry.Action`), `actor` (a user id) and an inclusive `from`/`to`
+date range; invalid values are ignored and a backwards range is swapped. Each
+row shows when, the actor's public name ("System" after the account is gone),
+the action's display label, the snapshotted target label and the detail line.
+The monitor links to it as **Audit log**.
+
+Entries are written by staff mutations only, through
+`staffpanel.audit.record_staff_action`; the model refuses changes and deletes,
+and the admin is read-only. They are kept forever.
 
 ### Staff monitor — `/staff/monitor/`
 
