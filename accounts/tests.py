@@ -2746,3 +2746,74 @@ class DeactivateAccountTests(TestCase):
         other.refresh_from_db()
         self.assertTrue(self.user.is_active)
         self.assertFalse(other.is_active)
+
+
+class BuyerReviewsSurviveSellingTests(TestCase):
+    """A buyer who starts selling keeps the rating they earned."""
+
+    def setUp(self):
+        user_model = get_user_model()
+        self.buyer = user_model.objects.create_user(
+            username="review-buyer",
+            email="review-buyer@example.com",
+            password="temporary-pass-1",
+        )
+        self.farmer = user_model.objects.create_user(
+            username="review-farmer",
+            email="review-farmer@example.com",
+            password="temporary-pass-1",
+        )
+        self.farmer.profile.set_role(Profile.Role.FARMER)
+
+    def test_the_buyer_review_survives_the_switch_to_selling(self):
+        from chat.models import Conversation, Offer
+        from listings.models import Category, Listing
+        from reviews.models import Review
+
+        category = Category.objects.create(name="Review Produce")
+        listing = Listing.objects.create(
+            farmer=self.farmer,
+            category=category,
+            title="Review tomatoes",
+            description="Fresh from the farm.",
+            price="100.00",
+            stock_quantity="5",
+            meetup_location="Public market",
+            status=Listing.Status.ACTIVE,
+        )
+        conversation = Conversation.objects.create(
+            listing=listing,
+            listing_title=listing.title,
+            buyer=self.buyer,
+            farmer=self.farmer,
+        )
+        offer = Offer.objects.create(
+            conversation=conversation,
+            buyer=self.buyer,
+            unit_price="90.00",
+            unit="kg",
+            quantity="2",
+            listing_price="100.00",
+            status=Offer.Status.ACCEPTED,
+        )
+        Review.objects.create(
+            offer=offer,
+            reviewer=self.farmer,
+            reviewee=self.buyer,
+            role=Review.Role.BUYER,
+            rating=5,
+        )
+
+        self.buyer.profile.set_role(Profile.Role.FARMER)
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("profile"))
+
+        sections = response.context["review_sections"]
+        self.assertEqual(
+            [section["role"] for section in sections],
+            [Review.Role.SELLER, Review.Role.BUYER],
+        )
+        self.assertEqual(response.context["buyer_review_count"], 1)
+        self.assertContains(response, "As a buyer")
+        self.assertContains(response, "As a seller")
