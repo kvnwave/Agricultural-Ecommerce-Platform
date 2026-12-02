@@ -1,6 +1,7 @@
 from datetime import timedelta
 from decimal import Decimal
 
+from django.contrib import admin as django_admin
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -127,6 +128,13 @@ class OrderRecordTests(TestCase):
         self.assertIsNone(order.listing)
         self.assertEqual(order.listing_title, "Tomatoes")
         self.assertEqual(order.total, Decimal("40.00"))
+
+
+class OrderAdminTests(TestCase):
+    def test_a_deal_is_not_deletable_in_the_admin(self):
+        model_admin = django_admin.site._registry[Order]
+
+        self.assertFalse(model_admin.has_delete_permission(None))
 
 
 class SalesPageTests(TestCase):

@@ -16,6 +16,12 @@ class ConversationAdmin(admin.ModelAdmin):
     def has_change_permission(self, request, obj=None):
         return False
 
+    # Audit evidence: a contact transcript must not be deletable by anyone,
+    # including staff. Account closure anonymizes the row rather than deleting
+    # it, so nothing legitimate needs this.
+    def has_delete_permission(self, request, obj=None):
+        return False
+
 
 @admin.register(ContactEvent)
 class ContactEventAdmin(admin.ModelAdmin):
@@ -39,6 +45,9 @@ class ContactEventAdmin(admin.ModelAdmin):
         return False
 
     def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
         return False
 
 
@@ -72,6 +81,9 @@ class OfferAdmin(admin.ModelAdmin):
     def has_change_permission(self, request, obj=None):
         return False
 
+    def has_delete_permission(self, request, obj=None):
+        return False
+
 
 @admin.register(Message)
 class MessageAdmin(admin.ModelAdmin):
@@ -84,4 +96,7 @@ class MessageAdmin(admin.ModelAdmin):
         return False
 
     def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
         return False

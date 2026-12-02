@@ -2,6 +2,7 @@ import uuid
 from decimal import Decimal
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
 
@@ -105,6 +106,19 @@ class Conversation(models.Model):
         return f"{self.listing_title} ({self.buyer} / {self.farmer})"
 
 
+class ContactEventQuerySet(models.QuerySet):
+    """A bulk delete is refused too, not just a row's own ``delete()``."""
+
+    def delete(self):
+        raise ValidationError("A logged contact cannot be deleted.")
+
+
+class ContactEventManager(
+    models.Manager.from_queryset(ContactEventQuerySet)
+):
+    pass
+
+
 class ContactEvent(models.Model):
     """The inquiry that opened one conversation, kept as evidence.
 
@@ -144,6 +158,8 @@ class ContactEvent(models.Model):
     listing_title = models.CharField(max_length=120)
     created_at = models.DateTimeField(auto_now_add=True)
 
+    objects = ContactEventManager()
+
     class Meta:
         ordering = ["-created_at", "-id"]
         indexes = [
@@ -156,6 +172,18 @@ class ContactEvent(models.Model):
                 name="contact_farmer_created_idx",
             ),
         ]
+
+    def save(self, *args, **kwargs):
+        """Only ever insert: the inquiry is the record of what happened."""
+
+        if not self._state.adding:
+            raise ValidationError("A logged contact cannot be changed.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        """Refuse: either party's inquiry is permanent audit evidence."""
+
+        raise ValidationError("A logged contact cannot be deleted.")
 
     def __str__(self):
         return f"{self.buyer} contacted {self.farmer} about {self.listing_title}"

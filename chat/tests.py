@@ -6,7 +6,9 @@ from asgiref.sync import sync_to_async
 from channels.db import database_sync_to_async
 from channels.routing import URLRouter
 from channels.testing import WebsocketCommunicator
+from django.contrib import admin as django_admin
 from django.contrib.auth.models import AnonymousUser
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.test import TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
@@ -165,6 +167,40 @@ class ContactEventTests(TestCase):
         )
 
         self.assertFalse(ContactEvent.objects.exists())
+
+    def test_a_logged_contact_cannot_be_deleted(self):
+        self.start()
+        event = ContactEvent.objects.get()
+
+        with self.assertRaises(ValidationError):
+            event.delete()
+        with self.assertRaises(ValidationError):
+            ContactEvent.objects.all().delete()
+
+        self.assertTrue(ContactEvent.objects.filter(pk=event.pk).exists())
+
+    def test_a_logged_contact_cannot_be_edited(self):
+        self.start()
+        event = ContactEvent.objects.get()
+        event.listing_title = "Something else"
+
+        with self.assertRaises(ValidationError):
+            event.save()
+
+        event.refresh_from_db()
+        self.assertEqual(event.listing_title, "Tomatoes")
+
+
+class ContactAdminTests(TestCase):
+    """The transcript is evidence, so the admin offers no way out of it."""
+
+    def test_the_contact_log_and_thread_are_not_deletable(self):
+        for model in (ContactEvent, Conversation, Message, Offer):
+            model_admin = django_admin.site._registry[model]
+            self.assertFalse(
+                model_admin.has_delete_permission(None),
+                f"{model.__name__} is deletable in the admin",
+            )
 
 
 class ChatViewTests(TestCase):

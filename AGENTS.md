@@ -1392,6 +1392,15 @@ listings, a deliberate widening of the SRS rule that names only `active`: a
 sold-out listing is still publicly listed, and its restock note exists for
 exactly that inquiry.
 
+The log is **append-only**: a stored `ContactEvent` refuses `save()`, its own
+`delete()` and a bulk queryset delete, and the admin gives `ContactEvent`,
+`Conversation`, `Message`, `Offer` and `Order` no delete permission at all —
+change and add were already off. Those four stay deletable in code, because
+account deletion anonymizes the user row instead of deleting it, while a
+model-level block on them would fire inside a real cascade and turn a
+legitimate delete into a 500. Each party's own delete is already impossible:
+nothing in the UI removes a thread or a message.
+
 - **Inbox** `/chat/`: every conversation where the user is buyer or farmer,
   newest activity first, with `c.other` (the other party) and `c.unread`.
 - **Start** `/chat/start/<listing-uuid>/`: `POST` only. Requires a public
