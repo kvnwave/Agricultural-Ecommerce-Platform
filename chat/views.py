@@ -52,16 +52,34 @@ def unread_count(read_field, other_party_field):
     )
 
 
+def inbox_order(conversation, viewer):
+    """Bulk-order inquiries first for the farmer, then newest activity.
+
+    Only the farmer's list is reordered. The buyer is not being asked to notice
+    anything, while a farmer who may be looking at a pallet-sized order should
+    see it before small talk. Recency still orders each group, and a thread
+    with no message yet falls back to when it was opened.
+    """
+
+    listing = conversation.listing
+    prioritized = (
+        conversation.farmer_id == viewer.pk
+        and listing is not None
+        and listing.bulk_order
+    )
+    return (prioritized, conversation.last_message_at or conversation.created_at)
+
+
 @login_required
 def inbox(request):
     as_buyer = (
         Conversation.objects.filter(buyer=request.user)
-        .select_related("buyer__profile", "farmer__profile")
+        .select_related("buyer__profile", "farmer__profile", "listing")
         .annotate(unread=unread_count("buyer_last_read_at", "farmer"))
     )
     as_farmer = (
         Conversation.objects.filter(farmer=request.user)
-        .select_related("buyer__profile", "farmer__profile")
+        .select_related("buyer__profile", "farmer__profile", "listing")
         .annotate(unread=unread_count("farmer_last_read_at", "buyer"))
     )
 
@@ -71,7 +89,7 @@ def inbox(request):
     for conversation in conversations:
         conversation.other = conversation.other_party(request.user)
     conversations.sort(
-        key=lambda c: c.last_message_at or c.created_at,
+        key=lambda c: inbox_order(c, request.user),
         reverse=True,
     )
 

@@ -282,6 +282,11 @@ must live under `templates/` and extend `base.html`.
   it holds the market data pages and nothing else. `Profile.set_role()` is the
   only writer of the field: it refuses a value outside the choices, so an
   account cannot end up holding a role no page understands.
+- A buyer is an ordinary buyer account. The one difference is the listing's
+  `bulk_order` flag: the farmer's inbox sorts an inquiry about that listing
+  above the rest and marks it `Bulk order`, because it may be a large
+  transaction. The buyer's own list keeps plain recency, and no account flag
+  exists for it.
 - An owner closes their own account from the Settings Danger zone, which first
   re-authenticates them: the password, or the typed username when the account
   has no usable password. Closing sets `is_active=False`, records
