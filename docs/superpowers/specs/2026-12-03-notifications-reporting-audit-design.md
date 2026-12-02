@@ -192,3 +192,14 @@ audit log is never pruned. There is no sweep command and no deletion path;
 deleting an account sets the actor link to null and keeps `actor_label`, so
 the trail survives the account it names. The account-deletion tests already
 pin that anonymization.
+
+## Availability and data accuracy
+
+99% uptime and a four-hour restore are operating terms for the host and the
+database, not code in this repository. What the code guarantees is that a deal
+and its price rows are written in one transaction, so a crash cannot record
+half an order, and that a snapshot day is written once. "Older than 24 hours"
+is read as "not today's trading day": the Outdated chip compares
+`trading_date` with the local date, so no timer is involved, and the existing
+tests pin it. The daily jobs (snapshot, notify, email drain) are the recovery
+checklist after an outage.
