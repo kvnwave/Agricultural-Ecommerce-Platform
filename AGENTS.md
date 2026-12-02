@@ -181,6 +181,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `notifications/` | In-app notifications, email outbox, and delivery command |
 | `orders/` | The deal recorded when a farmer accepts an offer: snapshot of amount, unit, parties and listing title |
 | `pricing/` | The marketplace's own reference price per commodity: one daily snapshot of the median asking price and its middle half |
+| `pricing/management/commands/snapshot_reference_prices.py` | Writes one reference price row per commodity per trading day; idempotent, and `--date` backfills a missed day |
 | `staffpanel/` | Staff-only monitoring of listings, prices and deals, plus the `PriceFlag` pricing queue and the `Report` complaint queue |
 | `reviews/` | Ratings tied to an accepted offer; `Follow` itself lives in `accounts/` |
 | `templates/` | Base shell, marketplace pages, account pages, allauth shells |

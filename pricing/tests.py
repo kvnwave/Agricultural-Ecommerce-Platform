@@ -1,6 +1,9 @@
 from datetime import timedelta
 from decimal import Decimal
+from io import StringIO
 
+from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import IntegrityError
 from django.test import TestCase
 from django.utils import timezone
@@ -195,3 +198,59 @@ class SnapshotTests(TestCase):
             category_medians()["Snapshot Produce"],
             Decimal("100.00"),
         )
+
+
+class SnapshotCommandTests(TestCase):
+    def setUp(self):
+        self.farmer = make_farmer("command-farmer")
+        self.category = Category.objects.create(name="Command Produce")
+
+    def fill(self, prices=None):
+        for price in prices or [Decimal("100.00")] * MIN_SAMPLE:
+            make_listing(self.farmer, self.category, price=price)
+
+    def call(self, *args):
+        output = StringIO()
+        call_command("snapshot_reference_prices", *args, stdout=output)
+        return output.getvalue()
+
+    def test_the_command_writes_todays_row(self):
+        self.fill()
+
+        output = self.call()
+
+        row = ReferencePrice.objects.get()
+        self.assertEqual(row.trading_date, timezone.localdate())
+        self.assertIn("1 written", output)
+
+    def test_a_second_run_leaves_the_day_alone(self):
+        self.fill()
+        self.call()
+
+        output = self.call()
+
+        self.assertEqual(ReferencePrice.objects.count(), 1)
+        self.assertIn("0 written", output)
+        self.assertIn("1 already there", output)
+
+    def test_date_backfills_another_day_without_touching_today(self):
+        self.fill()
+        self.call()
+        yesterday = timezone.localdate() - timedelta(days=1)
+
+        self.call("--date", yesterday.isoformat())
+
+        self.assertEqual(
+            set(ReferencePrice.objects.values_list("trading_date", flat=True)),
+            {timezone.localdate(), yesterday},
+        )
+
+    def test_a_bad_date_is_refused(self):
+        with self.assertRaises(CommandError):
+            self.call("--date", "yesterday")
+
+    def test_an_empty_market_writes_nothing(self):
+        output = self.call()
+
+        self.assertFalse(ReferencePrice.objects.exists())
+        self.assertIn("0 written", output)
