@@ -537,6 +537,24 @@ class ImmutableHistoryTests(TestCase):
         self.assertFalse(model_admin.has_change_permission(None))
         self.assertFalse(model_admin.has_delete_permission(None))
 
+    def test_a_later_listing_edit_leaves_the_stored_day_alone(self):
+        listing = Listing.objects.filter(
+            category=self.category, status=Listing.Status.ACTIVE
+        ).first()
+        listing.price = Decimal("900.00")
+        listing.save(update_fields=["price"])
+
+        snapshot()
+
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.median, Decimal("100.00"))
+        self.assertEqual(
+            ReferencePrice.objects.filter(
+                category=self.category, trading_date=self.row.trading_date
+            ).count(),
+            1,
+        )
+
 
 class ExternalPriceCommandTests(TestCase):
     def setUp(self):
