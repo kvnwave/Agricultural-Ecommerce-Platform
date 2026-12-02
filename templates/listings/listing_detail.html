@@ -5,19 +5,20 @@
 {% block content %}
   {# No bottom padding: the seller footer ends where the site footer's own margin begins. #}
   <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 pt-8 pb-0">
-    <a href="{% url 'listings' %}" class="text-sm text-leaf-deep underline hover:text-leaf">← Back to listings</a>
+    {# One column at every width: the photo, then the details, then the seller footer. #}
+    <div class="mx-auto max-w-3xl">
+      <a href="{% url 'listings' %}" class="text-sm text-leaf-deep underline hover:text-leaf">← Back to listings</a>
 
-    <div class="mt-6 grid gap-8 lg:grid-cols-2">
-      <section aria-label="Listing photos">
+      <section aria-label="Listing photos" class="mt-4">
         {% with cover=listing.cover_image %}
           {% if cover %}
             <img
               src="{{ cover.image.url }}"
               alt="{{ cover.alt_text|default:listing.title }}"
-              class="h-96 w-full rounded-xl border border-mist object-cover"
+              class="aspect-[4/3] w-full rounded-xl border border-mist object-cover"
             >
           {% else %}
-            <div class="flex h-96 items-center justify-center rounded-xl border border-mist bg-mist text-sm text-mute">
+            <div class="flex aspect-[4/3] w-full items-center justify-center rounded-xl border border-mist bg-mist text-sm text-mute">
               No photo yet
             </div>
           {% endif %}
@@ -46,7 +47,7 @@
         {% endif %}
       </section>
 
-      <section class="rounded-2xl border border-mist bg-paper p-5 shadow-sm">
+      <section class="mt-6 rounded-2xl border border-mist bg-paper p-5 shadow-sm">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 class="text-h3 font-semibold text-ink">{{ listing.title }}</h1>
@@ -263,9 +264,8 @@
           {% endif %}
         </div>
       </section>
-    </div>
 
-    <footer class="mt-6 flex flex-col gap-3 rounded-2xl border border-mist bg-paper px-4 py-3 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+      <footer class="mt-6 flex flex-col gap-3 rounded-2xl border border-mist bg-paper px-4 py-3 shadow-sm sm:flex-row sm:items-center sm:justify-between">
       <a href="{% url 'farmer_profile' listing.farmer.username %}"
          class="flex min-h-11 items-center gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
         {% include 'partials/avatar.html' with avatar_user=listing.farmer avatar_class='h-11 w-11' %}
@@ -280,6 +280,7 @@
           Report this listing
         </a>
       {% endif %}
-    </footer>
+      </footer>
+    </div>
   </main>
 {% endblock %}
