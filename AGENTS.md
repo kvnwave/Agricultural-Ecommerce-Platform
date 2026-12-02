@@ -196,6 +196,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `notifications/management/commands/notify_price_changes.py` | After the snapshot, tells farmers with an active paid listing that their commodity's median moved; `--date`, `--dry-run` |
 | `pricing/management/commands/import_external_prices.py` | Imports an outside price file (`category,unit,date,price`); a re-import corrects the same source, commodity and day |
 | `staffpanel/` | Staff-only monitoring of listings, prices and deals, plus the `PriceFlag` pricing queue, the `Report` complaint queue, and the append-only staff audit log |
+| `auditlog/` | The append-only staff `AuditEntry`: actor and subject snapshot labels, action, source panel, and the read-only admin; written by `staffpanel.audit.record_staff_action` |
 | `reviews/` | Ratings tied to an accepted offer; `Follow` itself lives in `accounts/` |
 | `templates/` | Base shell, marketplace pages, account pages, allauth shells |
 | `assets/css/input.css` | Tailwind source and theme tokens |

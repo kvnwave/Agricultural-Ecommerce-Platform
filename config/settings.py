@@ -136,6 +136,7 @@ INSTALLED_APPS = [
     # Staff-only monitoring of listings, prices and deals. It reads the other
     # apps' models and owns none of its own.
     'staffpanel',
+    "auditlog",
 ]
 
 # Django cannot change the user model after auth tables exist, so this must be

@@ -62,7 +62,7 @@
                 <td class="whitespace-nowrap px-4 py-3 text-mute">{{ entry.created_at|date:"M j, Y, g:i A" }}</td>
                 <td class="px-4 py-3">{{ entry.actor.profile.public_name|default:"System" }}</td>
                 <td class="px-4 py-3 font-medium text-ink">{{ entry.get_action_display }}</td>
-                <td class="px-4 py-3">{{ entry.target_label }}</td>
+                <td class="px-4 py-3">{{ entry.subject_label }}</td>
                 <td class="px-4 py-3 text-mute">{{ entry.detail }}</td>
               </tr>
             {% endfor %}

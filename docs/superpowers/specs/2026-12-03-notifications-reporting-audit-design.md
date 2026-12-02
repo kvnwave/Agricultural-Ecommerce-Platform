@@ -159,3 +159,13 @@ chosen range when Generate is pressed: counts, gross, deal states, reviews,
 open price flags and open reports. The row is append-only, so a later price
 edit or deal cannot restate it, and a backwards range is swapped. The link
 sits on farmer rows only; a buyer target is 403 and generating is audited.
+
+## The audit app
+
+The entry lives in its own `auditlog` app so every module depends on it
+without depending on the staff panel: `AuditEntry` snapshots the actor's label
+and the subject's label, names the action, the source panel and the target
+user/listing, and `auditlog.record.record` is the one writer. `staffpanel.audit`
+maps each action to its source panel and keeps the old call sites unchanged.
+Save, delete and a bulk delete are refused, the admin is read-only, and the
+page stays at `/staff/audit/`.

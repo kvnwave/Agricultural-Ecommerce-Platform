@@ -32,7 +32,9 @@ from pricing.services import category_medians, comparisons
 
 from .audit import record_staff_action
 from .forms import ReportForm, StaffAccountForm
-from .models import AuditEntry, FarmerReport, PriceFlag, Report
+from auditlog.models import AuditEntry
+
+from .models import FarmerReport, PriceFlag, Report
 
 # Each feed is a sample: the panel is for spotting something odd today, and the
 # admin remains the place to edit a row.

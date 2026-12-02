@@ -13,7 +13,9 @@ from notifications.models import Notification
 from orders.models import Order
 
 from . import views
-from .models import AuditEntry, PriceFlag, Report
+from auditlog.models import AuditEntry
+
+from .models import PriceFlag, Report
 
 
 def make_user(username, role=Profile.Role.BUYER, staff=False):
@@ -1069,7 +1071,7 @@ class AuditLogTests(TestCase):
         entry = AuditEntry.objects.create(
             actor=self.staff,
             action=AuditEntry.Action.PRICE_FLAGGED,
-            target_label="Tomatoes",
+            subject_label="Tomatoes",
         )
         entry.detail = "rewritten"
 
@@ -1082,7 +1084,7 @@ class AuditLogTests(TestCase):
         entry = AuditEntry.objects.create(
             actor=self.staff,
             action=AuditEntry.Action.PRICE_FLAGGED,
-            target_label="Tomatoes",
+            subject_label="Tomatoes",
         )
 
         with self.assertRaises(ValidationError):
@@ -1101,7 +1103,7 @@ class AuditLogTests(TestCase):
         entry = AuditEntry.objects.get()
         self.assertEqual(entry.actor, self.staff)
         self.assertEqual(entry.action, AuditEntry.Action.PRICE_FLAGGED)
-        self.assertEqual(entry.target_label, self.listing.title)
+        self.assertEqual(entry.subject_label, self.listing.title)
         self.assertIn("Tomato", entry.detail)
 
     def test_resolving_a_flag_records_the_outcome(self):
@@ -1120,7 +1122,7 @@ class AuditLogTests(TestCase):
             action=AuditEntry.Action.PRICE_FLAG_ACTIONED
         )
         self.assertEqual(entry.actor, self.staff)
-        self.assertEqual(entry.target_label, self.listing.title)
+        self.assertEqual(entry.subject_label, self.listing.title)
         self.assertEqual(entry.detail, "Price raised.")
 
     def test_suspending_an_account_records_it(self):
@@ -1131,7 +1133,7 @@ class AuditLogTests(TestCase):
         entry = AuditEntry.objects.get()
         self.assertEqual(entry.actor, self.staff)
         self.assertEqual(entry.action, AuditEntry.Action.ACCOUNT_SUSPENDED)
-        self.assertEqual(entry.target_label, self.buyer.profile.public_name)
+        self.assertEqual(entry.subject_label, self.buyer.profile.public_name)
 
     def test_changing_a_role_records_both_sides(self):
         self.client.force_login(self.staff)
@@ -1156,13 +1158,13 @@ class AuditPageTests(TestCase):
         self.mine = AuditEntry.objects.create(
             actor=self.staff,
             action=AuditEntry.Action.PRICE_FLAGGED,
-            target_label="Tomatoes",
+            subject_label="Tomatoes",
             detail="₱100.00 / kg",
         )
         self.theirs = AuditEntry.objects.create(
             actor=self.other,
             action=AuditEntry.Action.ACCOUNT_SUSPENDED,
-            target_label="Suspended account",
+            subject_label="Suspended account",
         )
 
     def test_staff_can_read_the_log(self):
