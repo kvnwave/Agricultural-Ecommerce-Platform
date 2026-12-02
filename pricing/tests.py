@@ -774,3 +774,39 @@ class ReferenceProvenanceTests(TestCase):
             response, "Source: active paid listings on this marketplace"
         )
         self.assertContains(response, "recorded ")
+
+
+
+# The one place the query budgets are stated: a regression fails here.
+REFERENCE_LOOKUP_QUERIES = 2
+LISTING_DETAIL_QUERIES = 4
+BROWSE_PAGE_QUERIES = 4
+
+
+class QueryBudgetTests(TestCase):
+    def setUp(self):
+        farmers = [
+            make_farmer(f"budget-farmer-{index}") for index in range(30)
+        ]
+        self.category = Category.objects.create(name="Budget Produce")
+        for index in range(300):
+            make_listing(farmers[index % 30], self.category)
+        snapshot()
+        self.listing = Listing.objects.first()
+
+    def test_the_lookup_fragment_stays_flat(self):
+        with self.assertNumQueries(REFERENCE_LOOKUP_QUERIES):
+            self.client.get(
+                reverse("reference_lookup"),
+                {"category": self.category.slug, "unit": "kg"},
+            )
+
+    def test_a_listing_detail_stays_flat(self):
+        with self.assertNumQueries(LISTING_DETAIL_QUERIES):
+            self.client.get(
+                reverse("listing_detail", args=[self.listing.public_id])
+            )
+
+    def test_a_browse_page_stays_flat(self):
+        with self.assertNumQueries(BROWSE_PAGE_QUERIES):
+            self.client.get(reverse("listings"))

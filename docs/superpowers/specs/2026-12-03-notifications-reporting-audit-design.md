@@ -213,3 +213,15 @@ schema change (`Category`, `ExternalPrice.source`), which the external-price
 import test already proves. Pages are server-rendered and htmx is optional,
 cards load a 400 px thumbnail lazily, and there is no SPA, client router or
 web font, so the site stays usable on a slow connection.
+
+## Performance budget
+
+The 10-second bound governs the reference price, and "beyond 3 seconds" is
+read as "within 3 seconds per action" (Q2), not as a 500-user deadline.
+Search and filter speed keeps the query budget below (Q3). `QueryBudgetTests`
+seeds 300 listings and states the constants once: the lookup fragment costs
+`REFERENCE_LOOKUP_QUERIES = 2` queries, a listing detail
+`LISTING_DETAIL_QUERIES = 4`, and a browse page `BROWSE_PAGE_QUERIES = 4`.
+The development machine measured roughly 70 ms for browse, 28 ms for a detail
+and 29 ms for history at that size; those are a baseline, not a 500-user load
+test. The wall-clock bound is checked on deployment.
