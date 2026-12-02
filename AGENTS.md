@@ -270,6 +270,10 @@ must live under `templates/` and extend `base.html`.
 - Google login is optional. Buttons appear only when both
   `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set.
 - Every user has one profile, created by a `post_save` signal on `User`.
+- The profile carries `barangay` for every role, `farm_name` and `farm_size`
+  (hectares) for farmers, and `preferred_market` for buyers. `ProfileForm`
+  removes the other role's fields, so a posted value the role cannot own is
+  ignored rather than stored.
 - Roles are `buyer` and `farmer`, chosen at signup, plus `officer`
   (`Profile.Role.MARKET_OFFICER`) for a market data officer. Signup never
   offers the officer role; only a super-administrator grants or removes it, and

@@ -1,8 +1,10 @@
 import uuid
+from decimal import Decimal
 from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
+from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models.functions import Lower
 from django.utils.functional import cached_property
@@ -111,6 +113,27 @@ class Profile(models.Model):
     )
     phone = models.CharField(max_length=32, blank=True)
     location = models.CharField(max_length=255, blank=True)
+    # Filled from the first published listing's location; the owner can
+    # correct it, and a later listing never overwrites it.
+    barangay = models.CharField(max_length=120, blank=True)
+    # Farmer-only: the marketplace side of the profile.
+    farm_name = models.CharField(max_length=90, blank=True)
+    farm_size = models.DecimalField(
+        max_digits=7,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0"))],
+        help_text="Hectares.",
+    )
+    # Buyer-only: the public market they normally buy from.
+    preferred_market = models.ForeignKey(
+        "listings.PublicMarket",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
     email_notifications = models.BooleanField(default=True)
     # SMS is opt-in because each send has a cost.
     sms_notifications = models.BooleanField(default=False)

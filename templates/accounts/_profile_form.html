@@ -65,6 +65,47 @@
           {% endfor %}
         </div>
 
+        {% if form.barangay %}
+          <div{% if form.barangay.errors %} class="field-error"{% endif %}>
+            <label for="{{ form.barangay.id_for_label }}" class="block text-sm font-medium text-ink">{{ form.barangay.label }}</label>
+            {{ form.barangay }}
+            <p class="mt-1 text-xs text-mute">Taken from your first listing. Correct it if it is wrong.</p>
+            {% for error in form.barangay.errors %}
+              <p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>
+            {% endfor %}
+          </div>
+        {% endif %}
+
+        {% if form.farm_name %}
+          <div{% if form.farm_name.errors %} class="field-error"{% endif %}>
+            <label for="{{ form.farm_name.id_for_label }}" class="block text-sm font-medium text-ink">{{ form.farm_name.label }}</label>
+            {{ form.farm_name }}
+            {% for error in form.farm_name.errors %}
+              <p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>
+            {% endfor %}
+          </div>
+        {% endif %}
+
+        {% if form.farm_size %}
+          <div{% if form.farm_size.errors %} class="field-error"{% endif %}>
+            <label for="{{ form.farm_size.id_for_label }}" class="block text-sm font-medium text-ink">{{ form.farm_size.label }}</label>
+            {{ form.farm_size }}
+            {% for error in form.farm_size.errors %}
+              <p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>
+            {% endfor %}
+          </div>
+        {% endif %}
+
+        {% if form.preferred_market %}
+          <div{% if form.preferred_market.errors %} class="field-error"{% endif %}>
+            <label for="{{ form.preferred_market.id_for_label }}" class="block text-sm font-medium text-ink">{{ form.preferred_market.label }}</label>
+            {{ form.preferred_market }}
+            {% for error in form.preferred_market.errors %}
+              <p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>
+            {% endfor %}
+          </div>
+        {% endif %}
+
         <label for="{{ form.email_notifications.id_for_label }}" class="flex items-center gap-2.5 text-sm text-ink{% if form.email_notifications.errors %} field-error{% endif %}">
           {{ form.email_notifications }}
           <span>{{ form.email_notifications.label }}</span>

@@ -2462,3 +2462,117 @@ class RoleWriterTests(TestCase):
 
         self.user.profile.refresh_from_db()
         self.assertEqual(self.user.profile.role, Profile.Role.FARMER)
+
+
+class ProfileAttributeTests(TestCase):
+    """Each role is asked only for the profile fields it owns."""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            username="attribute-user",
+            email="attribute@example.com",
+            password="temporary-pass-1",
+        )
+        self.client.force_login(self.user)
+
+    def make_market(self):
+        from listings.models import PublicMarket
+
+        return PublicMarket.objects.create(
+            osm_type="node",
+            osm_id=9001,
+            name="Lucena Public Market",
+            latitude="13.9370",
+            longitude="121.6170",
+            city_name="Lucena City",
+            province_name="Quezon",
+        )
+
+    def test_a_buyer_is_asked_for_a_market_and_a_barangay(self):
+        from .forms import ProfileForm
+
+        form = ProfileForm(instance=self.user.profile)
+
+        self.assertIn("preferred_market", form.fields)
+        self.assertIn("barangay", form.fields)
+        self.assertNotIn("farm_name", form.fields)
+        self.assertNotIn("farm_size", form.fields)
+
+    def test_a_farmer_is_asked_for_the_farm_and_a_barangay(self):
+        from .forms import ProfileForm
+
+        self.user.profile.set_role(Profile.Role.FARMER)
+
+        form = ProfileForm(instance=self.user.profile)
+
+        self.assertIn("farm_name", form.fields)
+        self.assertIn("farm_size", form.fields)
+        self.assertIn("barangay", form.fields)
+        self.assertNotIn("preferred_market", form.fields)
+
+    def test_an_officer_is_asked_for_no_marketplace_field(self):
+        from .forms import ProfileForm
+
+        self.user.profile.set_role(Profile.Role.MARKET_OFFICER)
+
+        form = ProfileForm(instance=self.user.profile)
+
+        self.assertIn("barangay", form.fields)
+        self.assertNotIn("farm_name", form.fields)
+        self.assertNotIn("preferred_market", form.fields)
+
+    def test_a_buyer_stores_a_market_and_ignores_a_posted_farm(self):
+        market = self.make_market()
+
+        response = self.client.post(
+            reverse("profile"),
+            {
+                "display_name": "Market buyer",
+                "barangay": "Market View",
+                "preferred_market": str(market.pk),
+                "farm_name": "Sneaky Farm",
+                "farm_size": "10",
+                "email_notifications": "on",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.user.profile.refresh_from_db()
+        self.assertEqual(self.user.profile.barangay, "Market View")
+        self.assertEqual(self.user.profile.preferred_market_id, market.pk)
+        self.assertEqual(self.user.profile.farm_name, "")
+        self.assertIsNone(self.user.profile.farm_size)
+
+    def test_a_farmer_stores_the_farm_name_and_size(self):
+        self.user.profile.set_role(Profile.Role.FARMER)
+
+        self.client.post(
+            reverse("profile"),
+            {
+                "display_name": "Farm",
+                "barangay": "Ibabang Dupay",
+                "farm_name": "Santos Farm",
+                "farm_size": "2.50",
+                "email_notifications": "on",
+            },
+        )
+
+        self.user.profile.refresh_from_db()
+        self.assertEqual(self.user.profile.farm_name, "Santos Farm")
+        self.assertEqual(str(self.user.profile.farm_size), "2.50")
+
+    def test_a_negative_farm_size_is_refused(self):
+        self.user.profile.set_role(Profile.Role.FARMER)
+
+        response = self.client.post(
+            reverse("profile"),
+            {
+                "display_name": "Farm",
+                "farm_size": "-1",
+                "email_notifications": "on",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.user.profile.refresh_from_db()
+        self.assertIsNone(self.user.profile.farm_size)

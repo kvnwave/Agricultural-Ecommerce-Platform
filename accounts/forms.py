@@ -253,6 +253,10 @@ class ProfileForm(forms.ModelForm):
         model = Profile
         fields = (
             "display_name",
+            "barangay",
+            "farm_name",
+            "farm_size",
+            "preferred_market",
             "avatar",
             "remove_avatar",
             "cover",
@@ -262,6 +266,10 @@ class ProfileForm(forms.ModelForm):
         )
         labels = {
             "display_name": "Display name",
+            "barangay": "Barangay",
+            "farm_name": "Farm name",
+            "farm_size": "Farm size (hectares)",
+            "preferred_market": "Preferred market",
             "email_notifications": "Email me when someone messages me",
             "show_google_avatar": "Use my Google profile photo when no photo is uploaded",
         }
@@ -279,6 +287,54 @@ class ProfileForm(forms.ModelForm):
                     "autocomplete": "organization",
                 }
             ),
+            "barangay": forms.TextInput(
+                attrs={
+                    "class": (
+                        "mt-1.5 w-full rounded-xl border border-mist bg-paper "
+                        "px-3.5 py-2.5 text-sm text-ink placeholder:text-mute "
+                        "focus:border-leaf focus:outline-none focus:ring-2 "
+                        "focus:ring-leaf/40"
+                    ),
+                    "placeholder": "e.g. Market View",
+                    "maxlength": "120",
+                    "autocomplete": "address-level3",
+                }
+            ),
+            "farm_name": forms.TextInput(
+                attrs={
+                    "class": (
+                        "mt-1.5 w-full rounded-xl border border-mist bg-paper "
+                        "px-3.5 py-2.5 text-sm text-ink placeholder:text-mute "
+                        "focus:border-leaf focus:outline-none focus:ring-2 "
+                        "focus:ring-leaf/40"
+                    ),
+                    "placeholder": "e.g. Santos Family Farm",
+                    "maxlength": "90",
+                }
+            ),
+            "farm_size": forms.NumberInput(
+                attrs={
+                    "class": (
+                        "mt-1.5 w-full rounded-xl border border-mist bg-paper "
+                        "px-3.5 py-2.5 text-sm text-ink placeholder:text-mute "
+                        "focus:border-leaf focus:outline-none focus:ring-2 "
+                        "focus:ring-leaf/40"
+                    ),
+                    "step": "0.01",
+                    "min": "0",
+                    "placeholder": "e.g. 2.5",
+                }
+            ),
+            "preferred_market": forms.Select(
+                attrs={
+                    "class": (
+                        "mt-1.5 w-full rounded-xl border border-mist bg-paper "
+                        "px-3.5 py-2.5 text-sm text-ink "
+                        "focus:border-leaf focus:outline-none focus:ring-2 "
+                        "focus:ring-leaf/40"
+                    )
+                }
+            ),
             "email_notifications": forms.CheckboxInput(
                 attrs={"class": "h-4 w-4 rounded border-mist text-leaf focus:ring-leaf"}
             ),
@@ -293,6 +349,22 @@ class ProfileForm(forms.ModelForm):
         # stored name now and delete it only after the new one commits.
         self._old_avatar = self.instance.avatar.name if self.instance.pk else ""
         self._old_cover = self.instance.cover.name if self.instance.pk else ""
+        self._limit_fields_to_role()
+
+    def _limit_fields_to_role(self):
+        """Keep only the field group the account's role owns.
+
+        The other role's inputs are removed, not hidden: a posted value for a
+        field this account cannot own is then ignored instead of stored. Every
+        role keeps the barangay.
+        """
+
+        role = self.instance.role
+        if role != Profile.Role.FARMER:
+            self.fields.pop("farm_name", None)
+            self.fields.pop("farm_size", None)
+        if role != Profile.Role.BUYER:
+            self.fields.pop("preferred_market", None)
 
     def clean_display_name(self):
         return (self.cleaned_data.get("display_name") or "").strip()
