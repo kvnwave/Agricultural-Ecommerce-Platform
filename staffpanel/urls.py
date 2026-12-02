@@ -27,6 +27,11 @@ urlpatterns = [
     ),
     path("reports/", views.reports, name="staff_reports"),
     path(
+        "reports/per-admin/",
+        views.admin_commodity_report,
+        name="staff_admin_report",
+    ),
+    path(
         "reports/<int:report_id>/resolve/",
         views.report_resolve,
         name="staff_report_resolve",

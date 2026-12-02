@@ -807,6 +807,124 @@ def user_pricing(request, user_id):
     return redirect("staff_users")
 
 
+def _report_range(request):
+    """An inclusive date range for a staff report, defaulting to 30 days."""
+
+    end = parse_date((request.GET.get("to") or "").strip())
+    start = parse_date((request.GET.get("from") or "").strip())
+    if end is None:
+        end = timezone.localdate()
+    if start is None:
+        start = end - timedelta(days=29)
+    if start > end:
+        start, end = end, start
+    # One request never walks more than a year of history.
+    if (end - start).days > 365:
+        start = end - timedelta(days=365)
+    return start, end
+
+
+@capability_required(MODERATE_LISTINGS)
+def admin_commodity_report(request):
+    """Commodity price entries per staff member over a date range.
+
+    A "commodity entry" is a PriceFlag: it names the commodity, the asking
+    price and unit, and the staff member who raised or settled it. Counting
+    those rows answers who entered what, per admin, without a second table.
+    """
+
+    start, end = _report_range(request)
+    actor = (request.GET.get("actor") or "").strip()
+    if not actor.isdigit():
+        actor = ""
+
+    raised = PriceFlag.objects.filter(
+        created_at__date__range=(start, end)
+    ).select_related("flagged_by__profile", "listing")
+    settled = PriceFlag.objects.filter(
+        resolved_at__date__range=(start, end)
+    ).select_related("resolved_by__profile", "listing")
+    if actor:
+        raised = raised.filter(flagged_by_id=int(actor))
+        settled = settled.filter(resolved_by_id=int(actor))
+
+    summary = {}
+
+    def add(user, kind, flag):
+        if user is None:
+            return
+        row = summary.setdefault(
+            user.pk,
+            {
+                "admin": user,
+                "raised": 0,
+                "settled": 0,
+                "commodities": {},
+            },
+        )
+        row[kind] += 1
+        name = flag.category_name
+        row["commodities"][name] = row["commodities"].get(name, 0) + 1
+
+    for flag in raised:
+        add(flag.flagged_by, "raised", flag)
+    for flag in settled:
+        add(flag.resolved_by, "settled", flag)
+
+    rows = []
+    for flag in raised:
+        rows.append(
+            {
+                "when": flag.created_at,
+                "admin": flag.flagged_by,
+                "action": "Raised",
+                "commodity": flag.category_name,
+                "price": flag.price,
+                "unit": flag.unit,
+                "listing": flag.listing,
+                "listing_title": flag.listing_title,
+                "outcome": flag.get_status_display(),
+            }
+        )
+    for flag in settled:
+        rows.append(
+            {
+                "when": flag.resolved_at,
+                "admin": flag.resolved_by,
+                "action": "Settled",
+                "commodity": flag.category_name,
+                "price": flag.price,
+                "unit": flag.unit,
+                "listing": flag.listing,
+                "listing_title": flag.listing_title,
+                "outcome": flag.get_status_display(),
+            }
+        )
+    rows.sort(key=lambda row: row["when"], reverse=True)
+
+    page_obj = Paginator(rows, 50).get_page(request.GET.get("page"))
+    return render(
+        request,
+        "staffpanel/admin_report.html",
+        {
+            "page_obj": page_obj,
+            "rows": page_obj.object_list,
+            "summary": sorted(
+                summary.values(), key=lambda row: row["admin"].email
+            ),
+            "admins": (
+                User.objects.filter(is_staff=True)
+                .select_related("profile")
+                .order_by("email")
+            ),
+            "selected_actor": actor,
+            "from_date": start.isoformat(),
+            "to_date": end.isoformat(),
+            "entry_count": len(rows),
+        },
+    )
+
+
 @capability_required(MANAGE_MARKET_DATA)
 def prices(request):
     """The marketplace's price beside the published one, per commodity.

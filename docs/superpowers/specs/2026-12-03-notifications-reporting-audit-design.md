@@ -76,10 +76,13 @@ here adds the price's source and timestamp to the same panels (commit 9).
 ### Staff reporting
 
 The SRS asks for price reporting per farmer and per admin, over a date range.
-The per-admin commodity report is built here (commit 7). The monitor already
-names the farmer on every price row, which is the per-farmer view; the report
-work adds a date-ranged export of the same entries rather than a second
-source of truth.
+The per-admin commodity report is built here (commit 7): `/staff/reports/per-admin/`
+takes an inclusive date range and an optional staff member, then shows a
+summary of the price entries each admin raised and settled (with the
+commodities involved) and a newest-first detail table. An entry is a
+`PriceFlag`, which snapshots the commodity, asking price and unit; no second
+table of entries is introduced. The monitor already names the farmer on every
+price row, which is the per-farmer view.
 
 ### Audit log
 

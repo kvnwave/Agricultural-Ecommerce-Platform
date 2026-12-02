@@ -1227,3 +1227,102 @@ class AuditPageTests(TestCase):
             list(response.context["entries"]),
             [self.theirs, self.mine],
         )
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class AdminCommodityReportTests(TestCase):
+    def setUp(self):
+        self.staff = make_user(
+            "report-staff", Profile.Role.FARMER, staff=True
+        )
+        self.officer = make_user(
+            "report-officer", Profile.Role.MARKET_OFFICER, staff=True
+        )
+        self.buyer = make_user("report-buyer")
+        tomato, _ = Category.objects.get_or_create(name="Tomato")
+        mango, _ = Category.objects.get_or_create(name="Mango")
+        self.tomato_listing = make_listing(
+            self.staff, tomato, title="Tomatoes"
+        )
+        self.mango_listing = make_listing(self.staff, mango, title="Mangoes")
+        self.raised = PriceFlag.objects.create(
+            listing=self.tomato_listing,
+            listing_title="Tomatoes",
+            category_name="Tomato",
+            price=Decimal("100.00"),
+            unit="kg",
+            flagged_by=self.staff,
+        )
+        self.settled = PriceFlag.objects.create(
+            listing=self.mango_listing,
+            listing_title="Mangoes",
+            category_name="Mango",
+            price=Decimal("80.00"),
+            unit="kg",
+            flagged_by=self.staff,
+        )
+        self.settled.status = PriceFlag.Status.CLEARED
+        self.settled.resolved_by = self.officer
+        self.settled.resolved_at = timezone.now()
+        self.settled.save(
+            update_fields=["status", "resolved_by", "resolved_at"]
+        )
+
+    def test_staff_see_entries_grouped_by_admin(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(reverse("staff_admin_report"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Tomato")
+        self.assertContains(response, "Mango")
+        self.assertContains(response, self.staff.email)
+        self.assertContains(response, self.officer.email)
+        summary = {row["admin"].pk: row for row in response.context["summary"]}
+        self.assertEqual(summary[self.staff.pk]["raised"], 2)
+        self.assertEqual(summary[self.officer.pk]["settled"], 1)
+        self.assertEqual(summary[self.staff.pk]["commodities"]["Tomato"], 1)
+
+    def test_a_buyer_is_sent_to_the_admin_login(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("staff_admin_report"))
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("admin:login"), response.url)
+
+    def test_the_default_range_is_the_last_thirty_days(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(reverse("staff_admin_report"))
+
+        self.assertEqual(
+            response.context["from_date"],
+            (timezone.localdate() - timedelta(days=29)).isoformat(),
+        )
+
+    def test_a_date_range_leaves_out_older_entries(self):
+        PriceFlag.objects.filter(pk=self.raised.pk).update(
+            created_at=timezone.now() - timedelta(days=10)
+        )
+        self.client.force_login(self.staff)
+
+        response = self.client.get(
+            reverse("staff_admin_report"),
+            {"from": (timezone.localdate() - timedelta(days=2)).isoformat()},
+        )
+
+        self.assertNotContains(response, ">Tomatoes<")
+        self.assertContains(response, "Mango")
+
+    def test_filtering_by_admin(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(
+            reverse("staff_admin_report"), {"actor": self.officer.pk}
+        )
+
+        summary = response.context["summary"]
+        self.assertEqual([row["admin"] for row in summary], [self.officer])
+        for row in response.context["rows"]:
+            self.assertEqual(row["admin"], self.officer)

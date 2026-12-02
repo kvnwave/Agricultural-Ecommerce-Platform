@@ -225,6 +225,7 @@ must live under `templates/` and extend `base.html`.
 | `staffpanel/users.html` | `staff_users` | Accounts: search and role/status filters, role switch and suspend/reinstate |
 | `staffpanel/analytics.html` | `staff_analytics` | System report: users, products, prices and transactions over 7/30/90 days |
 | `staffpanel/audit.html` | `staff_audit` | Staff action log, newest first, filtered by action, staff member and date range |
+| `staffpanel/admin_report.html` | `staff_admin_report` | Commodity price entries per admin over a date range, with a summary and detail rows |
 | `staffpanel/report_form.html` | `report_create` | Reporter-facing form: subject summary plus one message box |
 | `listings/_owner_listing_card.html` | `my_listings`, profile listings panel | Owner card: status banner, stock/saves pills, Edit/Delete footer |
 | `listings/listing_form.html` | `listing_create`, `listing_update` | Create/edit form; the price section fetches the reference panel |
@@ -624,6 +625,7 @@ one-off notice.
 | `/staff/flags/` | `staff_flags` | GET | Staff | `staffpanel/flags.html` |
 | `/staff/analytics/` | `staff_analytics` | GET | Staff | `staffpanel/analytics.html` |
 | `/staff/audit/` | `staff_audit` | GET | Staff | `staffpanel/audit.html` |
+| `/staff/reports/per-admin/` | `staff_admin_report` | GET | Staff | `staffpanel/admin_report.html` |
 | `/staff/users/` | `staff_users` | GET | Staff | `staffpanel/users.html` |
 | `/staff/users/create/` | `staff_user_create` | POST | Superuser | Redirects to `staff_users` |
 | `/staff/users/<int:user_id>/status/` | `staff_user_status` | POST | Staff | Redirects to `staff_users` |
@@ -1078,6 +1080,18 @@ The monitor links to it as **Audit log**.
 Entries are written by staff mutations only, through
 `staffpanel.audit.record_staff_action`; the model refuses changes and deletes,
 and the admin is read-only. They are kept forever.
+
+### Per-admin commodity report — `/staff/reports/per-admin/`
+
+`GET` only, staff-gated, defaulting to the last 30 days. `from` and `to` are
+inclusive dates (a backwards range is swapped, a range longer than 366 days is
+cut to a year), and `actor` narrows to one staff account.
+
+An entry is a `PriceFlag`: it snapshots the commodity, price and unit at the
+moment it was raised. The summary counts, per admin, the flags they raised and
+those they settled, plus the commodities involved; the detail table combines
+both kinds of entry newest first, 50 a page, with the listing link and the
+flag's outcome. Deleted accounts keep their entries with a null actor.
 
 ### Staff monitor — `/staff/monitor/`
 
