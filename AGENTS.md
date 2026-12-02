@@ -497,6 +497,8 @@ category median reads the same `median_price` helper through
   the row was measured from, the trading date and "from the marketplace"; the
   history page says the source in its introduction and dates every row; the
   staff price page adds each external row's source and date.
+- No other screen shows a reference price: browse, the saved grid, profile
+  pages and the farmer dashboard carry no reference, on the card or the body.
 
 ### Reviews and follows
 

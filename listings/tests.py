@@ -2225,6 +2225,21 @@ class ListingBrowseTests(TestCase):
         self.assertNotContains(response, "Report listing")
         self.assertNotContains(response, "Save listing")
 
+    def test_cards_never_carry_a_market_reference(self):
+        """The reference price belongs to the form and its stated screens.
+
+        Browse, the saved grid and the farmer dashboard show the asking price
+        only; the listing detail keeps its panel (asserted in pricing tests).
+        """
+
+        response = self.client.get(reverse("listings"))
+        self.assertNotContains(response, "Market reference")
+
+        self.client.force_login(self.farmer)
+        for name in ("my_listings", "liked_listings"):
+            response = self.client.get(reverse(name))
+            self.assertNotContains(response, "Market reference", msg_prefix=name)
+
     def test_search_matches_title_description_and_category(self):
         cases = (
             ("tomatoes", self.active.title),
