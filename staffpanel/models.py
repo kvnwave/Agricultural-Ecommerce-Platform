@@ -5,6 +5,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils import timezone
 
 
 class PriceFlag(models.Model):
@@ -255,6 +256,10 @@ class AuditEntry(models.Model):
         OFFICER_GRANTED = "officer_granted", "Market data officer granted"
         OFFICER_REVOKED = "officer_revoked", "Market data officer revoked"
         ACCOUNT_UNLOCKED = "account_unlocked", "Account unlocked"
+        FARMER_REPORT_GENERATED = (
+            "farmer_report_generated",
+            "Farmer report generated",
+        )
 
     objects = AuditEntryQuerySet.as_manager()
     actor = models.ForeignKey(
@@ -294,3 +299,68 @@ class AuditEntry(models.Model):
 
     def __str__(self):
         return f"{self.actor} {self.get_action_display()}: {self.target_label}"
+
+
+class FarmerReportQuerySet(models.QuerySet):
+    """A generated report is evidence, so a bulk delete is refused too."""
+
+    def delete(self):
+        raise ValidationError("A generated farmer report cannot be deleted.")
+
+
+class FarmerReport(models.Model):
+    """A snapshot of one farmer's listing and deal activity over a range.
+
+    The figures are written when staff press Generate and never recomputed: a
+    later price edit, a new deal or a settled complaint must not restate what
+    the report said at the time. The actor's label survives their deletion.
+    """
+
+    farmer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="farmer_reports",
+    )
+    date_from = models.DateField()
+    date_to = models.DateField()
+    generated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="farmer_reports_generated",
+    )
+    generated_by_label = models.CharField(max_length=100, blank=True)
+    listings_count = models.PositiveIntegerField(default=0)
+    active_listings = models.PositiveIntegerField(default=0)
+    deals_count = models.PositiveIntegerField(default=0)
+    gross = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    agreed_deals = models.PositiveIntegerField(default=0)
+    completed_deals = models.PositiveIntegerField(default=0)
+    semi_completed_deals = models.PositiveIntegerField(default=0)
+    reviews_count = models.PositiveIntegerField(default=0)
+    open_flags = models.PositiveIntegerField(default=0)
+    open_reports = models.PositiveIntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = FarmerReportQuerySet.as_manager()
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(date_from__lte=models.F("date_to")),
+                name="staffpanel_farmer_report_range_order",
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError(
+                "A generated farmer report cannot be changed; generate a "
+                "new one instead."
+            )
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("A generated farmer report cannot be deleted.")

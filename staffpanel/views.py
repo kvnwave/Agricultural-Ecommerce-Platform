@@ -32,7 +32,7 @@ from pricing.services import category_medians, comparisons
 
 from .audit import record_staff_action
 from .forms import ReportForm, StaffAccountForm
-from .models import AuditEntry, PriceFlag, Report
+from .models import AuditEntry, FarmerReport, PriceFlag, Report
 
 # Each feed is a sample: the panel is for spotting something odd today, and the
 # admin remains the place to edit a row.
@@ -1066,5 +1066,95 @@ def analytics(request):
             "open_reports": Report.objects.filter(
                 status=Report.Status.OPEN
             ).count(),
+        },
+    )
+
+
+@capability_required(MODERATE_LISTINGS)
+def user_report(request, user_id):
+    """Generate, or list, one farmer's activity snapshot.
+
+    Every figure is written when Generate is pressed and never recomputed, so
+    a later price edit, a new deal or a settled complaint cannot restate an
+    earlier report. The range is swapped if backwards, like the history page.
+    """
+
+    from django.core.exceptions import PermissionDenied
+
+    from orders.models import Order
+    from reviews.models import Review
+
+    account = get_object_or_404(User, pk=user_id)
+    if account.profile.role != Profile.Role.FARMER:
+        raise PermissionDenied("Only a farmer has a report.")
+
+    today = timezone.localdate()
+    default_from = today - timedelta(days=29)
+
+    if request.method == "POST":
+        date_from = parse_date(request.POST.get("from") or "") or default_from
+        date_to = parse_date(request.POST.get("to") or "") or today
+        if date_from > date_to:
+            date_from, date_to = date_to, date_from
+        window = (date_from, date_to)
+
+        listings = Listing.objects.filter(
+            farmer=account, created_at__date__range=window
+        )
+        orders = list(
+            Order.objects.filter(
+                farmer=account, created_at__date__range=window
+            )
+        )
+        statuses = [order.status for order in orders]
+        report = FarmerReport.objects.create(
+            farmer=account,
+            date_from=date_from,
+            date_to=date_to,
+            generated_by=request.user,
+            generated_by_label=request.user.profile.public_name,
+            listings_count=listings.count(),
+            active_listings=listings.filter(
+                status=Listing.Status.ACTIVE
+            ).count(),
+            deals_count=len(orders),
+            gross=sum((order.total for order in orders), Decimal("0")),
+            agreed_deals=statuses.count(Order.Status.AGREED),
+            completed_deals=statuses.count(Order.Status.COMPLETED),
+            semi_completed_deals=statuses.count(
+                Order.Status.SEMI_COMPLETED
+            ),
+            reviews_count=Review.objects.filter(
+                reviewee=account, created_at__date__range=window
+            ).count(),
+            open_flags=PriceFlag.objects.filter(
+                farmer=account, status=PriceFlag.Status.OPEN
+            ).count(),
+            open_reports=Report.objects.filter(
+                status=Report.Status.OPEN,
+            ).filter(
+                Q(reported_user=account)
+                | Q(listing__farmer=account)
+                | Q(order__farmer=account)
+            ).distinct().count(),
+        )
+        record_staff_action(
+            request.user,
+            AuditEntry.Action.FARMER_REPORT_GENERATED,
+            report.farmer.profile.public_name,
+        )
+        messages.success(
+            request, "Generated a report for %s." % report.farmer.profile.public_name
+        )
+        return redirect("staff_user_report", user_id=account.pk)
+
+    return render(
+        request,
+        "staffpanel/farmer_report.html",
+        {
+            "account": account,
+            "reports": FarmerReport.objects.filter(farmer=account),
+            "default_from": default_from,
+            "default_to": today,
         },
     )

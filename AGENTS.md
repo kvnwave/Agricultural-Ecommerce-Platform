@@ -233,6 +233,7 @@ must live under `templates/` and extend `base.html`.
 | `staffpanel/reports.html` | `staff_reports` | Complaint queue: open reports with Resolved/Dismissed, then recently settled |
 | `staffpanel/report_detail.html` | `staff_report_detail` | One report with its deal, listing, contact log, offers and messages |
 | `staffpanel/users.html` | `staff_users` | Accounts: search and role/status filters, role switch and suspend/reinstate |
+| `staffpanel/farmer_report.html` | `staff_user_report` | One farmer's generate form and earlier activity snapshots; a farmer row links to it |
 | `staffpanel/analytics.html` | `staff_analytics` | System report: users, products, prices and transactions over 7/30/90 days |
 | `staffpanel/audit.html` | `staff_audit` | Staff action log, newest first, filtered by action, staff member and date range |
 | `staffpanel/admin_report.html` | `staff_admin_report` | Commodity price entries per admin over a date range, with a summary and detail rows |
@@ -351,6 +352,18 @@ must live under `templates/` and extend `base.html`.
 - The first change is immediate. Later changes have a 7-day cooldown.
 - Staff bypass the cooldown.
 - Every change is recorded in `UsernameHistory`.
+
+### One farmer's report
+
+`staff_user_report` (GET form, POST generate) snapshots one farmer's
+listings and deals for a date range: listing count and active count, deal
+count and gross, agreed/completed/semi-completed deals, reviews in range,
+open price flags and open reports. The figures are written when Generate is
+pressed and never recomputed, so a later price edit, deal or settlement
+cannot restate them; `FarmerReport.save/delete` and a bulk delete are
+refused, and the actor label survives their deletion. A backwards range is
+swapped. The link appears on farmer rows only; a buyer target is 403.
+Generating is recorded in the staff audit log.
 
 ### Sign-in lockout
 
@@ -680,6 +693,7 @@ one-off notice.
 | `/staff/users/<int:user_id>/role/` | `staff_user_role` | POST | Staff | Redirects to `staff_users` |
 | `/staff/users/<int:user_id>/pricing/` | `staff_user_pricing` | POST | Superuser | Redirects to `staff_users` |
 | `/staff/users/<int:user_id>/unlock/` | `staff_user_unlock` | POST | Staff | Redirects to `staff_users` |
+| `/staff/users/<int:user_id>/report/` | `staff_user_report` | GET, POST | Staff | `staffpanel/farmer_report.html` |
 | `/staff/reports/` | `staff_reports` | GET | Staff | `staffpanel/reports.html` |
 | `/staff/reports/<int:report_id>/` | `staff_report_detail` | GET | Staff | `staffpanel/report_detail.html` |
 | `/staff/reports/<int:report_id>/suspend/` | `staff_report_suspend` | POST | Staff | Redirects to `staff_report_detail` |

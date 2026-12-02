@@ -124,6 +124,12 @@
                           {% if account.is_active %}Suspend{% else %}Reinstate{% endif %}
                         </button>
                       </form>
+                      {% if account.profile.role == 'farmer' %}
+                        <a href="{% url 'staff_user_report' account.pk %}"
+                           class="rounded-lg border border-mist px-2.5 py-1 text-xs font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
+                          Report
+                        </a>
+                      {% endif %}
                       {% if account.profile.is_locked %}
                         <form method="post" action="{% url 'staff_user_unlock' account.pk %}">
                           {% csrf_token %}

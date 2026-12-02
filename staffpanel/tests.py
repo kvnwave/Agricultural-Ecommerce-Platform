@@ -1326,3 +1326,103 @@ class AdminCommodityReportTests(TestCase):
         self.assertEqual([row["admin"] for row in summary], [self.officer])
         for row in response.context["rows"]:
             self.assertEqual(row["admin"], self.officer)
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class FarmerReportTests(TestCase):
+    def setUp(self):
+        self.farmer = make_user("farmer-report", Profile.Role.FARMER)
+        self.staff = make_user("farmer-report-staff", staff=True)
+        self.category = Category.objects.create(name="Farmer Report Produce")
+        self.listing = make_listing(self.farmer, self.category)
+        self.url = reverse("staff_user_report", args=[self.farmer.pk])
+
+    def post(self, **dates):
+        return self.client.post(
+            self.url,
+            {"from": dates.get("from", "2026-11-01"), "to": dates.get("to", "2026-12-31")},
+        )
+
+    def test_generate_stores_the_snapshot_figures(self):
+        self.client.force_login(self.staff)
+
+        response = self.post()
+
+        from .models import FarmerReport
+
+        self.assertEqual(response.status_code, 302)
+        report = FarmerReport.objects.get()
+        self.assertEqual(report.listings_count, 1)
+        self.assertEqual(report.active_listings, 1)
+        self.assertEqual(report.generated_by, self.staff)
+        self.assertEqual(
+            report.generated_by_label, self.staff.profile.public_name
+        )
+
+    def test_a_later_edit_does_not_restate_the_snapshot(self):
+        from .models import FarmerReport
+
+        self.client.force_login(self.staff)
+        self.post()
+        report = FarmerReport.objects.get()
+
+        self.listing.price = Decimal("900.00")
+        self.listing.save(update_fields=["price"])
+        report.refresh_from_db()
+
+        self.assertEqual(report.listings_count, 1)
+
+    def test_a_second_generate_creates_a_second_row(self):
+        from .models import FarmerReport
+
+        self.client.force_login(self.staff)
+        self.post()
+        self.post()
+
+        self.assertEqual(FarmerReport.objects.count(), 2)
+
+    def test_a_buyer_target_is_refused(self):
+        buyer = make_user("farmer-report-buyer")
+        self.client.force_login(self.staff)
+
+        response = self.client.post(
+            reverse("staff_user_report", args=[buyer.pk])
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_a_missing_id_is_a_404(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(
+            reverse("staff_user_report", args=[999999])
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_older_listings_are_outside_the_range(self):
+        from .models import FarmerReport
+
+        old = make_listing(self.farmer, self.category, title="Old tomatoes")
+        Listing.objects.filter(pk=old.pk).update(
+            created_at=timezone.now() - timedelta(days=365)
+        )
+        self.client.force_login(self.staff)
+
+        self.post(**{"from": "2026-11-01", "to": "2026-12-31"})
+
+        self.assertEqual(FarmerReport.objects.get().listings_count, 1)
+
+    def test_a_snapshot_cannot_be_changed_or_deleted(self):
+        from .models import FarmerReport
+
+        self.client.force_login(self.staff)
+        self.post()
+        report = FarmerReport.objects.get()
+
+        with self.assertRaises(ValidationError):
+            report.save()
+        with self.assertRaises(ValidationError):
+            report.delete()
+        with self.assertRaises(ValidationError):
+            FarmerReport.objects.all().delete()

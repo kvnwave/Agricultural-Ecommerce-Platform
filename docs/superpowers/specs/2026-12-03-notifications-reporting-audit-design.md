@@ -151,3 +151,11 @@ TLS 1.2+ ends at the proxy; Django trusts `X-Forwarded-Proto` through
 CSRF cookies secure with HSTS. Postgres uses `sslmode=require`. The app never
 terminates TLS itself, so `test_the_proxy_header_is_trusted_for_https` is the
 pin the SRS's TLS clause can have here.
+
+## One farmer's activity report
+
+`/staff/users/<id>/report/` snapshots a farmer's listings and deals for the
+chosen range when Generate is pressed: counts, gross, deal states, reviews,
+open price flags and open reports. The row is append-only, so a later price
+edit or deal cannot restate it, and a backwards range is swapped. The link
+sits on farmer rows only; a buyer target is 403 and generating is audited.
