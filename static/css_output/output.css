@@ -1655,8 +1655,8 @@
     .sm\:-mt-14 {
       margin-top: calc(var(--spacing) * -14);
     }
-    .sm\:mt-1 {
-      margin-top: var(--spacing);
+    .sm\:mt-2 {
+      margin-top: calc(var(--spacing) * 2);
     }
     .sm\:h-28 {
       height: calc(var(--spacing) * 28);
