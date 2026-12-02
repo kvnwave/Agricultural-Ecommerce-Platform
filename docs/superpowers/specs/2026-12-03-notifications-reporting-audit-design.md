@@ -87,3 +87,8 @@ Staff actions are recorded in an append-only log: who acted, on what, when,
 and a short detail line. Entries are never edited or deleted, and the log is
 kept forever. Only staff actions are in scope; ordinary buyer and farmer
 activity is not copied into it. The crossed-out clause in the SRS is ignored.
+
+**Retention: forever.** There is no purge command, no TTL and no scheduled
+deletion. The model refuses `save()` on an existing row and both `delete()`
+and queryset deletes, and the Django admin is read-only. Keeping the log is a
+product rule, not a job that has to be scheduled.
