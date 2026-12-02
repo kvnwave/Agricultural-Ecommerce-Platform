@@ -134,6 +134,12 @@ def notify_new_message(message_id):
     title = f"New message from {sender_name}"
     if conversation.listing_title:
         title = f"{title} about {conversation.listing_title}"
+    # A listing that accepts bulk orders makes this inquiry potentially a large
+    # transaction, so the farmer sees that in the bell list and the email
+    # before opening the thread. The listing may already be gone (SET_NULL),
+    # in which case the plain title stands.
+    if conversation.listing is not None and conversation.listing.bulk_order:
+        title = f"Bulk order inquiry: {title}"
     title = title[: Notification._meta.get_field("title").max_length]
 
     with transaction.atomic():
