@@ -256,6 +256,7 @@ must live under `templates/` and extend `base.html`.
 | `account/email/<name>_subject.txt`, `<name>_message.txt` / `.html` | allauth | Subjects and bodies for the six account emails |
 | `accounts/email/email_change_code`, `_confirm`, `_done` (`.txt` / `.html`) | `accounts/emails.py` | Sign-in code, confirm-new-address and address-changed mails |
 | `home.html` | `home` | Landing page: hero, how it works, sell-produce call to action |
+| `privacy.html` | `privacy_notice` | RA 10173 notice: what is collected, why, retention, owner choices; signup links it |
 | `bare.html` | Error pages (500), allauth shells | Minimal shell without navigation |
 
 ## Non-negotiable product decisions
@@ -502,6 +503,7 @@ one-off notice.
 | Path | URL name | Methods | Access | Template |
 | --- | --- | --- | --- | --- |
 | `/` | `home` | GET | Public | `home.html` |
+| `/privacy/` | `privacy_notice` | GET | Public | `privacy.html` |
 | `/categories/` | `category_index` | use GET | Public | `listings/categories.html` |
 | `/categories/<public_id>/<slug>/` | `category_detail` | GET | Public | `listings/category_detail.html` |
 | `/categories/<public_id>/` | `category_detail_bare` | GET | Public | Redirects to the canonical URL |

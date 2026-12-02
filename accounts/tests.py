@@ -2817,3 +2817,27 @@ class BuyerReviewsSurviveSellingTests(TestCase):
         self.assertEqual(response.context["buyer_review_count"], 1)
         self.assertContains(response, "As a buyer")
         self.assertContains(response, "As a seller")
+
+
+class PrivacyNoticeTests(TestCase):
+    """The notice names the data, and signup points at it."""
+
+    def test_the_notice_names_what_is_collected(self):
+        response = self.client.get(reverse("privacy_notice"))
+
+        self.assertEqual(response.status_code, 200)
+        for phrase in (
+            "RA 10173",
+            "Email address",
+            "Barangay",
+            "chat messages",
+            "How long it is kept",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertContains(response, phrase)
+
+    def test_signup_shows_the_notice_before_creating_the_account(self):
+        response = self.client.get(reverse("account_signup"))
+
+        self.assertContains(response, reverse("privacy_notice"))
+        self.assertContains(response, "privacy notice")

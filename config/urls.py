@@ -35,6 +35,13 @@ urlpatterns = [
     ),
     # Dependency-free liveness check; exempt from the app-wide request cap.
     path('healthz/', health_check, name='health_check'),
+    # RA 10173 notice: signup links here, and the page names every field the
+    # marketplace stores.
+    path(
+        'privacy/',
+        TemplateView.as_view(template_name='privacy.html'),
+        name='privacy_notice',
+    ),
     path(settings.DJANGO_ADMIN_PATH, admin.site.urls),
     path('accounts/', accounts_views.profile_view, name='profile'),
     # Public seller shopfront. Usernames are the only handle exposed publicly.
