@@ -473,6 +473,25 @@ category median reads the same `median_price` helper through
   views. It does not exist on listings fetched any other way.
 - Saved listings include `sold_out` listings, newest save first.
 
+### Performance budgets
+
+The SRS budgets are single-request bounds: the reference price must appear
+within 10 seconds, and any marketplace action within 3 seconds. The
+`PerformanceBudgetTests` seed 300 listings and assert both the wall-clock bound
+and a constant query budget for browse search/filters, listing detail with its
+reference panel, and price history. On the development machine that dataset
+measured roughly 70 ms (5 queries) for browse, 28 ms (4) for a listing detail,
+and 29 ms (4) for history; those numbers are a baseline, not a 500-user load
+test. Keeping the query count flat is what makes the page cost independent of
+catalogue size.
+
+Search and filter speed has no separate fixed figure: the achievable behaviour
+is the query budget above, plus the `Listing` indexes on (category, status,
+created), (status, created) and (farmer, created), and the price-flag indexes
+on (flagged_by, created) and (resolved_by, resolved_at) used by the per-admin
+report. Growing beyond that needs full-text/trigram indexing, not a bigger
+Python scan.
+
 ### Search, filters, and pagination
 
 - `q` is trimmed to 100 characters and split into words. Every word must match

@@ -1,6 +1,7 @@
 import io
 import shutil
 import tempfile
+import time
 import uuid
 import warnings
 from datetime import timedelta
@@ -32,6 +33,7 @@ from chat.models import Conversation, Offer
 from config.tests import flash_stack_state
 from notifications.models import Notification, NotificationDelivery
 from notifications.services import notify_saved_search_matches
+from pricing.services import snapshot
 
 from .category_data import iter_categories
 from .forms import ListingForm, SavedSearchForm
@@ -4527,3 +4529,93 @@ class SavedSearchTests(TestCase):
                 kind=Notification.Kind.SAVED_SEARCH,
             ).exists()
         )
+
+
+class PerformanceBudgetTests(TestCase):
+    """The SRS budgets: 10 s for the reference price, 3 s per action.
+
+    These are single-request bounds on a seeded catalogue, not a 500-user load
+    test; the query counts keep a page from growing with the number of rows.
+    """
+
+    def setUp(self):
+        self.farmer = User.objects.create_user(
+            "perf-farmer",
+            email="perf-farmer@example.com",
+            password="temporary-pass-1",
+        )
+        self.farmer.profile.role = Profile.Role.FARMER
+        self.farmer.profile.save(update_fields=["role"])
+        self.category, _ = Category.objects.get_or_create(name="Tomato")
+        Listing.objects.bulk_create(
+            [
+                Listing(
+                    farmer=self.farmer,
+                    category=self.category,
+                    title=f"Tomato batch {index}",
+                    description="Fresh tomatoes from the farm.",
+                    price=Decimal("100.00"),
+                    unit=Listing.Unit.KILOGRAM,
+                    stock_quantity=Decimal("25"),
+                    status=Listing.Status.ACTIVE,
+                    available_on="2026-12-01",
+                    meetup_location="Quezon City",
+                )
+                for index in range(300)
+            ]
+        )
+        self.listings = list(
+            Listing.objects.filter(farmer=self.farmer).order_by("pk")
+        )
+        snapshot()
+
+    def test_browse_search_and_filter_budget(self):
+        start = time.perf_counter()
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(
+                reverse("listings"),
+                {
+                    "q": "tomato",
+                    "pricing": "paid",
+                    "condition": Listing.Condition.FRESH,
+                    "min_price": "50",
+                    "max_price": "150",
+                },
+            )
+        elapsed = time.perf_counter() - start
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["page_obj"].paginator.count, 300)
+        self.assertLessEqual(len(queries), 12)
+        self.assertLess(elapsed, 3)
+
+    def test_listing_detail_with_a_reference_price_budget(self):
+        listing = self.listings[0]
+
+        start = time.perf_counter()
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(
+                reverse("listing_detail", args=[listing.public_id])
+            )
+        elapsed = time.perf_counter() - start
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Market reference")
+        self.assertLessEqual(len(queries), 20)
+        self.assertLess(elapsed, 10)
+
+    def test_price_history_budget(self):
+        start = time.perf_counter()
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(
+                reverse("reference_history"),
+                {
+                    "category": self.category.slug,
+                    "unit": Listing.Unit.KILOGRAM,
+                },
+            )
+        elapsed = time.perf_counter() - start
+
+        self.assertEqual(response.status_code, 200)
+        self.assertLessEqual(len(queries), 12)
+        self.assertLess(elapsed, 3)

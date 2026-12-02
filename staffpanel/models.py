@@ -76,6 +76,16 @@ class PriceFlag(models.Model):
 
     class Meta:
         ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(
+                fields=["flagged_by", "-created_at"],
+                name="flag_actor_created_idx",
+            ),
+            models.Index(
+                fields=["resolved_by", "-resolved_at"],
+                name="flag_resolver_created_idx",
+            ),
+        ]
         constraints = [
             # One live flag per listing: two staff members looking at the same
             # price should land on one queue item, not two.
@@ -264,6 +274,10 @@ class AuditEntry(models.Model):
             models.Index(
                 fields=["actor", "-created_at"],
                 name="audit_actor_created_idx",
+            ),
+            models.Index(
+                fields=["action", "-created_at"],
+                name="audit_action_created_idx",
             ),
         ]
 

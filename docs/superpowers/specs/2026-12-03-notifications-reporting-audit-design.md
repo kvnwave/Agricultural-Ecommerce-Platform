@@ -95,3 +95,17 @@ activity is not copied into it. The crossed-out clause in the SRS is ignored.
 deletion. The model refuses `save()` on an existing row and both `delete()`
 and queryset deletes, and the Django admin is read-only. Keeping the log is a
 product rule, not a job that has to be scheduled.
+
+## SRS 7 — Performance, security, and language
+
+### Performance
+
+The current market price must appear within 10 seconds under normal load, and
+every marketplace action within 3 seconds for the 500-user target. Search and
+filter speed has no separate fixed number: the committed behaviour is a flat
+query budget with the report indexes, measured on a 300-listing catalogue at
+about 70 ms for a filtered browse (5 queries), 28 ms for a listing detail with
+its reference panel (4 queries) and 29 ms for price history (4 queries).
+`PerformanceBudgetTests` asserts both the wall-clock bounds and the query
+counts, so a change that makes a page scale with the catalogue fails the
+suite. These are single-request measurements, not a 500-user load test.
