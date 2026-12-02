@@ -5,12 +5,13 @@ from allauth.account.forms import SignupForm as AllauthSignupForm
 from allauth.core import context as allauth_context
 from allauth.socialaccount.forms import SignupForm as AllauthSocialSignupForm
 from django import forms
+from django.contrib.auth import get_user_model
 from django.core.files.uploadedfile import UploadedFile
 from django.db import transaction
 
 from config.images import MAX_IMAGE_BYTES, scrub_image
 
-from . import usernames
+from . import lockout, usernames
 from .models import Profile
 
 SOCIAL_SIGNUP_ROLE_SESSION_KEY = "social_signup_role"
@@ -131,6 +132,27 @@ class LoginForm(AllauthLoginForm):
             self.fields["remember"].widget.attrs.update(
                 {"class": "auth-checkbox-input"}
             )
+
+    def clean(self):
+        login = (self.data.get("login") or "").strip()
+        if login:
+            user = (
+                get_user_model()
+                .objects.filter(email__iexact=login)
+                .first()
+            )
+            if user is not None and user.profile.is_locked:
+                raise forms.ValidationError(lockout.LOCKED_MESSAGE)
+        try:
+            cleaned = super().clean()
+        except forms.ValidationError:
+            # Counted here rather than in the login-failed signal: that
+            # signal also fires in tests and other callers that must not
+            # touch the database.
+            if login:
+                lockout.register_failure(login)
+            raise
+        return cleaned
 
 
 class SignupForm(AllauthSignupForm):
@@ -487,7 +509,15 @@ class ResetPasswordForm(AllauthResetPasswordForm):
 
 
 class ResetPasswordKeyForm(AllauthResetPasswordKeyForm):
-    """Set-new-password form (from reset link) with the shared auth page styling."""
+    """Set-new-password form (from reset link) with the shared auth page styling.
+
+    A completed reset is also one of the SRS's ways out of a lockout.
+    """
+
+    def save(self, request):
+        user = super().save(request)
+        lockout.clear(self.user)
+        return user
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

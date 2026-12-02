@@ -98,6 +98,16 @@ product rule, not a job that has to be scheduled.
 
 ## SRS 7 — Performance, security, and language
 
+### Sign-in lockout
+
+Five failed sign-ins lock the account for 15 minutes. The counters live on
+`Profile` (`failed_login_count`, `locked_until`), and the sign-in form refuses
+a locked account before checking the password and counts a failed password
+there. The lock ends three ways, as the SRS asks: it times out, the person
+completes a password reset (the reset form clears it), or staff press Unlock
+sign-in on the staff users page, which is recorded in the audit log. A
+successful sign-in clears the count. An unknown address is not counted.
+
 ### Performance
 
 The current market price must appear within 10 seconds under normal load, and

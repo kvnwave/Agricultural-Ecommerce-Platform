@@ -121,6 +121,15 @@
                           {% if account.is_active %}Suspend{% else %}Reinstate{% endif %}
                         </button>
                       </form>
+                      {% if account.profile.is_locked %}
+                        <form method="post" action="{% url 'staff_user_unlock' account.pk %}">
+                          {% csrf_token %}
+                          <button type="submit"
+                                  class="rounded-lg border border-amber-200 px-2.5 py-1 text-xs font-semibold text-amber-700 transition hover:bg-amber-50">
+                            Unlock sign-in
+                          </button>
+                        </form>
+                      {% endif %}
                       {% if can_suspend_pricing %}
                         {% if account.is_staff or account.profile.role == 'officer' %}
                           <form method="post" action="{% url 'staff_user_pricing' account.pk %}" class="flex flex-wrap items-center gap-1">

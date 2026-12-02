@@ -7,6 +7,7 @@ from django.contrib.auth.models import AbstractUser
 from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models.functions import Lower
+from django.utils import timezone
 from django.utils.functional import cached_property
 
 
@@ -167,6 +168,10 @@ class Profile(models.Model):
         related_name="pricing_suspensions_performed",
     )
     pricing_suspension_note = models.CharField(max_length=200, blank=True)
+    # Repeated failed sign-ins lock the account for 15 minutes (see
+    # accounts.lockout). The timeout, a password reset, or staff clear both.
+    failed_login_count = models.PositiveSmallIntegerField(default=0)
+    locked_until = models.DateTimeField(null=True, blank=True)
     email_notifications = models.BooleanField(default=True)
     # SMS is opt-in because each send has a cost.
     sms_notifications = models.BooleanField(default=False)
@@ -200,6 +205,10 @@ class Profile(models.Model):
             raise ValueError(f"Unknown role {role!r}.")
         self.role = role
         self.save(update_fields=["role"])
+
+    @property
+    def is_locked(self):
+        return self.locked_until is not None and self.locked_until > timezone.now()
 
     @property
     def public_name(self):

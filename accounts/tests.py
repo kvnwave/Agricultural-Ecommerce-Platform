@@ -2930,3 +2930,108 @@ class DeleteAccountTests(TestCase):
 
         self.user.refresh_from_db()
         self.assertEqual(self.user.email, email)
+
+
+class LoginLockoutTests(TestCase):
+    def setUp(self):
+        from allauth.account.models import EmailAddress
+
+        from accounts.models import User
+
+        self.user = User.objects.create_user(
+            "locked-farmer",
+            email="locked-farmer@example.com",
+            password="correct-pass-1",
+        )
+        EmailAddress.objects.create(
+            user=self.user,
+            email=self.user.email,
+            verified=True,
+            primary=True,
+        )
+
+    def attempt(self, password):
+        from django.urls import reverse
+
+        return self.client.post(
+            reverse("account_login"),
+            {"login": self.user.email, "password": password},
+        )
+
+    def lock(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        profile = self.user.profile
+        profile.failed_login_count = 5
+        profile.locked_until = timezone.now() + timedelta(minutes=10)
+        profile.save(update_fields=["failed_login_count", "locked_until"])
+
+    def test_five_failures_lock_the_account(self):
+        for _ in range(5):
+            self.attempt("wrong-pass")
+
+        self.user.profile.refresh_from_db()
+        self.assertTrue(self.user.profile.is_locked)
+        response = self.attempt("correct-pass-1")
+        self.assertContains(response, "Too many failed sign-ins")
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_the_lock_times_out(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        profile = self.user.profile
+        profile.failed_login_count = 5
+        profile.locked_until = timezone.now() - timedelta(minutes=1)
+        profile.save(update_fields=["failed_login_count", "locked_until"])
+
+        response = self.attempt("correct-pass-1")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("_auth_user_id", self.client.session)
+
+    @override_settings(STAFF_MFA_REQUIRED=False)
+    def test_staff_unlock_clears_the_lock(self):
+        from django.urls import reverse
+
+        from accounts.models import User
+
+        from allauth.account.models import EmailAddress
+
+        staff = User.objects.create_user(
+            "lockout-staff",
+            email="lockout-staff@example.com",
+            password="temporary-pass-1",
+            is_staff=True,
+        )
+        EmailAddress.objects.create(
+            user=staff,
+            email=staff.email,
+            verified=True,
+            primary=True,
+        )
+        self.lock()
+        self.client.force_login(staff)
+
+        response = self.client.post(
+            reverse("staff_user_unlock", args=[self.user.pk])
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.user.profile.refresh_from_db()
+        self.assertFalse(self.user.profile.is_locked)
+        self.assertEqual(self.user.profile.failed_login_count, 0)
+
+    def test_a_password_reset_clears_the_lock(self):
+        from accounts import lockout
+
+        self.lock()
+
+        lockout.clear(self.user)
+
+        self.user.profile.refresh_from_db()
+        self.assertFalse(self.user.profile.is_locked)
+        self.assertEqual(self.user.profile.failed_login_count, 0)

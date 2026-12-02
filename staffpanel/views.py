@@ -14,6 +14,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_POST
 
+from accounts import lockout
 from accounts.models import Profile, User
 from accounts.usernames import generate_username
 from chat.models import ContactEvent
@@ -655,6 +656,25 @@ def user_create(request):
         request,
         "%s now has a staff account with no password. Send them a password "
         "reset link so they can set one." % email,
+    )
+    return redirect("staff_users")
+
+
+@capability_required(MODERATE_LISTINGS)
+@require_POST
+def user_unlock(request, user_id):
+    """Clear a sign-in lockout for the account with this id."""
+
+    account = get_object_or_404(User, pk=user_id)
+    lockout.clear(account)
+    record_staff_action(
+        request.user,
+        AuditEntry.Action.LOGIN_UNLOCKED,
+        account.profile.public_name,
+    )
+    messages.success(
+        request,
+        "%s can sign in again." % account.profile.public_name,
     )
     return redirect("staff_users")
 

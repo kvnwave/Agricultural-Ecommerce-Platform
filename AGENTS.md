@@ -352,6 +352,18 @@ must live under `templates/` and extend `base.html`.
 - Staff bypass the cooldown.
 - Every change is recorded in `UsernameHistory`.
 
+### Sign-in lockout
+
+Five failed sign-ins lock the account for 15 minutes
+(`accounts/lockout.py`, counters on `Profile`). A locked account is refused
+when the sign-in form validates, before the password is checked, with a message
+naming all three ways out: the lock times out, the person completes a password
+reset (`ResetPasswordKeyForm.save` clears it), or staff press Unlock sign-in
+on the staff users page (`staff_user_unlock`, recorded in the audit log). A
+successful sign-in clears the count, and an expired lock never needs the
+staff path. An unknown email is not counted, so attempts against an address
+that does not exist cannot lock someone else's account.
+
 ### Listings
 
 - URLs use `listing.public_id` (UUID), never the numeric `id`.
@@ -667,6 +679,7 @@ one-off notice.
 | `/staff/users/<int:user_id>/status/` | `staff_user_status` | POST | Staff | Redirects to `staff_users` |
 | `/staff/users/<int:user_id>/role/` | `staff_user_role` | POST | Staff | Redirects to `staff_users` |
 | `/staff/users/<int:user_id>/pricing/` | `staff_user_pricing` | POST | Superuser | Redirects to `staff_users` |
+| `/staff/users/<int:user_id>/unlock/` | `staff_user_unlock` | POST | Staff | Redirects to `staff_users` |
 | `/staff/reports/` | `staff_reports` | GET | Staff | `staffpanel/reports.html` |
 | `/staff/reports/<int:report_id>/` | `staff_report_detail` | GET | Staff | `staffpanel/report_detail.html` |
 | `/staff/reports/<int:report_id>/suspend/` | `staff_report_suspend` | POST | Staff | Redirects to `staff_report_detail` |

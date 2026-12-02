@@ -16,6 +16,11 @@ urlpatterns = [
         name="staff_user_status",
     ),
     path(
+        "users/<int:user_id>/unlock/",
+        views.user_unlock,
+        name="staff_user_unlock",
+    ),
+    path(
         "users/<int:user_id>/role/",
         views.user_role,
         name="staff_user_role",

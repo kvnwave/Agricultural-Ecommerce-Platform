@@ -1,10 +1,11 @@
 import logging
 
-from django.contrib.auth.signals import user_login_failed
+from django.contrib.auth.signals import user_logged_in, user_login_failed
 from django.db import transaction
 from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 
+from . import lockout
 from .models import Profile, User
 
 security_logger = logging.getLogger("security")
@@ -33,6 +34,13 @@ def log_failed_login(sender, credentials, request=None, **kwargs):
     if request is not None:
         address = request.META.get("REMOTE_ADDR") or "unknown"
     security_logger.warning("login failed ip=%s", address)
+
+
+@receiver(user_logged_in)
+def reset_failed_logins(sender, request, user, **kwargs):
+    """A successful sign-in clears the count, and any expired lockout."""
+
+    lockout.clear(user)
 
 
 @receiver(post_delete, sender=Profile)
