@@ -112,6 +112,13 @@ class Profile(models.Model):
         help_text="Shown on your listings instead of your username.",
     )
     phone = models.CharField(max_length=32, blank=True)
+    # The visitor's chosen interface language. Saved when they use the header
+    # switcher, and used to render their queued notification emails.
+    language = models.CharField(
+        max_length=8,
+        choices=settings.LANGUAGES,
+        default="en",
+    )
     location = models.CharField(max_length=255, blank=True)
     # Filled from the first published listing's location; the owner can
     # correct it, and a later listing never overwrites it.

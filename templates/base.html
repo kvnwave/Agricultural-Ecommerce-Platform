@@ -1,4 +1,4 @@
-{% load static permissions %}
+{% load static permissions i18n %}
 {% comment %}
   Global context available to every page:
   - `user` is `request.user`. Check `user.is_authenticated` before reading
@@ -9,8 +9,9 @@
   `user.profile.phone`, `user.profile.location`,
   `user.profile.email_notifications`, and `user.profile.sms_notifications`.
 {% endcomment %}
+{% get_current_language as LANGUAGE_CODE %}
 <!doctype html>
-<html lang="en">
+<html lang="{{ LANGUAGE_CODE }}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -29,7 +30,7 @@
 </head>
 <body class="bg-mist text-ink">
   {# First focusable element on every marketplace page: jumps past the header nav. #}
-  <a href="#main" class="skip-link">Skip to content</a>
+  <a href="#main" class="skip-link">{% translate "Skip to content" %}</a>
   {# Same notification stack as the auth shell: first in the body, one fixed spot. #}
   {% include 'partials/flash.html' %}
   <header class="border-b border-ink/10 bg-mist">
@@ -38,37 +39,38 @@
         logo
       </a>
       <div class="flex flex-wrap items-center gap-4 text-sm text-ink/70">
-        <a href="{% url 'listings' %}" class="hover:text-ink">Browse</a>
-        <a href="{% url 'category_index' %}" class="hover:text-ink">Categories</a>
+        <a href="{% url 'listings' %}" class="hover:text-ink">{% translate "Browse" %}</a>
+        <a href="{% url 'category_index' %}" class="hover:text-ink">{% translate "Categories" %}</a>
         {% if user.is_authenticated %}
-          <a href="{% url 'liked_listings' %}" class="hover:text-ink">Saved</a>
-          <a href="{% url 'saved_searches' %}" class="hover:text-ink">Saved searches</a>
-          <a href="{% url 'chat' %}" class="hover:text-ink">Messages</a>
+          <a href="{% url 'liked_listings' %}" class="hover:text-ink">{% translate "Saved" %}</a>
+          <a href="{% url 'saved_searches' %}" class="hover:text-ink">{% translate "Saved searches" %}</a>
+          <a href="{% url 'chat' %}" class="hover:text-ink">{% translate "Messages" %}</a>
           <a href="{% url 'notifications' %}" class="hover:text-ink"
-             aria-label="Notifications{% if unread_notifications_count %}, {{ unread_notifications_count }} unread{% endif %}">
-            Notifications{% if unread_notifications_count %}<span class="ml-1 rounded-full bg-leaf px-1.5 py-0.5 text-[11px] font-semibold text-white" aria-hidden="true">{{ unread_notifications_count }}</span>{% endif %}
+             aria-label="{% translate "Notifications" %}{% if unread_notifications_count %}, {{ unread_notifications_count }} unread{% endif %}">
+            {% translate "Notifications" %}{% if unread_notifications_count %}<span class="ml-1 rounded-full bg-leaf px-1.5 py-0.5 text-[11px] font-semibold text-white" aria-hidden="true">{{ unread_notifications_count }}</span>{% endif %}
           </a>
           {% if user|can:'moderate_listings' %}
-            <a href="{% url 'staff_monitor' %}" class="hover:text-ink">Staff</a>
+            <a href="{% url 'staff_monitor' %}" class="hover:text-ink">{% translate "Staff" %}</a>
           {% endif %}
           {% if user.profile.role == 'farmer' %}
             <a href="{% url 'listing_create' %}" class="rounded-full bg-leaf px-4 py-1.5 font-medium text-white transition hover:bg-leaf-deep">
-              Sell produce
+              {% translate "Sell produce" %}
             </a>
           {% else %}
-            <a href="{% url 'profile' %}#start-selling" class="hover:text-ink">Start selling</a>
+            <a href="{% url 'profile' %}#start-selling" class="hover:text-ink">{% translate "Start selling" %}</a>
           {% endif %}
-          <a href="{% url 'profile' %}" class="hover:text-ink">Profile</a>
+          <a href="{% url 'profile' %}" class="hover:text-ink">{% translate "Profile" %}</a>
           <form method="post" action="{% url 'account_logout' %}" class="inline">
             {% csrf_token %}
-            <button type="submit" class="text-ink/70 hover:text-ink">Log out</button>
+            <button type="submit" class="text-ink/70 hover:text-ink">{% translate "Log out" %}</button>
           </form>
         {% else %}
-          <a href="{% url 'account_login' %}" class="hover:text-ink">Log in</a>
+          <a href="{% url 'account_login' %}" class="hover:text-ink">{% translate "Log in" %}</a>
           <a href="{% url 'account_signup' %}" class="rounded-full bg-leaf px-4 py-1.5 font-medium text-white transition hover:bg-leaf-deep">
-            Sign up
+            {% translate "Sign up" %}
           </a>
         {% endif %}
+        {% include 'partials/language_switch.html' %}
       </div>
     </nav>
   </header>

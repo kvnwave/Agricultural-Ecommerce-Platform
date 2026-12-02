@@ -2266,13 +2266,23 @@ class FollowTests(TestCase):
         self.assertContains(response, "0 followers")
 
     def test_the_button_sends_the_state_and_the_tab(self):
+        import re
+
         self.client.force_login(self.buyer)
 
         response = self.client.get(self.shopfront, {"tab": "reviews"})
 
-        self.assertContains(response, 'name="follow" value="1"')
-        self.assertContains(response, 'name="tab" value="reviews"')
-        self.assertNotContains(response, 'name="next"')
+        # The header's language form also carries a `next`; scope this to the
+        # follow form itself.
+        forms = re.findall(
+            r"<form\b.*?</form>", response.content.decode(), re.S
+        )
+        follow_form = next(
+            form for form in forms if 'name="follow"' in form
+        )
+        self.assertIn('name="follow" value="1"', follow_form)
+        self.assertIn('name="tab" value="reviews"', follow_form)
+        self.assertNotIn('name="next"', follow_form)
 
     def test_following_twice_leaves_one_follow(self):
         self.client.force_login(self.buyer)

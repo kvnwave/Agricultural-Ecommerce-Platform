@@ -105,6 +105,16 @@ python manage.py runserver
 Open `http://127.0.0.1:8000/`. Admin is at `/control-panel/` by default; the
 path is configurable with `DJANGO_ADMIN_PATH`.
 
+### Compile translations
+
+The development machines do not ship gettext. Edit the catalog, then build it:
+
+```bash
+.venv/bin/python scripts/compile_po.py locale/fil/LC_MESSAGES/django.po locale/fil/LC_MESSAGES/django.mo
+```
+
+Commit both the `.po` and the `.mo`.
+
 ### Test and check
 
 ```bash
@@ -265,6 +275,8 @@ must live under `templates/` and extend `base.html`.
 | `notifications/email/listing_expiring.txt` / `.html` | Delivery command | Listing-expiry reminder email; text part plus HTML alternative |
 | `notifications/email/price_change.txt` / `.html` | Delivery command | Market-price-change email to a farmer with a paid listing |
 | `notifications/email/saved_search.txt` / `.html` | Delivery command | Saved-search match email to the visitor who saved it |
+| `partials/language_switch.html` | Both shells | One POST button offering the other language |
+| `locale/fil/LC_MESSAGES/django.po` / `.mo` | `compile_po.py` | Filipino catalog; edit the `.po`, then compile it |
 | `listings/saved_searches.html` | `saved_searches` | Create form plus the signed-in visitor's alerts and remove buttons |
 | `email/base_email.html` | Every email with an HTML part | Shared shell: brand bar, card, blocks `headline`, `lead`, `cta`, `fallback`, `footer` |
 | `email/_button.html` | Emails with a call to action | Green pill button; expects `url` and `label` |
@@ -687,6 +699,7 @@ one-off notice.
 | `/chat/<uuid>/offer/` | `chat_offer_create` | POST | Buyer participant | Redirects to `chat_thread` |
 | `/chat/<uuid>/offer/<offer-uuid>/respond/` | `chat_offer_respond` | POST | Farmer participant | Redirects to `chat_thread` |
 | `/notifications/` | `notifications` | GET | Signed in | `notifications/notifications.html` |
+| `/i18n/setlang/` | `set_language` | POST | Public | Redirects to `next` (or back) after setting the language |
 | `/listings/saved-searches/` | `saved_searches` | GET | Signed in | `listings/saved_searches.html` |
 | `/listings/saved-searches/new/` | `saved_search_create` | POST | Signed in | Redirects to `saved_searches`; invalid input re-renders the page |
 | `/listings/saved-searches/<int:pk>/delete/` | `saved_search_delete` | POST | Signed in, owner | Redirects to `saved_searches` |
@@ -695,6 +708,21 @@ one-off notice.
 
 allauth owns login, signup, logout, email verification, password reset, email
 management, and social login under `/accounts/`.
+
+### Language — `/i18n/setlang/`
+
+`LANGUAGES` is English (source) and Filipino, `LocaleMiddleware` reads the
+session/cookie, and `config.language.set_language` wraps Django's view: it
+sets the language as usual and, for a signed-in visitor, stores the choice on
+`Profile.language` so it follows them and so queued notification email can be
+rendered in it. An unknown language is ignored. Both shells show a single
+button for the other language (`partials/language_switch.html`).
+
+The catalog is `locale/fil/LC_MESSAGES/django.po`; development machines have
+no gettext, so `python scripts/compile_po.py <in.po> <out.mo>` builds the
+`.mo` with a small dependency-free writer. Commit both files. English copy
+lives in the templates; wrap it in `{% translate %}` (templates) or
+`gettext` (Python) before adding a catalog entry.
 
 ### Access behavior
 

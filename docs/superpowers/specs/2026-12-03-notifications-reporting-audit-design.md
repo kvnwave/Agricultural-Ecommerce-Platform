@@ -110,6 +110,19 @@ its reference panel (4 queries) and 29 ms for price history (4 queries).
 counts, so a change that makes a page scale with the catalogue fails the
 suite. These are single-request measurements, not a 500-user load test.
 
+### Language
+
+English is the source language; Filipino is a full translation target.
+`LANGUAGES` lists both, `LocaleMiddleware` reads the session/cookie, and the
+`/i18n/setlang/` POST sets it, also saving `Profile.language` for a signed-in
+visitor so the choice follows them and queued email can be rendered in it. Both
+shells show a button for the other language. The catalog is
+`locale/fil/LC_MESSAGES/django.po`, compiled by the dependency-free
+`scripts/compile_po.py` (the machines have no gettext); both files are
+committed. Commit 10 carries the switcher and the shared navigation; commit 11
+extends the catalog to the page copy, emails and staff headings. English copy
+stays in the templates inside `{% translate %}`.
+
 ### Price source and timestamp
 
 Every screen that shows the reference price also shows where it came from and

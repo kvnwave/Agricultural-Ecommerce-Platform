@@ -1,0 +1,52 @@
+# Filipino translation catalog.
+# Source language: English. Compile with scripts/compile_po.py.
+msgid ""
+msgstr "Content-Type: text/plain; charset=UTF-8\nLanguage: fil\n"
+
+msgid "Skip to content"
+msgstr "Lumaktaw sa nilalaman"
+
+msgid "Browse"
+msgstr "Mag-browse"
+
+msgid "Categories"
+msgstr "Mga kategorya"
+
+msgid "Saved"
+msgstr "Naka-save"
+
+msgid "Saved searches"
+msgstr "Mga naka-save na paghahanap"
+
+msgid "Messages"
+msgstr "Mga mensahe"
+
+msgid "Notifications"
+msgstr "Mga abiso"
+
+msgid "Staff"
+msgstr "Staff"
+
+msgid "Sell produce"
+msgstr "Magbenta ng ani"
+
+msgid "Start selling"
+msgstr "Magsimula nang magbenta"
+
+msgid "Profile"
+msgstr "Profile"
+
+msgid "Log out"
+msgstr "Mag-log out"
+
+msgid "Log in"
+msgstr "Mag-log in"
+
+msgid "Sign up"
+msgstr "Mag-sign up"
+
+msgid "English"
+msgstr "Ingles"
+
+msgid "Filipino"
+msgstr "Filipino"

@@ -1038,3 +1038,72 @@ class CapabilityTests(TestCase):
         )
         self.assertEqual(template.render(Context({"user": self.staff})), "yes")
         self.assertEqual(template.render(Context({"user": self.buyer})), "no")
+
+
+class LanguageSwitchTests(TestCase):
+    def test_switching_to_filipino_translates_the_navigation(self):
+        from django.urls import reverse
+
+        response = self.client.post(
+            reverse("set_language"),
+            {"language": "fil", "next": reverse("listings")},
+            follow=True,
+        )
+
+        self.assertContains(response, "Mag-browse")
+        self.assertContains(response, "Lumaktaw sa nilalaman")
+        self.assertContains(response, 'lang="fil"')
+
+    def test_switching_to_english_restores_the_source_copy(self):
+        from django.urls import reverse
+
+        self.client.post(
+            reverse("set_language"),
+            {"language": "fil", "next": reverse("listings")},
+        )
+        response = self.client.post(
+            reverse("set_language"),
+            {"language": "en", "next": reverse("listings")},
+            follow=True,
+        )
+
+        self.assertContains(response, "Browse")
+        self.assertContains(response, 'lang="en"')
+
+    def test_the_choice_is_saved_on_a_signed_in_profile(self):
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        user = get_user_model().objects.create_user(
+            "language-user",
+            email="language-user@example.com",
+            password="temporary-pass-1",
+        )
+        self.client.force_login(user)
+
+        self.client.post(
+            reverse("set_language"),
+            {"language": "fil", "next": reverse("listings")},
+        )
+
+        user.profile.refresh_from_db()
+        self.assertEqual(user.profile.language, "fil")
+
+    def test_an_unknown_language_is_ignored(self):
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        user = get_user_model().objects.create_user(
+            "language-bad",
+            email="language-bad@example.com",
+            password="temporary-pass-1",
+        )
+        self.client.force_login(user)
+
+        self.client.post(
+            reverse("set_language"),
+            {"language": "xx", "next": reverse("listings")},
+        )
+
+        user.profile.refresh_from_db()
+        self.assertEqual(user.profile.language, "en")

@@ -21,12 +21,14 @@ from django.urls import include, path
 from django.views.generic import TemplateView
 
 from accounts import views as accounts_views
+from config import language as language_views
 from config.csp import csp_report_view
 from config.health import health_check
 from notifications import views as notifications_views
 from staffpanel import views as staffpanel_views
 
 urlpatterns = [
+    path("i18n/setlang/", language_views.set_language, name="set_language"),
     # Temporary main page: a bare menu of links, no header or navigation.
     path(
         '',
