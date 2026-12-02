@@ -442,8 +442,10 @@ navigation, so they carry neither the skip link nor the `#main` target.
 
 Do not add a second header, navigation, or logout form. The navigation shows:
 
-- The **AgriCommerce** wordmark, linking to `/listings/`, so the site names
-  itself and a visitor can always return to the marketplace.
+- The brand slot links to `/listings/`, so a visitor can always return to the
+  marketplace. It currently renders the word `logo` as a placeholder, in the
+  header and in `partials/logo.html` on the auth pages; swap both when a logo
+  asset exists.
 - Browse and Categories for everyone. Categories opens
   `/categories/`, which is otherwise reachable only from a search result.
   (There is still no search box on the browse page; see the note under Browse.)
