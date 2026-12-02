@@ -114,17 +114,22 @@
           </div>
         {% endif %}
 
-        <p class="mt-2 text-sm text-ink/70">
+        <p class="mt-2 text-sm text-mute-strong">
           {% if listing.is_sold_out %}
             Sold out
           {% else %}
             Stock {{ listing.stock_quantity|floatformat:"-2" }} {{ listing.get_unit_display }}
           {% endif %}
-          {% if listing.bulk_order %}· Bulk orders welcome{% endif %}
+          {% if listing.bulk_order %}<span class="ml-1 rounded-full bg-mist px-2 py-0.5 text-xs font-medium text-ink/70">Bulk orders welcome</span>{% endif %}
         </p>
 
+        {# The readiness date is a fact about the batch, so it carries its own tinted row. #}
         {% if listing.available_on %}
-          <p class="mt-1 text-sm text-ink/70">
+          <p class="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-leaf/30 bg-leaf/10 px-2.5 py-1 text-sm font-medium text-leaf-deep">
+            <svg aria-hidden="true" class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="5" width="18" height="16" rx="2"/>
+              <path d="M8 3v4M16 3v4M3 11h18"/>
+            </svg>
             Available from {{ listing.available_on|date:"M j, Y" }}
           </p>
         {% endif %}
@@ -136,7 +141,8 @@
           </p>
         {% endif %}
 
-        <div class="mt-6 text-sm text-ink/80">
+        <h2 class="mt-6 text-h5 font-semibold text-ink">Description</h2>
+        <div class="mt-2 text-sm leading-relaxed text-ink/80">
           {{ listing.description|linebreaks }}
         </div>
 

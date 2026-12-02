@@ -102,3 +102,22 @@ agree." so it opens a line and still contains the asserted sentence.
   commit, then the full suite, `makemigrations --check --dry-run`, and
   `npm run build` with a clean `output.css` diff.
 - Live preview at 1280px and phone width; snapshot for the owner to review.
+
+## Revision: 2026-12-02 follow-up
+
+The owner reviewed the landed page and asked for three changes, each its own
+commit:
+
+1. **Footer gap.** The page's `py-8` stacked on the site footer's `mt-10`, so
+the detail page now ends at the seller footer (`pt-8 pb-0`) and only the site
+footer's own margin separates the two.
+2. **One column.** The two-column grid is gone: the photo, the details and the
+seller footer stack in a `max-w-3xl` column at every width, and the cover is a
+4:3 hero instead of a fixed 384px box. Long description lines were the reason
+to cap the measure rather than span the full `max-w-6xl` container.
+3. **Hierarchy below the price.** The description gets a `Description` heading
+and `leading-relaxed` body. The readiness date becomes a tinted row with a
+calendar icon, replacing a line that read like the stock note; the stock line
+is muted and `Bulk orders welcome` is a chip. The phrase
+`Available from <date>` stays one text run, because a test asserts it
+contiguously.
