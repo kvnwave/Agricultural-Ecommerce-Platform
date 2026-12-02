@@ -2101,6 +2101,24 @@ class ListingBrowseTests(TestCase):
         self.assertNotContains(response, self.archived.title)
         self.assertNotContains(response, expired.title)
 
+    def test_a_script_payload_is_escaped_on_the_card_and_the_detail_page(self):
+        payload = "<script>alert(1)</script>"
+        listing = self.make_listing(
+            f"{payload} tomatoes",
+            description=payload,
+        )
+
+        for url in (
+            reverse("listings"),
+            reverse("listing_detail", args=[listing.public_id]),
+        ):
+            response = self.client.get(url)
+
+            self.assertEqual(response.status_code, 200)
+            # The stored markup is rendered as text, never as an element.
+            self.assertNotContains(response, payload)
+            self.assertContains(response, "&lt;script&gt;alert(1)&lt;/script&gt;")
+
     def test_browse_card_shows_saved_state_for_the_liker(self):
         buyer = create_farmer("browse-liker")
         ListingLike.objects.create(user=buyer, listing=self.active)
