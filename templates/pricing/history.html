@@ -64,6 +64,8 @@
               <th class="px-4 py-2.5 font-medium">{% translate "Range" %}</th>
               <th class="px-4 py-2.5 font-medium">{% translate "Median" %}</th>
               <th class="px-4 py-2.5 font-medium">{% translate "Sample" %}</th>
+              <th class="px-4 py-2.5 font-medium">{% translate "Source" %}</th>
+              <th class="px-4 py-2.5 font-medium">{% translate "Recorded" %}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-mist">
@@ -73,6 +75,8 @@
                 <td class="px-4 py-2.5 text-ink/70">₱{{ row.low|floatformat:2 }}–₱{{ row.high|floatformat:2 }} / {{ row.unit }}</td>
                 <td class="px-4 py-2.5 font-medium text-ink">₱{{ row.median|floatformat:2 }}</td>
                 <td class="px-4 py-2.5 text-ink/70">{{ row.sample_size }}</td>
+                <td class="px-4 py-2.5 text-ink/70">Active paid listings</td>
+                <td class="px-4 py-2.5 text-ink/70">{{ row.computed_at|date:"M j, Y H:i" }}</td>
               </tr>
             {% endfor %}
           </tbody>

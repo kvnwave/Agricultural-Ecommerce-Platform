@@ -5,7 +5,7 @@
       ₱{{ reference.low|floatformat:2 }}–₱{{ reference.high|floatformat:2 }} / {{ reference.unit }}
     </p>
     <p class="mt-0.5 text-xs text-ink/70">
-      {{ reference.sample_size }} listings · updated {{ reference.trading_date|date:"M j, Y" }} · from the marketplace
+      {{ reference.sample_size }} listings · Source: active paid listings on this marketplace · recorded {{ reference.computed_at|date:"M j, Y H:i" }}
     </p>
     <a href="{% url 'reference_history' %}?category={{ category.slug }}&unit={{ reference.unit }}"
        class="mt-1 inline-block text-xs text-leaf-deep underline hover:text-leaf">Price history</a>
