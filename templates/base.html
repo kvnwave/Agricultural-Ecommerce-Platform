@@ -77,7 +77,11 @@
   </header>
   {% block content %}{% endblock %}
   <footer class="mt-10 border-t border-ink/10 bg-mist">
-    <div class="mx-auto flex max-w-6xl items-center justify-end px-4 py-4">
+    <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4">
+      <nav class="flex flex-wrap items-center gap-4 text-sm text-ink/70" aria-label="Legal">
+        <a href="{% url 'privacy_notice' %}" class="hover:text-ink">{% translate "Privacy" %}</a>
+        <a href="{% url 'privacy_notice' %}#security" class="hover:text-ink">{% translate "Security" %}</a>
+      </nav>
       {% include 'partials/language_switch.html' %}
     </div>
   </footer>

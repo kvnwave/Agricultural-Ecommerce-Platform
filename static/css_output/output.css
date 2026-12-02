@@ -629,6 +629,9 @@
   .scroll-mt-6 {
     scroll-margin-top: calc(var(--spacing) * 6);
   }
+  .scroll-mt-24 {
+    scroll-margin-top: calc(var(--spacing) * 24);
+  }
   .list-disc {
     list-style-type: disc;
   }
@@ -828,12 +831,6 @@
     border-color: color-mix(in srgb, #111111 10%, transparent);
     @supports (color: color-mix(in lab, red, red)) {
       border-color: color-mix(in oklab, var(--color-ink) 10%, transparent);
-    }
-  }
-  .border-ink\/20 {
-    border-color: color-mix(in srgb, #111111 20%, transparent);
-    @supports (color: color-mix(in lab, red, red)) {
-      border-color: color-mix(in oklab, var(--color-ink) 20%, transparent);
     }
   }
   .border-leaf {
@@ -1606,6 +1603,9 @@
   }
   .focus-visible\:outline-red-400:focus-visible {
     outline-color: var(--color-red-400);
+  }
+  .focus-visible\:outline-red-600:focus-visible {
+    outline-color: var(--color-red-600);
   }
   .focus-visible\:outline-white:focus-visible {
     outline-color: var(--color-white);

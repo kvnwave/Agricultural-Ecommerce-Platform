@@ -1591,6 +1591,18 @@ class LanguageSwitchPlacementTests(TestCase):
 
         self.assertEqual(html.count(reverse("set_language")), 1)
 
+    def test_footer_links_the_privacy_and_security_notices(self):
+        response = self.client.get(reverse("listings"))
+
+        html = response.content.decode()
+        footer = html.split("<footer", 1)[1].split("</footer>", 1)[0]
+
+        self.assertIn(">Privacy<", footer)
+        self.assertIn(">Security<", footer)
+        self.assertIn(
+            'href="{}#security"'.format(reverse("privacy_notice")), footer
+        )
+
 
 class TwoFactorTests(TestCase):
     password = "temporary-pass-1"
@@ -2874,6 +2886,18 @@ class PrivacyNoticeTests(TestCase):
 
         self.assertContains(response, reverse("privacy_notice"))
         self.assertContains(response, "privacy notice")
+
+    def test_the_notice_explains_how_the_account_is_protected(self):
+        response = self.client.get(reverse("privacy_notice"))
+
+        self.assertContains(response, 'id="security"')
+        for phrase in (
+            "lock it for 15 minutes",
+            "two-factor authenticator",
+            "HTTPS",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertContains(response, phrase)
 
 
 class DeleteAccountTests(TestCase):

@@ -223,7 +223,7 @@ must live under `templates/` and extend `base.html`.
 | `listings/categories.html` | `category_index` | Parent categories, expandable subcategories, client-side search |
 | `listings/category_detail.html` | `category_detail` | Shared category page: breadcrumb, title, product count, listing grid |
 | `listings/_listing_card.html` | Included by browse and saved pages | Expects `listing`; see "Browse and saved listing card" |
-| `listings/_card_menu.html` | Both listing cards | More options disclosure: View listing, Save/Remove save, Copy link, Report listing |
+| `listings/_card_menu.html` | Both listing cards | More options disclosure: View listing, Save/Remove save, Copy link, Report listing (red) |
 | `listings/listing_detail.html` | `listing_detail` | Detail, photos, like button |
 | `listings/_like_button.html` | htmx response from `listing_like_toggle` | Expects `listing`, `is_liked`; `compact=True` renders the round card heart |
 | `listings/liked_listings.html` | `liked_listings` | Saved page shell; the grid lives in `_saved_results.html` |
@@ -279,7 +279,7 @@ must live under `templates/` and extend `base.html`.
 | `notifications/email/listing_expiring.txt` / `.html` | Delivery command | Listing-expiry reminder email; text part plus HTML alternative |
 | `notifications/email/price_change.txt` / `.html` | Delivery command | Market-price-change email to a farmer with a paid listing |
 | `notifications/email/saved_search.txt` / `.html` | Delivery command | Saved-search match email to the visitor who saved it |
-| `partials/language_switch.html` | Both shells | One POST button offering the other language; marketplace footer and auth-card bottom strip |
+| `partials/language_switch.html` | Both shells | One green POST button offering the other language; marketplace footer and auth-card bottom strip |
 | `locale/fil/LC_MESSAGES/django.po` / `.mo` | `compile_po.py` | Filipino catalog; edit the `.po`, then compile it |
 | `listings/saved_searches.html` | `saved_searches` | Create form plus the signed-in visitor's alerts and remove buttons |
 | `email/base_email.html` | Every email with an HTML part | Shared shell: brand bar, card, blocks `headline`, `lead`, `cta`, `fallback`, `footer` |
@@ -287,7 +287,7 @@ must live under `templates/` and extend `base.html`.
 | `account/email/<name>_subject.txt`, `<name>_message.txt` / `.html` | allauth | Subjects and bodies for the six account emails |
 | `accounts/email/email_change_code`, `_confirm`, `_done` (`.txt` / `.html`) | `accounts/emails.py` | Sign-in code, confirm-new-address and address-changed mails |
 | `home.html` | `home` | Landing page: hero, how it works, sell-produce call to action |
-| `privacy.html` | `privacy_notice` | RA 10173 notice: what is collected, why, retention, owner choices; signup links it |
+| `privacy.html` | `privacy_notice` | RA 10173 notice: what is collected, why, retention, a Security section, owner choices; signup and the footer link it |
 | `bare.html` | Error pages (500), allauth shells | Minimal shell without navigation |
 
 ## Non-negotiable product decisions
@@ -590,8 +590,9 @@ Python scan.
 
 ### Base template and blocks
 
-`base.html` owns the header, main navigation, logout form, and messages. It
-exposes these blocks:
+`base.html` owns the header, main navigation, footer, logout form, and
+messages. The footer carries the Privacy and Security links and the language
+switch; no page adds a second footer. It exposes these blocks:
 
 - `title`
 - `extra_head`
@@ -888,7 +889,7 @@ Anatomy, top to bottom:
   The menu (`listings/_card_menu.html`) is a `<details>` disclosure: View
   listing, Save/Remove save (a normal POST with the state it wants, hidden for
   the listing's own farmer), Copy link (`static/js/card-menu.js` writes the
-  absolute URL to the clipboard), and Report listing for signed-in
+  absolute URL to the clipboard), and Report listing (red) for signed-in
   non-owners. The owner card gets View listing and Copy link. Both cover
   actions use the same 32px circle so the stack reads even, and the 4:3 box
   clips its photo in an inner layer so an open menu is never cut off. The
