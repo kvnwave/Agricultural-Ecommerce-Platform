@@ -25,6 +25,7 @@
                      class="text-sm font-semibold text-ink underline-offset-2 hover:underline">{{ report.subject_label }}</a>
                   <p class="mt-0.5 text-xs text-mute">
                     {{ report.get_kind_display }}
+                    · {{ report.get_reason_display }}
                     · filed by {{ report.reporter.profile.public_name|default:"a closed account" }}
                     · {{ report.created_at|date:"M j, Y" }}
                   </p>

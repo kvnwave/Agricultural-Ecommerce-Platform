@@ -59,12 +59,21 @@ class StaffAccountForm(forms.Form):
 
 
 class ReportForm(forms.ModelForm):
-    """One message box. The subject is fixed by the page the reporter came from."""
+    """One reason and one message. The subject comes from the page's URL."""
 
     class Meta:
         model = Report
-        fields = ("message",)
+        fields = ("reason", "message")
         widgets = {
+            "reason": forms.Select(
+                attrs={
+                    "class": (
+                        "mt-1.5 w-full rounded-xl border border-mist bg-paper "
+                        "px-3.5 py-2.5 text-sm text-ink focus:border-leaf "
+                        "focus:outline-none focus:ring-2 focus:ring-leaf/40"
+                    )
+                }
+            ),
             "message": forms.Textarea(
                 attrs={
                     "rows": 5,
@@ -73,7 +82,19 @@ class ReportForm(forms.ModelForm):
                 }
             ),
         }
-        labels = {"message": "What happened?"}
+        labels = {
+            "reason": "What kind of problem is it?",
+            "message": "What happened?",
+        }
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # The reason narrows the escalation, not the filing: a caller that posts
+        # only a message still files a general report.
+        self.fields["reason"].required = False
+
+    def clean_reason(self):
+        return self.cleaned_data.get("reason") or Report.Reason.OTHER
 
     def clean_message(self):
         message = (self.cleaned_data["message"] or "").strip()

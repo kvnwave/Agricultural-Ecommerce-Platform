@@ -612,6 +612,7 @@ one-off notice.
 | `/staff/users/<int:user_id>/role/` | `staff_user_role` | POST | Staff | Redirects to `staff_users` |
 | `/staff/reports/` | `staff_reports` | GET | Staff | `staffpanel/reports.html` |
 | `/staff/reports/<int:report_id>/` | `staff_report_detail` | GET | Staff | `staffpanel/report_detail.html` |
+| `/staff/reports/<int:report_id>/suspend/` | `staff_report_suspend` | POST | Staff | Redirects to `staff_report_detail` |
 | `/staff/reports/<int:report_id>/resolve/` | `staff_report_resolve` | POST | Staff | Redirects to `staff_reports` |
 | `/reports/new/` | `report_create` | GET, POST | Signed in | `staffpanel/report_form.html` |
 | `/staff/flags/<int:flag_id>/resolve/` | `staff_flag_resolve` | POST | Staff | Redirects to `staff_flags` |
@@ -1124,6 +1125,18 @@ both parties), the listing snapshot, the `ContactEvent`, every offer, and the
 newest 50 messages with the thread's total count. It is read-only evidence —
 settling still goes through `report_resolve` — and it never changes the order,
 the listing or an account.
+
+**A named reason escalates.** `Report.Reason` is `fraud`, `pricing`, `abuse` or
+`other`; the reporter form asks for it and defaults to `other`, so an old-style
+message-only report still files. Filing one of the three named kinds writes a
+`Notification` (`Kind.REPORT`) to **every active staff account**, pointing at
+the report page, and queues no email: staff already hold the queue. `other`
+writes nothing, so ordinary complaints stay quiet. `report_suspend` (POST,
+staff) suspends the account the report names — `reported_user`, else the
+listing's farmer — refusing your own account, a superuser and a second
+suspension on the same report, and records `suspended_user`/`suspended_at` on
+the report. Reinstating is the ordinary accounts action; nothing suspends
+automatically, because the SRS says "possible" suspension.
 
 ### Create listing — `/listings/new/`
 
@@ -1782,7 +1795,7 @@ production. Both files are removed after a delete commits.
 | --- | --- | --- |
 | `recipient` | FK `User` | Cascades with the user; `related_name="notifications"` |
 | `actor` | FK `User`, nullable | Who caused it; `SET_NULL` |
-| `kind` | `message`, `offer` | `Notification.Kind`; add choices with new events |
+| `kind` | `message`, `offer`, `listing_expiry`, `report` | `Notification.Kind`; add choices with new events |
 | `conversation` | FK `chat.Conversation`, nullable | `SET_NULL` |
 | `listing` | FK `Listing`, nullable | `SET_NULL` |
 | `title`, `body`, `url` | char | Snapshots, safe after renames or deletions |

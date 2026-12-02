@@ -278,6 +278,52 @@ def notify_listing_expiring(listing_id):
     return notification
 
 
+def notify_report_filed(report_id):
+    """Escalate a fraud, pricing or abuse report to every active staff member.
+
+    A report is a complaint, not a verdict, so this only puts it in front of
+    the people who can act on it — in the bell list, never an email, because
+    staff already hold the queue. A general report stays in the queue without
+    an alert; the SRS escalates only the three named kinds.
+    """
+
+    from django.contrib.auth import get_user_model
+
+    from staffpanel.models import Report
+
+    try:
+        report = Report.objects.select_related("listing").get(pk=report_id)
+    except Report.DoesNotExist:
+        return []
+
+    if report.reason == Report.Reason.OTHER:
+        return []
+
+    title = f"Report: {report.get_reason_display()}"
+    title = title[: Notification._meta.get_field("title").max_length]
+    body = report.subject_label
+    if report.message:
+        body = f"{body} — {preview(report.message)}"
+    body = body[: Notification._meta.get_field("body").max_length]
+    url = reverse("staff_report_detail", args=[report.pk])
+
+    recipients = get_user_model().objects.filter(
+        is_staff=True, is_active=True
+    )
+    return [
+        Notification.objects.create(
+            recipient=recipient,
+            actor=report.reporter,
+            kind=Notification.Kind.REPORT,
+            listing=report.listing,
+            title=title,
+            body=body,
+            url=url,
+        )
+        for recipient in recipients
+    ]
+
+
 def queue_email(notification, dedupe_key):
     """Queue one email unless the recipient opted out or one is already queued."""
 

@@ -24,6 +24,7 @@ from config.permissions import (
     has_capability,
 )
 from listings.models import Listing
+from notifications.services import notify_report_filed
 from orders.models import Order
 from pricing.services import category_medians, comparisons
 
@@ -295,6 +296,10 @@ def report_create(request):
             report.reported_user = reported_user
             report.order = order
             report.save()
+            # A named reason is the SRS's escalation trigger; a general report
+            # waits in the queue without ringing every staff bell.
+            if report.reason != Report.Reason.OTHER:
+                notify_report_filed(report.pk)
             messages.success(
                 request,
                 "Thanks — staff will review your report.",
@@ -377,7 +382,9 @@ def report_detail(request, report_id):
             "conversation": conversation,
             "contacts": contacts,
             "offers": offers,
-            "messages": messages,
+            # Not ``messages``: that name belongs to Django's flash messages,
+            # which base.html renders. Shadowing it hid every redirect notice.
+            "thread_messages": messages,
             "message_total": message_total,
         },
     )
@@ -433,6 +440,55 @@ def report_resolve(request, report_id):
         % (report.subject_label, report.get_status_display().lower()),
     )
     return redirect("staff_reports")
+
+
+@capability_required(MODERATE_LISTINGS)
+@require_POST
+def report_suspend(request, report_id):
+    """Suspend the account a report names, keeping it attached to the report.
+
+    Suspension is the SRS's "possible" outcome, so staff choose it; nothing
+    here fires automatically. Reinstating is the ordinary accounts action.
+    """
+
+    report = get_object_or_404(
+        Report.objects.select_related("reported_user", "listing__farmer"),
+        pk=report_id,
+    )
+    back = redirect("staff_report_detail", report_id=report.pk)
+    if not report.is_open:
+        messages.info(request, "That report was already settled.")
+        return back
+    if report.suspended_user_id:
+        messages.info(
+            request, "An account was already suspended from this report."
+        )
+        return back
+
+    account = report.reported_user or (
+        report.listing.farmer if report.listing else None
+    )
+    if account is None:
+        messages.error(request, "This report names no account to suspend.")
+        return back
+    if account.pk == request.user.pk:
+        messages.error(request, "You cannot suspend your own account.")
+        return back
+    if account.is_superuser:
+        messages.error(request, "Superusers cannot be suspended here.")
+        return back
+
+    account.is_active = False
+    account.save(update_fields=["is_active"])
+    report.suspended_user = account
+    report.suspended_at = timezone.now()
+    report.save(update_fields=["suspended_user", "suspended_at"])
+    messages.success(
+        request,
+        "%s is suspended pending investigation."
+        % account.profile.public_name,
+    )
+    return back
 
 
 @capability_required(MODERATE_LISTINGS)
