@@ -2169,6 +2169,62 @@ class ListingBrowseTests(TestCase):
 
         self.assertContains(response, "0 saves")
 
+    def test_browse_card_menu_offers_view_copy_and_a_save_link(self):
+        response = self.client.get(reverse("listings"))
+
+        html = response.content.decode()
+
+        self.assertIn('aria-label="More options for ', html)
+        self.assertIn("View listing", html)
+        self.assertIn("Copy link", html)
+        self.assertIn("Save listing", html)
+        self.assertNotIn("Report listing", html)
+        self.assertIn(
+            'data-copy-link="{}"'.format(
+                reverse("listing_detail", args=[self.active.public_id])
+            ),
+            html,
+        )
+
+    def test_card_menu_reports_a_listing_to_a_signed_in_non_owner(self):
+        buyer = create_farmer("card-menu-reporter")
+        self.client.force_login(buyer)
+
+        response = self.client.get(reverse("listings"))
+
+        self.assertContains(response, "Report listing")
+        self.assertContains(
+            response,
+            "{}?listing={}".format(
+                reverse("report_create"), self.active.public_id
+            ),
+        )
+
+    def test_card_menu_save_carries_the_state_it_wants(self):
+        buyer = create_farmer("card-menu-saver")
+        ListingLike.objects.create(user=buyer, listing=self.active)
+        self.client.force_login(buyer)
+
+        response = self.client.get(reverse("listings"))
+
+        self.assertContains(response, "Remove save")
+        self.assertContains(response, 'name="liked" value="0"')
+        self.assertContains(
+            response,
+            reverse("listing_like_toggle", args=[self.active.public_id]),
+        )
+
+    def test_owner_card_menu_omits_save_and_report(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(reverse("my_listings"))
+
+        self.assertContains(response, "More options for")
+        self.assertContains(response, "View listing")
+        self.assertContains(response, "Copy link")
+        self.assertNotContains(response, "Report listing")
+        self.assertNotContains(response, "Save listing")
+
     def test_search_matches_title_description_and_category(self):
         cases = (
             ("tomatoes", self.active.title),

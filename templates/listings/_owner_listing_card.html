@@ -3,45 +3,53 @@
   <article class="group flex h-full flex-col rounded-2xl bg-paper p-3 shadow-sm transition-shadow hover:shadow-md">
 
     {# ── Inset image — fixed 4:3 box, object-cover crops any aspect ratio ── #}
-    <div class="relative aspect-[4/3] overflow-hidden rounded-xl">
-      <a href="{% url 'listing_detail' listing.public_id %}" class="block h-full" tabindex="-1" aria-hidden="true">
-        {% with cover=listing.cover_image %}
-          {% if cover %}
-            <img
-              src="{% if cover.thumbnail %}{{ cover.thumbnail.url }}{% else %}{{ cover.image.url }}{% endif %}"
-              alt="{{ cover.alt_text|default:listing.title }}"
-              class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-            >
-          {% else %}
-            <div class="flex h-full w-full items-center justify-center bg-mist">
-              <svg class="h-10 w-10 text-mute/30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                <rect x="3" y="3" width="18" height="18" rx="2"/>
-                <circle cx="8.5" cy="8.5" r="1.5"/>
-                <path d="m21 15-5-5L5 21"/>
-              </svg>
-            </div>
-          {% endif %}
-        {% endwith %}
-      </a>
+    <div class="relative aspect-[4/3]">
+      {# The clipped layer keeps the photo and its banner inside the rounded corners. #}
+      <div class="absolute inset-0 overflow-hidden rounded-xl">
+        <a href="{% url 'listing_detail' listing.public_id %}" class="block h-full" tabindex="-1" aria-hidden="true">
+          {% with cover=listing.cover_image %}
+            {% if cover %}
+              <img
+                src="{% if cover.thumbnail %}{{ cover.thumbnail.url }}{% else %}{{ cover.image.url }}{% endif %}"
+                alt="{{ cover.alt_text|default:listing.title }}"
+                class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+              >
+            {% else %}
+              <div class="flex h-full w-full items-center justify-center bg-mist">
+                <svg class="h-10 w-10 text-mute/30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                  <rect x="3" y="3" width="18" height="18" rx="2"/>
+                  <circle cx="8.5" cy="8.5" r="1.5"/>
+                  <path d="m21 15-5-5L5 21"/>
+                </svg>
+              </div>
+            {% endif %}
+          {% endwith %}
+        </a>
 
-      {# Top-left: timestamp #}
-      <div class="pointer-events-none absolute left-2 top-2">
-        <span class="rounded-lg bg-black/40 px-2 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
+        {# Bottom banner: status + restock note. The dashboard keeps a solid bar so the status reads at a glance. #}
+        <div class="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 px-2 py-1 backdrop-blur-sm
+          {% if listing.status == 'active' %}bg-leaf/90{% else %}bg-ink/75{% endif %}">
+          <span class="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-white">
+            {{ listing.get_status_display }}
+          </span>
+          {% if listing.status_note %}
+            <span class="min-w-0 truncate rounded bg-restock px-1.5 text-[10px] font-medium leading-snug text-ink" title="{{ listing.status_note }}">
+              {{ listing.status_note }}
+            </span>
+          {% endif %}
+        </div>
+      </div>
+
+      {# Top-left: timestamp, bounded clear of the cover menu #}
+      <div class="pointer-events-none absolute left-2 right-12 top-2">
+        <span class="max-w-full truncate rounded-lg bg-black/40 px-2 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
           {{ listing.created_at|age_since }}
         </span>
       </div>
 
-      {# Bottom banner: status + restock note. The dashboard keeps a solid bar so the status reads at a glance. #}
-      <div class="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 px-2 py-1 backdrop-blur-sm
-        {% if listing.status == 'active' %}bg-leaf/90{% else %}bg-ink/75{% endif %}">
-        <span class="shrink-0 text-[10px] font-semibold uppercase tracking-wide text-white">
-          {{ listing.get_status_display }}
-        </span>
-        {% if listing.status_note %}
-          <span class="min-w-0 truncate rounded bg-restock px-1.5 text-[10px] font-medium leading-snug text-ink" title="{{ listing.status_note }}">
-            {{ listing.status_note }}
-          </span>
-        {% endif %}
+      {# Top-right: the card's More options menu #}
+      <div class="absolute right-2 top-2 flex flex-col items-end gap-1">
+        {% include 'listings/_card_menu.html' %}
       </div>
     </div>
 

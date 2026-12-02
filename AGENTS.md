@@ -203,6 +203,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `static/css_output/output.css` | Built CSS; committed and CI-checked |
 | `static/js/htmx.min.js` | Vendored htmx |
 | `static/js/listing-likes.js` | Live card save counts and saved-grid refresh |
+| `static/js/card-menu.js` | Card More options menu: closes on Escape/outside click, copies a listing link |
 | `static/js/flash.js` | Notification dismissal, auto-hide, and popups for failed htmx requests |
 | `static/js/security-dialogs.js` | Opens, focuses, and closes the Settings Email/Username/Password dialogs |
 | `static/js/profile-dialog.js` | Opens, focuses, and closes the edit-profile dialog; upgrades the server-rendered open dialog to a modal |
@@ -222,6 +223,7 @@ must live under `templates/` and extend `base.html`.
 | `listings/categories.html` | `category_index` | Parent categories, expandable subcategories, client-side search |
 | `listings/category_detail.html` | `category_detail` | Shared category page: breadcrumb, title, product count, listing grid |
 | `listings/_listing_card.html` | Included by browse and saved pages | Expects `listing`; see "Browse and saved listing card" |
+| `listings/_card_menu.html` | Both listing cards | More options disclosure: View listing, Save/Remove save, Copy link, Report listing |
 | `listings/listing_detail.html` | `listing_detail` | Detail, photos, like button |
 | `listings/_like_button.html` | htmx response from `listing_like_toggle` | Expects `listing`, `is_liked`; `compact=True` renders the round card heart |
 | `listings/liked_listings.html` | `liked_listings` | Saved page shell; the grid lives in `_saved_results.html` |
@@ -880,12 +882,16 @@ Anatomy, top to bottom:
   `focus-visible` outline (`outline-2 outline-offset-2 outline-white`) because
   a dark ring would vanish against a photo; the card image's hover zoom is
   switched off under `prefers-reduced-motion` (`motion-reduce:*`).
-- The save heart plus an inert three-dot "More options" button stacked in the
-  top-right corner. The dots have no action yet; they copy the reference
-  card design until a per-card menu exists. Both cover actions use the same
-  32px circle so the stack reads even. The save heart lives on the
-  image (the standard save placement on marketplace cards) so it is always
-  at the same spot above the card body.
+- The save heart plus the More options menu stacked in the top-right corner.
+  The menu (`listings/_card_menu.html`) is a `<details>` disclosure: View
+  listing, Save/Remove save (a normal POST with the state it wants, hidden for
+  the listing's own farmer), Copy link (`static/js/card-menu.js` writes the
+  absolute URL to the clipboard), and Report listing for signed-in
+  non-owners. The owner card gets View listing and Copy link. Both cover
+  actions use the same 32px circle so the stack reads even, and the 4:3 box
+  clips its photo in an inner layer so an open menu is never cut off. The
+  save heart lives on the image (the standard save placement on marketplace
+  cards) so it is always at the same spot above the card body.
 - A full-width banner across the bottom of the cover for a sold-out listing:
   a `Sold out` label with the restock `status_note` alongside it in the same
   strip. The strip has no background of its own: the `Sold out` label is white
