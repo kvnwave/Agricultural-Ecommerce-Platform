@@ -672,6 +672,9 @@ def user_unlock(request, user_id):
 
     account = get_object_or_404(User, pk=user_id)
     lockout.clear(account)
+    # allauth keeps its own per-email failed sign-in counter, so clearing the
+    # profile alone leaves the right password refused until that expires.
+    lockout.clear_provider_throttle(account, request)
     record_staff_action(
         request.user,
         AuditEntry.Action.ACCOUNT_UNLOCKED,

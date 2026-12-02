@@ -76,6 +76,45 @@ def register_failure(email):
         return profile
 
 
+def clear_provider_throttle(user, request=None):
+    """Drop allauth's per-email failed sign-in counter for this account.
+
+    The profile counters drive the marketplace lock, but allauth also counts
+    failed sign-ins per email under its own ``login_failed`` rate. A staff
+    unlock that resets only the profile leaves that counter at the limit, so
+    the correct password is still refused until the throttle expires. Only the
+    per-email rate is cleared: the per-IP rate counts every account behind one
+    address and must survive.
+    """
+
+    from django.core.cache import cache
+
+    from allauth.account.adapter import get_adapter
+    from allauth.core.internal import ratelimit
+
+    # The staff page passes its request so the key matches the one the
+    # sign-in attempt built (same site, same address); the password-reset
+    # path has no request and falls back to the configured site.
+    login_key = get_adapter()._get_login_attempts_cache_key(
+        request, email=user.email
+    )
+    for rate in ratelimit.get_rates(
+        app="allauth.account", action="login_failed"
+    ):
+        if rate.per != "key":
+            continue
+        cache_key = ratelimit.get_cache_key(
+            request,
+            app="allauth.account",
+            action="login_failed",
+            rate=rate,
+            key=login_key,
+        )
+        with ratelimit.cache_lock(cache_key) as locked:
+            if locked:
+                cache.delete(cache_key)
+
+
 def clear(user):
     """Remove the lock and its counters after a reset or a staff unlock."""
 

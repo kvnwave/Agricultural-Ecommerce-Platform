@@ -139,13 +139,16 @@
         <section class="space-y-4 px-5 py-6">
           <h2 class="text-sm font-semibold">Price</h2>
 
-          <div class="price-toggle relative grid grid-cols-2 gap-1 rounded-full border border-leaf/50 p-1{% if form.is_free.errors %} field-error{% endif %}">
-            <label for="{{ form.is_free.id_for_label }}" aria-hidden="true"
-                   class="for-sale z-10 cursor-pointer rounded-full px-4 py-1.5 text-center text-sm font-medium text-ink">For Sale</label>
-            <label for="{{ form.is_free.id_for_label }}"
-                   class="for-free z-10 cursor-pointer rounded-full px-4 py-1.5 text-center text-sm font-medium text-ink">For Free</label>
-            {{ form.is_free }}
-          </div>
+          {# Two exclusive choices: each label owns one radio, so a selected side is a no-op. #}
+          <fieldset class="price-toggle relative grid grid-cols-2 gap-1 rounded-full border border-leaf/50 p-1{% if form.is_free.errors %} field-error{% endif %}">
+            <legend class="sr-only">Price mode</legend>
+            {% for radio in form.is_free %}
+              <label class="z-10 cursor-pointer rounded-full px-4 py-1.5 text-center text-sm font-medium text-ink">
+                {{ radio.tag }}
+                <span>{{ radio.choice_label }}</span>
+              </label>
+            {% endfor %}
+          </fieldset>
           {% for error in form.is_free.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
 
           <div class="relative{% if form.price.errors %} field-error{% endif %}">
@@ -174,8 +177,11 @@
             {% for error in form.available_on.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
           </div>
 
-          {# What the same category and unit sold for, fetched only when one
-             of the two fields changes, so the farmer prices against it. #}
+          {# Django comments do not span lines; this one would render as body text. #}
+          {% comment %}
+            What the same category and unit sold for, fetched only when one of
+            the two fields changes, so the farmer prices against it.
+          {% endcomment %}
           <div id="reference-panel"
                hx-get="{% url 'reference_lookup' %}"
                hx-trigger="change from:#id_category, change from:#id_unit"
@@ -311,16 +317,23 @@
       if (!form) return;
 
       var price = document.getElementById('id_price');
-      var free = document.getElementById('id_is_free');
+      var freeInputs = form.querySelectorAll('input[name="is_free"]');
 
-      function syncFree() {
-        if (!price || !free) return;
-        price.disabled = free.checked;
-        price.parentElement.classList.toggle('hidden', free.checked);
+      function isFreeChosen() {
+        var chosen = form.querySelector('input[name="is_free"]:checked');
+        return !!chosen && chosen.value === 'True';
       }
 
-      if (price && free) {
-        free.addEventListener('change', syncFree);
+      function syncFree() {
+        if (!price) return;
+        price.disabled = isFreeChosen();
+        price.parentElement.classList.toggle('hidden', isFreeChosen());
+      }
+
+      if (price && freeInputs.length) {
+        Array.prototype.forEach.call(freeInputs, function (input) {
+          input.addEventListener('change', syncFree);
+        });
         syncFree();
       }
 

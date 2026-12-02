@@ -16,6 +16,23 @@ HISTORY_CAP_DAYS = 366
 HISTORY_PER_PAGE = 24
 
 
+def _category_from_request(request):
+    """The category named by ?category, by slug or by primary key.
+
+    The listing form's select posts the primary key, while links and the
+    history form use the slug. Accepting both keeps the panel working from
+    either, and an unknown value still reads as no choice at all.
+    """
+
+    value = (request.GET.get("category") or "").strip()
+    if not value:
+        return None
+    category = Category.objects.filter(slug=value).first()
+    if category is None and value.isdigit():
+        category = Category.objects.filter(pk=int(value)).first()
+    return category
+
+
 def reference_lookup(request):
     """The market reference under the listing form's category and unit.
 
@@ -24,8 +41,7 @@ def reference_lookup(request):
     the same prompt instead of a number.
     """
 
-    slug = (request.GET.get("category") or "").strip()
-    category = Category.objects.filter(slug=slug).first() if slug else None
+    category = _category_from_request(request)
     unit = request.GET.get("unit") or ""
     if unit not in Listing.Unit.values:
         unit = ""
@@ -54,10 +70,7 @@ def reference_history(request):
     wrote, so a past day is visible but never edited from here.
     """
 
-    slug = (request.GET.get("category") or "").strip()
-    category = (
-        Category.objects.filter(slug=slug).first() if slug else None
-    )
+    category = _category_from_request(request)
     unit = request.GET.get("unit") or ""
     if unit not in Listing.Unit.values:
         unit = ""

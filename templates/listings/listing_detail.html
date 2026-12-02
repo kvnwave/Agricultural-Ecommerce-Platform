@@ -104,6 +104,12 @@
                  class="mt-1 inline-block text-xs text-leaf-deep underline hover:text-leaf">Price history</a>
             {% endif %}
           </div>
+        {% elif has_commodity %}
+          <div class="mt-3 rounded-xl border border-mist bg-paper px-3 py-2">
+            <p class="text-xs text-mute">
+              Not enough recent prices yet: fewer than {{ min_sample }} active paid listings for this commodity. No market reference is published.
+            </p>
+          </div>
         {% endif %}
 
         <p class="mt-2 text-sm text-ink/70">

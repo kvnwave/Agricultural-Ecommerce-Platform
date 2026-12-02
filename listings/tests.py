@@ -1338,6 +1338,38 @@ class ListingViewTests(TestCase):
         data.update(overrides)
         return data
 
+    def test_the_price_mode_is_two_exclusive_choices(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(reverse("listing_create"))
+        html = response.content.decode()
+
+        # For Sale and For Free are alternatives, not two labels that both
+        # toggle one checkbox (clicking For Sale used to switch to For Free).
+        self.assertEqual(html.count('type="radio" name="is_free"'), 2)
+        self.assertIn('value="False"', html)
+        self.assertIn('value="True"', html)
+        self.assertNotIn('type="checkbox" name="is_free"', html)
+
+    def test_choosing_for_sale_keeps_the_listing_paid(self):
+        form = ListingForm(
+            data=self.valid_data(is_free="False"),
+            files={"images": [uploaded_image()]},
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+        self.assertFalse(form.cleaned_data["is_free"])
+
+    def test_the_reference_hook_does_not_print_its_comment(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(reverse("listing_create"))
+
+        self.assertNotContains(
+            response, "What the same category and unit sold for"
+        )
+        self.assertNotContains(response, "Two exclusive choices")
+
     def test_create_requires_login(self):
         response = self.client.get(reverse("listing_create"))
 

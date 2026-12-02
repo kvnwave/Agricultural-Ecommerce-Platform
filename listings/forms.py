@@ -212,6 +212,15 @@ class ListingForm(forms.ModelForm):
         condition = self.fields["condition"]
         condition.widget = forms.RadioSelect(choices=condition.choices)
 
+        # For Sale / For Free is one choice between two states, not a single
+        # checkbox with two labels. As a checkbox, clicking the selected
+        # "For Sale" label toggled the field and silently made the listing
+        # free. The two radios keep the field name and the "on" value, so the
+        # POST contract and the free/paid database rule are unchanged.
+        self.fields["is_free"].widget = forms.RadioSelect(
+            choices=[(False, "For Sale"), (True, "For Free")]
+        )
+
         # The idle sweep owns expiry, so the form never offers it. An expired
         # row opens as active: a successful save puts it back on the market.
         self.fields["status"].choices = [

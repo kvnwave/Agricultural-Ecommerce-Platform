@@ -3036,6 +3036,47 @@ class LoginLockoutTests(TestCase):
         self.assertFalse(self.user.profile.is_locked)
         self.assertEqual(self.user.profile.failed_login_count, 0)
 
+    @override_settings(
+        STAFF_MFA_REQUIRED=False,
+        ACCOUNT_RATE_LIMITS={"login_failed": "10/m/ip,5/5m/key"},
+    )
+    def test_staff_unlock_also_lifts_the_provider_sign_in_throttle(self):
+        from django.core.cache import cache
+        from django.urls import reverse
+
+        from accounts.models import User
+
+        from allauth.account.models import EmailAddress
+
+        cache.clear()
+        staff = User.objects.create_user(
+            "throttle-staff",
+            email="throttle-staff@example.com",
+            password="temporary-pass-1",
+            is_staff=True,
+        )
+        EmailAddress.objects.create(
+            user=staff,
+            email=staff.email,
+            verified=True,
+            primary=True,
+        )
+        for _ in range(5):
+            self.attempt("wrong-pass")
+        self.client.force_login(staff)
+
+        response = self.client.post(
+            reverse("staff_user_unlock", args=[self.user.pk])
+        )
+
+        self.assertEqual(response.status_code, 302)
+        # allauth separately throttles failed sign-ins per email. An unlock
+        # that leaves that counter behind still refuses the right password.
+        self.client.logout()
+        response = self.attempt("correct-pass-1")
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("_auth_user_id", self.client.session)
+
     def test_a_failure_after_timeout_starts_a_new_count(self):
         from datetime import timedelta
 
