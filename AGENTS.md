@@ -277,7 +277,7 @@ must live under `templates/` and extend `base.html`.
 | `notifications/email/listing_expiring.txt` / `.html` | Delivery command | Listing-expiry reminder email; text part plus HTML alternative |
 | `notifications/email/price_change.txt` / `.html` | Delivery command | Market-price-change email to a farmer with a paid listing |
 | `notifications/email/saved_search.txt` / `.html` | Delivery command | Saved-search match email to the visitor who saved it |
-| `partials/language_switch.html` | Both shells | One POST button offering the other language |
+| `partials/language_switch.html` | Both shells | One POST button offering the other language; marketplace footer and auth-card bottom strip |
 | `locale/fil/LC_MESSAGES/django.po` / `.mo` | `compile_po.py` | Filipino catalog; edit the `.po`, then compile it |
 | `listings/saved_searches.html` | `saved_searches` | Create form plus the signed-in visitor's alerts and remove buttons |
 | `email/base_email.html` | Every email with an HTML part | Shared shell: brand bar, card, blocks `headline`, `lead`, `cta`, `fallback`, `footer` |
@@ -750,8 +750,10 @@ management, and social login under `/accounts/`.
 session/cookie, and `config.language.set_language` wraps Django's view: it
 sets the language as usual and, for a signed-in visitor, stores the choice on
 `Profile.language` so it follows them and so queued notification email can be
-rendered in it. An unknown language is ignored. Both shells show a single
-button for the other language (`partials/language_switch.html`).
+rendered in it. An unknown language is ignored. Each shell shows one button
+for the other language (`partials/language_switch.html`): the marketplace
+shell puts it in the site footer, and the auth shell puts it in a strip at the
+bottom of its card. It is not in the header nav.
 
 The catalog is `locale/fil/LC_MESSAGES/django.po`; development machines have
 no gettext, so `python scripts/compile_po.py <in.po> <out.mo>` builds the

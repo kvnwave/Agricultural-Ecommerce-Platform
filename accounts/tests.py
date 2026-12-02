@@ -1570,6 +1570,28 @@ class BaseNavigationTests(TestCase):
         self.assertContains(response, "Log out")
 
 
+class LanguageSwitchPlacementTests(TestCase):
+    """The switch belongs at the footer, not in the header nav."""
+
+    def test_marketplace_shell_puts_the_switch_in_the_footer(self):
+        response = self.client.get(reverse("listings"))
+
+        html = response.content.decode()
+        nav = html.split("<nav", 1)[1].split("</nav>", 1)[0]
+        footer = html.split("<footer", 1)[1].split("</footer>", 1)[0]
+
+        self.assertEqual(html.count(reverse("set_language")), 1)
+        self.assertNotIn(reverse("set_language"), nav)
+        self.assertIn(reverse("set_language"), footer)
+
+    def test_auth_shell_renders_a_single_switch(self):
+        response = self.client.get(reverse("account_login"))
+
+        html = response.content.decode()
+
+        self.assertEqual(html.count(reverse("set_language")), 1)
+
+
 class TwoFactorTests(TestCase):
     password = "temporary-pass-1"
 

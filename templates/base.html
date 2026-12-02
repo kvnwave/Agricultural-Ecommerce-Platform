@@ -71,11 +71,15 @@
             {% translate "Sign up" %}
           </a>
         {% endif %}
-        {% include 'partials/language_switch.html' %}
       </div>
     </nav>
   </header>
   {% block content %}{% endblock %}
+  <footer class="mt-10 border-t border-ink/10 bg-mist">
+    <div class="mx-auto flex max-w-6xl items-center justify-end px-4 py-4">
+      {% include 'partials/language_switch.html' %}
+    </div>
+  </footer>
   {% block extra_body %}{% endblock %}
 </body>
 </html>
