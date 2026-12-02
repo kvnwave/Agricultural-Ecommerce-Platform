@@ -405,6 +405,17 @@ class HistoryTests(TestCase):
         self.assertEqual(len(rows), 3)
         self.assertEqual(rows[0].trading_date, timezone.localdate())
 
+    def test_the_page_names_the_source_and_the_trading_day(self):
+        response = self.client.get(self.url, self.params)
+
+        self.assertContains(
+            response, "Source: active paid listings on this marketplace."
+        )
+        self.assertContains(response, "One row per trading")
+        self.assertContains(
+            response, timezone.localdate().strftime("%b %-d, %Y")
+        )
+
     def test_the_range_filters_the_rows(self):
         today = timezone.localdate()
 

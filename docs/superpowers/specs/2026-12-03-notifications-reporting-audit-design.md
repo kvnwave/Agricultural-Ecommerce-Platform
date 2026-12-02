@@ -109,3 +109,12 @@ its reference panel (4 queries) and 29 ms for price history (4 queries).
 `PerformanceBudgetTests` asserts both the wall-clock bounds and the query
 counts, so a change that makes a page scale with the catalogue fails the
 suite. These are single-request measurements, not a 500-user load test.
+
+### Price source and timestamp
+
+Every screen that shows the reference price also shows where it came from and
+which trading day it describes: the listing detail panel and the reusable
+reference panel show the sample size, the trading date and "from the
+marketplace"; the history page names the source in its introduction and dates
+every row; the staff price page names each external source and its date. No
+screen that does not show a reference price gains a source line.

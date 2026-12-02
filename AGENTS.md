@@ -445,6 +445,11 @@ category median reads the same `median_price` helper through
 - A moved daily median is pushed, not just displayed: `notify_price_changes`
   tells each farmer with an active paid listing in that commodity and unit
   once per day (see Notifications below).
+- Every screen that shows a reference price also names its source and its
+  trading day: the listing panel and the reference panel say how many listings
+  the row was measured from, the trading date and "from the marketplace"; the
+  history page says the source in its introduction and dates every row; the
+  staff price page adds each external row's source and date.
 
 ### Reviews and follows
 
