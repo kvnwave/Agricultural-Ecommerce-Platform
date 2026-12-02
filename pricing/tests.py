@@ -10,7 +10,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import IntegrityError
 from django.db.models import ProtectedError
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -22,14 +22,22 @@ from .models import ExternalPrice, ReferencePrice
 from .services import MIN_SAMPLE, SAMPLE_DAYS, category_medians, snapshot
 
 
-def make_farmer(username="price-farmer"):
+def make_user(username, role):
     user = User.objects.create_user(
         username=username,
         email=f"{username}@example.com",
         password="temporary-pass-1",
     )
-    user.profile.set_role(Profile.Role.FARMER)
+    user.profile.set_role(role)
     return user
+
+
+def make_farmer(username="price-farmer"):
+    return make_user(username, Profile.Role.FARMER)
+
+
+def make_officer(username="price-officer"):
+    return make_user(username, Profile.Role.MARKET_OFFICER)
 
 
 def make_listing(
@@ -617,3 +625,65 @@ class ExternalPriceCommandTests(TestCase):
 
         with self.assertRaises(CommandError):
             self.run_command(path)
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class StaffPriceComparisonTests(TestCase):
+    def setUp(self):
+        self.officer = make_officer()
+        self.staff = make_farmer("compare-staff")
+        self.staff.is_staff = True
+        self.staff.save(update_fields=["is_staff"])
+        self.buyer = make_user("compare-buyer", Profile.Role.BUYER)
+        self.farmer = make_farmer("compare-farmer")
+        self.category = Category.objects.create(name="Compare Produce")
+        for _ in range(MIN_SAMPLE):
+            make_listing(self.farmer, self.category)
+        snapshot()
+        self.url = reverse("staff_prices")
+
+    def publish(self, price=Decimal("80.00")):
+        ExternalPrice.objects.create(
+            source="Department of Agriculture",
+            category=self.category,
+            unit=Listing.Unit.KILOGRAM,
+            price_date=timezone.localdate(),
+            price=price,
+        )
+
+    def test_the_officer_sees_both_prices_and_the_difference(self):
+        self.publish()
+        self.client.force_login(self.officer)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Compare Produce")
+        self.assertContains(response, "₱100.00")
+        self.assertContains(response, "₱80.00")
+        self.assertContains(response, "25.00%")
+
+    def test_a_commodity_without_a_published_price_is_listed(self):
+        self.client.force_login(self.officer)
+
+        response = self.client.get(self.url)
+
+        self.assertContains(response, "No published price")
+        self.assertContains(response, "without a published price")
+        self.assertEqual(response.context["missing_count"], 1)
+        self.assertEqual(response.context["covered_count"], 0)
+
+    def test_a_buyer_never_sees_the_page(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("admin:login"), response.url)
+
+    def test_the_monitor_links_to_the_page(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(reverse("staff_monitor"))
+
+        self.assertContains(response, self.url)

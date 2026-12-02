@@ -23,7 +23,7 @@ from config.permissions import (
 )
 from listings.models import Listing
 from orders.models import Order
-from pricing.services import category_medians
+from pricing.services import category_medians, comparisons
 
 from .forms import ReportForm, StaffAccountForm
 from .models import PriceFlag, Report
@@ -482,6 +482,29 @@ def user_role(request, user_id):
         "%s is now a %s." % (profile.public_name, profile.get_role_display().lower()),
     )
     return redirect("staff_users")
+
+
+@capability_required(MANAGE_MARKET_DATA)
+def prices(request):
+    """The marketplace's price beside the published one, per commodity.
+
+    Read-only: the marketplace figure comes from the daily snapshot, the
+    external figure from the imported file, and this page only compares them.
+    A commodity with nothing published is listed too, so a gap is visible.
+    """
+
+    compared = comparisons()
+    covered = [row for row in compared if row["external"] is not None]
+
+    return render(
+        request,
+        "staffpanel/prices.html",
+        {
+            "comparisons": compared,
+            "covered_count": len(covered),
+            "missing_count": len(compared) - len(covered),
+        },
+    )
 
 
 @capability_required(MANAGE_MARKET_DATA)

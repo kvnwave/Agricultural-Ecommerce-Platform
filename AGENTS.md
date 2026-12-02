@@ -216,6 +216,7 @@ must live under `templates/` and extend `base.html`.
 | `listings/my_listings.html` | `my_listings` | Farmer dashboard; still the post-create/edit/delete landing page |
 | `orders/sales.html` | `farmer_sales` | Sales: income, deal counts and the accepted-offer history |
 | `staffpanel/monitor.html` | `staff_monitor` | Staff monitoring: totals, price outliers, latest listings and deals |
+| `staffpanel/prices.html` | `staff_prices` | Staff comparison: the marketplace's price beside the imported published price, per commodity |
 | `staffpanel/flags.html` | `staff_flags` | Pricing queue: open flags with Clear/Actioned, then recently settled |
 | `staffpanel/reports.html` | `staff_reports` | Complaint queue: open reports with Resolved/Dismissed, then recently settled |
 | `staffpanel/users.html` | `staff_users` | Accounts: search and role/status filters, role switch and suspend/reinstate |
@@ -576,6 +577,7 @@ one-off notice.
 | `/orders/` | `buyer_orders` | GET | Signed in | Redirects to `profile?tab=orders` |
 | `/orders/sales/` | `farmer_sales` | GET | Farmer | `orders/sales.html` |
 | `/staff/monitor/` | `staff_monitor` | GET | Staff | `staffpanel/monitor.html` |
+| `/staff/prices/` | `staff_prices` | GET | Market data | `staffpanel/prices.html` |
 | `/staff/flags/` | `staff_flags` | GET | Staff | `staffpanel/flags.html` |
 | `/staff/analytics/` | `staff_analytics` | GET | Staff | `staffpanel/analytics.html` |
 | `/staff/users/` | `staff_users` | GET | Staff | `staffpanel/users.html` |

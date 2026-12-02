@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from listings.models import Listing
 
-from .models import ReferencePrice
+from .models import ExternalPrice, ReferencePrice
 
 # Asking prices older than this are no longer the market a farmer sees today.
 SAMPLE_DAYS = 30
@@ -136,3 +136,49 @@ def history(category, unit, since=None, until=None):
     if until is not None:
         rows = rows.filter(trading_date__lte=until)
     return rows.order_by("-trading_date", "-id")
+
+
+def comparisons():
+    """Each commodity's latest reference against the published external price.
+
+    The two numbers only compare when they describe the same market, so the
+    external row is the newest one on or before the reference's day. A
+    commodity with no published row still appears, marked as missing rather
+    than dropped from the page.
+    """
+
+    rows = ReferencePrice.objects.select_related("category").order_by(
+        "category__name",
+        "unit",
+        "-trading_date",
+        "-id",
+    )
+    latest = {}
+    for row in rows:
+        latest.setdefault((row.category_id, row.unit), row)
+
+    result = []
+    for (category_id, unit), reference in latest.items():
+        external = (
+            ExternalPrice.objects.filter(
+                category_id=category_id,
+                unit=unit,
+                price_date__lte=reference.trading_date,
+            )
+            .order_by("-price_date", "-id")
+            .first()
+        )
+        variance = None
+        if external is not None:
+            variance = (
+                (reference.median - external.price) / external.price * 100
+            ).quantize(CENT)
+        result.append(
+            {
+                "reference": reference,
+                "external": external,
+                "variance": variance,
+            }
+        )
+    result.sort(key=lambda row: row["reference"].category.name.lower())
+    return result
