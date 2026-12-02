@@ -47,7 +47,7 @@ buyers browse and save them.
 | Reviews (accepted-offer ratings) and farmer follows | Done |
 | Marketplace frontend templates | Present and passing |
 | Buyer/farmer chat (Channels WebSocket) | Done |
-| Notifications (in-app + email outbox) | Backend done; SMS deferred |
+| Notifications (in-app + email outbox) | Done, including market-price notices; SMS deferred |
 
 ### Stack
 
@@ -179,10 +179,11 @@ Use `python manage.py createsuperuser` for staff access.
 | `listings/demo_photos.py` | Product photo for a seed listing: the lead image of the produce's Wikipedia article, its licence recorded, with a drawn card as the fallback |
 | `listings/data/demo_photo_credits.json` | Attribution for every Commons file the seed commands stored (author, licence, file page) |
 | `chat/` | Conversations, messages, the contact log, WebSocket consumer, inbox and thread views |
-| `notifications/` | In-app notifications, email outbox, and delivery command |
+| `notifications/` | In-app notifications, email outbox, delivery command, and the market-price notice command |
 | `orders/` | The deal recorded when a farmer accepts an offer: snapshot of amount, unit, parties and listing title |
 | `pricing/` | The marketplace's own reference price per commodity: one daily snapshot of the median asking price and its middle half |
 | `pricing/management/commands/snapshot_reference_prices.py` | Writes one reference price row per commodity per trading day; idempotent, and `--date` backfills a missed day |
+| `notifications/management/commands/notify_price_changes.py` | After the snapshot, tells farmers with an active paid listing that their commodity's median moved; `--date`, `--dry-run` |
 | `pricing/management/commands/import_external_prices.py` | Imports an outside price file (`category,unit,date,price`); a re-import corrects the same source, commodity and day |
 | `staffpanel/` | Staff-only monitoring of listings, prices and deals, plus the `PriceFlag` pricing queue and the `Report` complaint queue |
 | `reviews/` | Ratings tied to an accepted offer; `Follow` itself lives in `accounts/` |
@@ -260,6 +261,7 @@ must live under `templates/` and extend `base.html`.
 | `notifications/email/new_message.txt` / `.html` | Delivery command | New-message email; text part plus HTML alternative |
 | `notifications/email/new_offer.txt` / `.html` | Delivery command | New-offer email; text part plus HTML alternative |
 | `notifications/email/listing_expiring.txt` / `.html` | Delivery command | Listing-expiry reminder email; text part plus HTML alternative |
+| `notifications/email/price_change.txt` / `.html` | Delivery command | Market-price-change email to a farmer with a paid listing |
 | `email/base_email.html` | Every email with an HTML part | Shared shell: brand bar, card, blocks `headline`, `lead`, `cta`, `fallback`, `footer` |
 | `email/_button.html` | Emails with a call to action | Green pill button; expects `url` and `label` |
 | `account/email/<name>_subject.txt`, `<name>_message.txt` / `.html` | allauth | Subjects and bodies for the six account emails |
@@ -436,6 +438,9 @@ category median reads the same `median_price` helper through
   last 30 days, a backwards range is swapped, and a longer range is cut to
   366 days so one request cannot walk the whole log. Both reference panels
   link to it for the commodity they show.
+- A moved daily median is pushed, not just displayed: `notify_price_changes`
+  tells each farmer with an active paid listing in that commodity and unit
+  once per day (see Notifications below).
 
 ### Reviews and follows
 
@@ -1527,6 +1532,19 @@ only for signed-in users.
 Opening the page marks the notifications it shows read in one `update()`,
 matching the chat thread's "opening marks read" behavior. Other pages and
 other users' rows are untouched.
+
+### Market-price change notices
+
+`python manage.py notify_price_changes` (run after
+`snapshot_reference_prices` for the same trading day) compares each
+commodity/unit row with the previous trading day. When the median moved, every
+farmer with an **active, paid** listing in that commodity and unit gets one
+in-app notice and one queued email; a free-only farmer has no price to watch
+and is skipped, as is an inactive account. The notice names the old and new
+median, the unit and the direction, and links to the history filtered to that
+day, which is also what makes a repeat run (or a backfill of a day already
+announced) idempotent. An unchanged median writes nothing. `--date` selects
+the trading day; `--dry-run` reports the moved commodities without writing.
 
 New messages create one `Notification` per message for the recipient (never
 the sender), plus at most one queued email per conversation per 10 minutes;

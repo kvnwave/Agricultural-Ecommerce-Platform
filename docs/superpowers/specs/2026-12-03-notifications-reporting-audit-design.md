@@ -1,0 +1,50 @@
+# SRS 5–7 — Notifications, reporting, and audit design
+
+Branch: `system/notifications-reporting-audit`.
+
+This record follows the SRS's own section numbers (5, 6, 7) and the decisions
+taken before the work started. Each section lists what the product must do and
+the rules the implementation holds to.
+
+## Decisions taken before the build
+
+| Question | Decision |
+| --- | --- |
+| How fast the current market price appears | 10 seconds under normal load |
+| "500 users … response time beyond 3 seconds" | Read as "within 3 seconds per action" |
+| Search and filter speed | No fixed number in the SRS; state what is achievable in the commit description |
+| Buyer notice for a saved search | Build the whole saved-search feature |
+| Per-admin commodity report | Build it |
+| Crossed-out clause in the admin action log | Ignored |
+| Where the price source and timestamp appear | Only the screens that show the reference price |
+| Audit log retention | Kept forever |
+| SRS numbering | The SRS's own numbers: 5, 6, 7 |
+| Farmer price-change notice recipients | Farmers with an active, paid listing in that commodity and unit |
+| Price-change comparison | The previous trading day's median |
+| Failed sign-ins before lockout | 5 |
+| Lockout duration | 15 minutes |
+| Unlocking a locked account | Times out, password reset, or staff unlock |
+| Filipino support | All pages, emails, and staff headings |
+| Commit order and checks | Commits 1–19 in order, full checks after each |
+| Publishing | Nothing is pushed |
+
+## SRS 5 — Notifications
+
+### A moved market price reaches the farmers selling it
+
+After the daily snapshot, `notify_price_changes` compares each commodity/unit
+row with the previous trading day. A moved median creates one notification for
+each farmer with an active, paid listing in that commodity and unit:
+
+- the title names the commodity;
+- the body shows the old and new median, the unit, and the direction;
+- the link opens the price history filtered to that trading day;
+- the same day is never announced twice to the same farmer, including when the
+  command is re-run or a missed day is backfilled;
+- free-only and inactive farmers get nothing;
+- email respects the profile toggle, and the queued delivery uses a
+  per-farmer, per-commodity, per-day dedupe key.
+
+An unchanged median, or a first day with nothing to compare, writes nothing.
+The command supports `--date` and `--dry-run` and runs after
+`snapshot_reference_prices` for the same day.

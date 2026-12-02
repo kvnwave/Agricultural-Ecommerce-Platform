@@ -29,6 +29,7 @@ MAX_DELIVERY_ATTEMPTS = 3
 EMAIL_TEMPLATE = "notifications/email/new_message.txt"
 OFFER_EMAIL_TEMPLATE = "notifications/email/new_offer.txt"
 EXPIRY_EMAIL_TEMPLATE = "notifications/email/listing_expiring.txt"
+PRICE_CHANGE_EMAIL_TEMPLATE = "notifications/email/price_change.txt"
 
 
 def send_mail(
@@ -278,6 +279,111 @@ def notify_listing_expiring(listing_id):
     return notification
 
 
+def price_movement(category_id, unit, trading_date):
+    """The day's row and the one before it, only when the median moved.
+
+    A commodity with no earlier day has nothing to compare against, and an
+    unchanged median is not a price change, so both return None. Imported here
+    so loading this module never forces the pricing app to load first.
+    """
+
+    from pricing.models import ReferencePrice
+
+    latest = (
+        ReferencePrice.objects.filter(
+            category_id=category_id,
+            unit=unit,
+            trading_date=trading_date,
+        )
+        .select_related("category")
+        .first()
+    )
+    if latest is None:
+        return None
+    previous = (
+        ReferencePrice.objects.filter(
+            category_id=category_id,
+            unit=unit,
+            trading_date__lt=latest.trading_date,
+        )
+        .order_by("-trading_date", "-id")
+        .first()
+    )
+    if previous is None or previous.median == latest.median:
+        return None
+    return latest, previous
+
+
+def notify_price_change(category_id, unit, trading_date):
+    """Tell every farmer selling that commodity that its median moved.
+
+    Only an active, paid listing is on the market, so a farmer with nothing
+    but free rows has no price to watch. One notice per farmer per commodity
+    per day: the URL names the trading day, so a second run, or a backfill of
+    a day already announced, finds the first row and writes nothing.
+    """
+
+    from listings.models import Listing
+
+    movement = price_movement(category_id, unit, trading_date)
+    if movement is None:
+        return []
+    latest, previous = movement
+
+    day = latest.trading_date.isoformat()
+    url = (
+        f"{reverse('reference_history')}"
+        f"?category={latest.category.slug}&unit={latest.unit}"
+        f"&from={day}&to={day}"
+    )
+    delta = latest.median - previous.median
+    arrow = "▲" if delta > 0 else "▼"
+    title = f"{latest.category.name} price moved"
+    title = title[: Notification._meta.get_field("title").max_length]
+    body = (
+        f"₱{previous.median:.2f} → ₱{latest.median:.2f} / {latest.unit} "
+        f"({arrow} ₱{abs(delta):.2f})"
+    )
+    body = body[: Notification._meta.get_field("body").max_length]
+
+    farmers = (
+        Listing.objects.filter(
+            category_id=category_id,
+            unit=unit,
+            status=Listing.Status.ACTIVE,
+            is_free=False,
+            price__isnull=False,
+            farmer__is_active=True,
+        )
+        .values_list("farmer_id", flat=True)
+        .distinct()
+    )
+
+    created = []
+    for farmer_id in farmers:
+        with transaction.atomic():
+            already = Notification.objects.filter(
+                recipient_id=farmer_id,
+                kind=Notification.Kind.PRICE_CHANGE,
+                url=url,
+            ).exists()
+            if already:
+                continue
+            notification = Notification.objects.create(
+                recipient_id=farmer_id,
+                kind=Notification.Kind.PRICE_CHANGE,
+                title=title,
+                body=body,
+                url=url,
+            )
+            queue_email(
+                notification,
+                f"price:{farmer_id}:{category_id}:{unit}:{day}",
+            )
+        created.append(notification)
+    return created
+
+
 def notify_report_filed(report_id):
     """Escalate a fraud, pricing or abuse report to every active staff member.
 
@@ -348,6 +454,7 @@ def send_email(delivery):
     templates = {
         Notification.Kind.OFFER: OFFER_EMAIL_TEMPLATE,
         Notification.Kind.LISTING_EXPIRY: EXPIRY_EMAIL_TEMPLATE,
+        Notification.Kind.PRICE_CHANGE: PRICE_CHANGE_EMAIL_TEMPLATE,
     }
     template = templates.get(notification.kind, EMAIL_TEMPLATE)
     context = {
