@@ -424,8 +424,7 @@ def become_farmer(request):
         )
         return redirect("profile")
     if profile.role != Profile.Role.FARMER:
-        profile.role = Profile.Role.FARMER
-        profile.save(update_fields=["role"])
+        profile.set_role(Profile.Role.FARMER)
         messages.success(
             request,
             "Your account can now create listings. Add produce to get started.",

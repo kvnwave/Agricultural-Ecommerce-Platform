@@ -100,8 +100,9 @@ def account_role_field(*, initial=None):
 
 
 def save_profile_role(user, role):
-    user.profile.role = role
-    user.profile.save(update_fields=["role"])
+    """Signup's entry point; the model owns the only-writer rule."""
+
+    user.profile.set_role(role)
 
 
 class LoginForm(AllauthLoginForm):

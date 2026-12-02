@@ -273,7 +273,9 @@ must live under `templates/` and extend `base.html`.
 - Roles are `buyer` and `farmer`, chosen at signup, plus `officer`
   (`Profile.Role.MARKET_OFFICER`) for a market data officer. Signup never
   offers the officer role; only a super-administrator grants or removes it, and
-  it holds the market data pages and nothing else.
+  it holds the market data pages and nothing else. `Profile.set_role()` is the
+  only writer of the field: it refuses a value outside the choices, so an
+  account cannot end up holding a role no page understands.
 - Farmers can create and manage listings. Buyers can browse and save.
 - `user.profile.avatar_url` prefers an uploaded avatar, then the Google
   picture, then an empty string. It is cached per profile instance.

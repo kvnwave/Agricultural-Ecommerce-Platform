@@ -131,6 +131,20 @@ class Profile(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    def set_role(self, role):
+        """The one writer of the role field.
+
+        ``role`` is a single column, so an account can never hold two at once;
+        what needs guarding is the value. A role outside the choices would be
+        stored happily by the database and then match no page, so it is
+        refused here instead, and only this column is written.
+        """
+
+        if role not in type(self).Role.values:
+            raise ValueError(f"Unknown role {role!r}.")
+        self.role = role
+        self.save(update_fields=["role"])
+
     @property
     def public_name(self):
         """Name shown to other users, never the internal username.

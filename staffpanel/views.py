@@ -459,8 +459,7 @@ def user_role(request, user_id):
         return redirect("staff_users")
 
     profile = account.profile
-    profile.role = role
-    profile.save(update_fields=["role"])
+    profile.set_role(role)
     messages.success(
         request,
         "%s is now a %s." % (profile.public_name, profile.get_role_display().lower()),

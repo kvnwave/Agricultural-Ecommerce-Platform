@@ -2418,3 +2418,47 @@ class MarketOfficerTests(TestCase):
         )
 
         self.assertEqual(response.status_code, 404)
+
+
+class RoleWriterTests(TestCase):
+    """The role is one column, written in one place."""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            username="role-writer",
+            email="role-writer@example.com",
+            password="temporary-pass-1",
+        )
+
+    def test_each_pairing_leaves_exactly_one_role(self):
+        pairs = [
+            (Profile.Role.BUYER, Profile.Role.FARMER),
+            (Profile.Role.FARMER, Profile.Role.BUYER),
+            (Profile.Role.BUYER, Profile.Role.MARKET_OFFICER),
+            (Profile.Role.MARKET_OFFICER, Profile.Role.FARMER),
+        ]
+
+        for first, second in pairs:
+            with self.subTest(first=first, second=second):
+                self.user.profile.set_role(first)
+                self.user.profile.set_role(second)
+                self.user.profile.refresh_from_db()
+
+                self.assertEqual(self.user.profile.role, second)
+
+    def test_a_role_outside_the_choices_is_refused(self):
+        self.user.profile.set_role(Profile.Role.BUYER)
+
+        with self.assertRaises(ValueError):
+            self.user.profile.set_role("admin")
+
+        self.user.profile.refresh_from_db()
+        self.assertEqual(self.user.profile.role, Profile.Role.BUYER)
+
+    def test_signup_uses_the_same_writer(self):
+        from .forms import save_profile_role
+
+        save_profile_role(self.user, Profile.Role.FARMER)
+
+        self.user.profile.refresh_from_db()
+        self.assertEqual(self.user.profile.role, Profile.Role.FARMER)
