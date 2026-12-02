@@ -2576,3 +2576,94 @@ class ProfileAttributeTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.user.profile.refresh_from_db()
         self.assertIsNone(self.user.profile.farm_size)
+
+
+class BarangayFromListingTests(TestCase):
+    """The first published listing fills the barangay once."""
+
+    def setUp(self):
+        self.farmer = get_user_model().objects.create_user(
+            username="barangay-farmer",
+            email="barangay-farmer@example.com",
+            password="temporary-pass-1",
+        )
+        self.farmer.profile.set_role(Profile.Role.FARMER)
+
+    def listing(self, status=None, location="Market View, Lucena City, Quezon"):
+        from listings.models import Listing
+
+        return SimpleNamespace(
+            status=status or Listing.Status.ACTIVE,
+            meetup_location=location,
+        )
+
+    def test_the_first_published_listing_fills_the_barangay(self):
+        from accounts.locations import capture_barangay
+        from listings.models import PhilippinePlace
+
+        place = SimpleNamespace(
+            level=PhilippinePlace.Level.BARANGAY, name="Market View"
+        )
+
+        with mock.patch(
+            "listings.locations.match_location", return_value=place
+        ):
+            changed = capture_barangay(self.farmer.profile, self.listing())
+
+        self.assertTrue(changed)
+        self.farmer.profile.refresh_from_db()
+        self.assertEqual(self.farmer.profile.barangay, "Market View")
+
+    def test_a_later_listing_never_overwrites_it(self):
+        from accounts.locations import capture_barangay
+
+        self.farmer.profile.barangay = "Ibabang Dupay"
+        self.farmer.profile.save(update_fields=["barangay"])
+
+        with mock.patch("listings.locations.match_location") as match:
+            changed = capture_barangay(self.farmer.profile, self.listing())
+
+        self.assertFalse(changed)
+        match.assert_not_called()
+        self.farmer.profile.refresh_from_db()
+        self.assertEqual(self.farmer.profile.barangay, "Ibabang Dupay")
+
+    def test_a_city_match_leaves_the_barangay_empty(self):
+        from accounts.locations import capture_barangay
+        from listings.models import PhilippinePlace
+
+        place = SimpleNamespace(
+            level=PhilippinePlace.Level.MUNICIPALITY, name="Lucena City"
+        )
+
+        with mock.patch(
+            "listings.locations.match_location", return_value=place
+        ):
+            changed = capture_barangay(
+                self.farmer.profile, self.listing(location="Lucena City")
+            )
+
+        self.assertFalse(changed)
+        self.farmer.profile.refresh_from_db()
+        self.assertEqual(self.farmer.profile.barangay, "")
+
+    def test_a_draft_teaches_nothing(self):
+        from accounts.locations import capture_barangay
+        from listings.models import Listing
+
+        with mock.patch("listings.locations.match_location") as match:
+            changed = capture_barangay(
+                self.farmer.profile,
+                self.listing(status=Listing.Status.DRAFT),
+            )
+
+        self.assertFalse(changed)
+        match.assert_not_called()
+
+    def test_the_about_row_prefers_the_stored_barangay(self):
+        from accounts.views import _profile_location
+
+        self.farmer.profile.barangay = "Market View"
+        self.farmer.profile.save(update_fields=["barangay"])
+
+        self.assertEqual(_profile_location(self.farmer), "Market View")

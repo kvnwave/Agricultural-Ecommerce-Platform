@@ -28,6 +28,7 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_http_methods, require_POST
 
+from accounts.locations import capture_barangay
 from accounts.models import Follow, Profile, User
 from config.throttling import allow as allow_request, client_address
 
@@ -925,6 +926,7 @@ def listing_create(request):
 
                 form.instance.farmer = request.user
                 form.save()
+                capture_barangay(request.user.profile, form.instance)
             # The tag tells the dashboard to forget the on-device draft: the
             # only path that clears it is a create that actually succeeded.
             messages.success(
@@ -971,6 +973,10 @@ def listing_update(request, public_id):
                     form.add_error("images", error)
                 else:
                     form.save()
+                    # A draft edited straight to active is that farmer's first
+                    # published listing too, so the profile can still learn
+                    # the barangay from it.
+                    capture_barangay(request.user.profile, form.instance)
                     saved = True
 
         if saved:

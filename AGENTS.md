@@ -273,7 +273,9 @@ must live under `templates/` and extend `base.html`.
 - The profile carries `barangay` for every role, `farm_name` and `farm_size`
   (hectares) for farmers, and `preferred_market` for buyers. `ProfileForm`
   removes the other role's fields, so a posted value the role cannot own is
-  ignored rather than stored.
+  ignored rather than stored. `barangay` is filled once from the first
+  published listing through `listings.locations.match_location`; later listings
+  never overwrite it, and a listing that names only a city leaves it empty.
 - Roles are `buyer` and `farmer`, chosen at signup, plus `officer`
   (`Profile.Role.MARKET_OFFICER`) for a market data officer. Signup never
   offers the officer role; only a super-administrator grants or removes it, and

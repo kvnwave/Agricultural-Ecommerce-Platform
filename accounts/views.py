@@ -125,10 +125,14 @@ def _profile_listings(user, viewer, *, public_only):
 def _profile_location(user):
     """A location for the About section.
 
-    `Profile.location` has no edit form yet, so fall back to the farmer's most
+    The barangay taken from the first published listing wins; older rows carry
+    `Profile.location`, and a farmer who has neither falls back to the most
     recent public listing location, which is already shown on browse cards.
     """
 
+    barangay = (user.profile.barangay or "").strip()
+    if barangay:
+        return barangay
     location = (user.profile.location or "").strip()
     if location:
         return location
