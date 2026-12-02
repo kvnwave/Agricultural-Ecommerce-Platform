@@ -7,11 +7,6 @@ from statistics import median
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from config.permissions import (
-    MANAGE_MARKET_DATA,
-    MODERATE_LISTINGS,
-    capability_required,
-)
 from django.core.paginator import Paginator
 from django.db.models import Count, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
@@ -19,10 +14,18 @@ from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from accounts.models import Profile, User
+from accounts.usernames import generate_username
+from config.permissions import (
+    CREATE_STAFF,
+    MANAGE_MARKET_DATA,
+    MODERATE_LISTINGS,
+    capability_required,
+    has_capability,
+)
 from listings.models import Listing
 from orders.models import Order
 
-from .forms import ReportForm
+from .forms import ReportForm, StaffAccountForm
 from .models import PriceFlag, Report
 
 # Each feed is a sample: the panel is for spotting something odd today, and the
@@ -395,8 +398,45 @@ def users(request):
             "selected_status": state,
             "query": query,
             "suspended_count": User.objects.filter(is_active=False).count(),
+            # The creation form is drawn only for the account allowed to use
+            # it; the POST is refused for everyone else regardless.
+            "can_create_staff": has_capability(request.user, CREATE_STAFF),
         },
     )
+
+
+@capability_required(CREATE_STAFF)
+@require_POST
+def user_create(request):
+    """Create a staff account that has no usable password yet.
+
+    Only a super-administrator holds the capability, so a staff account cannot
+    add more staff or hand out the officer role. Nothing here chooses a
+    credential: the owner sets a password through the ordinary reset link.
+    """
+
+    form = StaffAccountForm(request.POST)
+    if not form.is_valid():
+        for errors in form.errors.values():
+            for error in errors:
+                messages.error(request, error)
+        return redirect("staff_users")
+
+    email = form.cleaned_data["email"]
+    account = User.objects.create_user(
+        username=generate_username(),
+        email=email,
+        password=None,
+    )
+    account.is_staff = True
+    account.save(update_fields=["is_staff"])
+    account.profile.set_role(form.cleaned_data["role"])
+    messages.success(
+        request,
+        "%s now has a staff account with no password. Send them a password "
+        "reset link so they can set one." % email,
+    )
+    return redirect("staff_users")
 
 
 @capability_required(MODERATE_LISTINGS)

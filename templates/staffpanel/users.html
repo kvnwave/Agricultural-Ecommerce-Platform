@@ -13,6 +13,30 @@
       and its listings leave the marketplace without being deleted.
     </p>
 
+    {% if can_create_staff %}
+      <form method="post" action="{% url 'staff_user_create' %}" class="mt-5 flex flex-col gap-2 rounded-2xl border border-mist bg-paper p-4 shadow-sm sm:flex-row sm:items-end">
+        {% csrf_token %}
+        <label class="block min-w-0 flex-1">
+          <span class="mb-1 block text-xs font-medium text-mute">New staff account</span>
+          <input type="email" name="email" required maxlength="254" placeholder="name@example.com"
+                 class="w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink placeholder:text-mute/70">
+        </label>
+        <label class="block">
+          <span class="mb-1 block text-xs font-medium text-mute">Role</span>
+          <select name="role" class="rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink">
+            {% for value, label in roles %}
+              <option value="{{ value }}"{% if value == 'buyer' %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <button type="submit" class="rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep">Create account</button>
+      </form>
+      <p class="mt-2 text-xs text-mute">
+        The account is created without a password; its owner sets one from the
+        password reset link.
+      </p>
+    {% endif %}
+
     <form method="get" action="{% url 'staff_users' %}" class="mt-5 flex flex-col gap-2 sm:flex-row sm:items-end">
       <label class="block min-w-0 flex-1">
         <span class="mb-1 block text-xs font-medium text-mute">Search</span>

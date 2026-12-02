@@ -48,6 +48,10 @@ def has_capability(user, capability):
         return False
     if is_market_officer(user):
         return capability == MANAGE_MARKET_DATA
+    if capability == CREATE_STAFF:
+        # Only a super-administrator adds staff, so the person already trusted
+        # with every account cannot hand the power to somebody unvetted.
+        return bool(user.is_superuser)
     return bool(user.is_staff)
 
 

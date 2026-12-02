@@ -503,6 +503,7 @@ one-off notice.
 | `/staff/flags/` | `staff_flags` | GET | Staff | `staffpanel/flags.html` |
 | `/staff/analytics/` | `staff_analytics` | GET | Staff | `staffpanel/analytics.html` |
 | `/staff/users/` | `staff_users` | GET | Staff | `staffpanel/users.html` |
+| `/staff/users/create/` | `staff_user_create` | POST | Superuser | Redirects to `staff_users` |
 | `/staff/users/<int:user_id>/status/` | `staff_user_status` | POST | Staff | Redirects to `staff_users` |
 | `/staff/users/<int:user_id>/role/` | `staff_user_role` | POST | Staff | Redirects to `staff_users` |
 | `/staff/reports/` | `staff_reports` | GET | Staff | `staffpanel/reports.html` |

@@ -20,7 +20,9 @@ from config.channels import channel_layer_settings
 from config.env import env_bool, load_env_file
 from config.permissions import (
     CAPABILITIES,
+    CREATE_STAFF,
     MANAGE_MARKET_DATA,
+    MODERATE_LISTINGS,
     has_capability,
 )
 from config.ratelimit import _fallback_counts
@@ -992,7 +994,16 @@ class CapabilityTests(TestCase):
             with self.subTest(capability=capability):
                 self.assertFalse(has_capability(self.buyer, capability))
 
-    def test_a_staff_account_holds_every_capability(self):
+    def test_a_staff_account_holds_the_panel_capabilities(self):
+        self.assertTrue(has_capability(self.staff, MANAGE_MARKET_DATA))
+        self.assertTrue(has_capability(self.staff, MODERATE_LISTINGS))
+        # Staff creation belongs to a super-administrator alone.
+        self.assertFalse(has_capability(self.staff, CREATE_STAFF))
+
+    def test_a_superuser_holds_every_capability(self):
+        self.staff.is_superuser = True
+        self.staff.save(update_fields=["is_superuser"])
+
         for capability in CAPABILITIES:
             with self.subTest(capability=capability):
                 self.assertTrue(has_capability(self.staff, capability))
