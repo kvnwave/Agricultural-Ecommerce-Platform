@@ -118,6 +118,15 @@ class OrderRecordTests(TestCase):
         self.assertEqual(legacy.status, Offer.Status.ACCEPTED)
         self.assertFalse(Order.objects.exists())
 
+    def test_accepting_leaves_the_deal_open_until_both_reviews(self):
+        """The p.8 rule governs: acceptance records, reviews complete."""
+
+        self.accept(self.offer)
+
+        order = Order.objects.get(offer=self.offer)
+        self.assertEqual(order.status, Order.Status.AGREED)
+        self.assertFalse(order.is_completed)
+
     def test_deleting_the_listing_keeps_the_deal(self):
         self.accept(self.offer)
         order = Order.objects.get(offer=self.offer)
@@ -418,6 +427,14 @@ class OrderStatusTests(TestCase):
             created_at=timezone.now() - timedelta(days=days)
         )
         self.order.refresh_from_db()
+
+    def test_an_accepted_deal_prompts_both_sides_to_review(self):
+        url = reverse("chat_thread", args=[self.conversation.public_id])
+
+        for user in (self.buyer, self.farmer):
+            self.client.force_login(user)
+            response = self.client.get(url)
+            self.assertContains(response, "Offer accepted — leave a review")
 
     def test_a_fresh_deal_is_agreed(self):
         self.assertEqual(self.order.status, Order.Status.AGREED)

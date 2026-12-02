@@ -1452,7 +1452,12 @@ read-only in the admin and `PROTECT`s its offer, conversation and users.
 the farmer reviewed the offer, **semi-completed** when seven days pass with no
 review (`SEMI_COMPLETED_AFTER`), otherwise **agreed**. Reviews win over the
 clock, so a late review still completes a semi-completed deal and no
-scheduled job is needed.
+scheduled job is needed. **Acceptance never completes a deal:** the SRS states
+both readings (p.5 auto-complete on acceptance, p.8 completion after both
+reviews), and the revised p.8 rule governs — the offer panel's "Offer accepted
+— leave a review" on both sides is what survives of the older line. The
+decision and its reasoning live in
+`docs/superpowers/specs/2026-12-02-completion-rule-design.md`.
 
 An offer above the listing's published stock is allowed, never refused. The
 buyer gets a caution under the quantity field (`offer-stock.js`, driven by
