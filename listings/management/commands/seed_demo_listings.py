@@ -16,6 +16,7 @@ from decimal import Decimal
 from django.core.files.base import ContentFile
 from django.core.management.base import BaseCommand
 from django.db import transaction
+from django.utils import timezone
 
 from accounts.models import Profile, User
 from listings.demo_photos import photo_bytes, save_credits, subject_photo
@@ -252,6 +253,7 @@ class Command(BaseCommand):
                     is_free=price is None,
                     unit=spec["unit"],
                     stock_quantity=Decimal(spec["stock"]),
+                    available_on=timezone.localdate(),
                     bulk_order=spec.get("bulk_order", False),
                     meetup_location=spec["location"],
                     meetup_notes=spec.get("notes", ""),

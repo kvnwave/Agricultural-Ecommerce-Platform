@@ -359,9 +359,10 @@ must live under `templates/` and extend `base.html`.
   `is_free=False` requires a price of at least `0.01`. A database constraint
   enforces this.
 - Prices are in Philippine pesos (PHP) per `unit`.
-- `available_on` is the optional day the produce is ready ("Available
-  from"), not the day the listing was posted. An empty value means it is
-  ready now.
+- `available_on` is the day the produce is ready ("Available from"), not
+  the day the listing was posted. It is required: the form refuses a listing
+  without it, and rows stored before the field became mandatory were
+  backfilled from their posting date.
 - At most 25 open listings per farmer (archived and expired listings do not
   count).
 - A batch is the listing row itself, so a farmer may hold several active

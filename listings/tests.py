@@ -3,7 +3,7 @@ import shutil
 import tempfile
 import uuid
 import warnings
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
 from io import StringIO
 from pathlib import Path
@@ -257,6 +257,7 @@ class ListingModelTests(TestCase):
             "price": Decimal("120.00"),
             "unit": Listing.Unit.KILOGRAM,
             "stock_quantity": Decimal("25.00"),
+            "available_on": "2026-12-01",
             "meetup_location": "Public market",
         }
         data.update(overrides)
@@ -537,6 +538,7 @@ class CategoryDetailTests(TestCase):
             "description": "Fresh from the farm.",
             "price": Decimal("100.00"),
             "stock_quantity": Decimal("10"),
+            "available_on": "2026-12-01",
         }
         data.update(overrides)
         return Listing.objects.create(**data)
@@ -639,6 +641,7 @@ class ListingImageTests(TestCase):
         self.farmer = create_farmer()
         self.category = Category.objects.create(name="Test Produce")
         self.listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.farmer,
             category=self.category,
             title="Test tomatoes",
@@ -770,6 +773,7 @@ class ListingImageStorageTests(TestCase):
         self.farmer = create_farmer("storage-farmer")
         self.category = Category.objects.create(name="Storage Produce")
         self.listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.farmer,
             category=self.category,
             title="Stored tomatoes",
@@ -838,6 +842,7 @@ class ListingFormTests(TestCase):
             "unit": Listing.Unit.KILOGRAM,
             "stock_quantity": "25",
             "status": Listing.Status.ACTIVE,
+            "available_on": "2026-12-01",
             "meetup_location": "Quezon City",
         }
         data.update(overrides)
@@ -856,7 +861,15 @@ class ListingFormTests(TestCase):
         )
 
         self.assertTrue(form.is_valid(), form.errors)
-        self.assertNotIn("available_on", form.errors)
+
+    def test_create_requires_the_available_date(self):
+        data = self.valid_data()
+        data.pop("available_on")
+
+        form = ListingForm(data=data, files={"images": [uploaded_image()]})
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("available_on", form.errors)
 
     def test_create_stores_the_available_date(self):
         form = ListingForm(
@@ -1045,6 +1058,7 @@ class ListingFormTests(TestCase):
 
     def test_an_expired_listing_opens_as_active(self):
         listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.farmer,
             category=self.category,
             title="Expired squash",
@@ -1102,6 +1116,7 @@ class ListingFormTests(TestCase):
 
     def test_edit_accepts_existing_photo_without_new_upload(self):
         listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.farmer,
             category=self.category,
             title="Existing",
@@ -1119,6 +1134,7 @@ class ListingFormTests(TestCase):
 
     def test_edit_rejects_removing_the_last_photo(self):
         listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.farmer,
             category=self.category,
             title="Existing",
@@ -1143,6 +1159,7 @@ class ListingFormTests(TestCase):
 
     def test_edit_counts_existing_and_new_photos_together(self):
         listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.farmer,
             category=self.category,
             title="Existing",
@@ -1203,6 +1220,7 @@ class ListingFormTests(TestCase):
 
     def test_failed_upload_restores_removed_photo_and_listing(self):
         listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.farmer,
             category=self.category,
             title="Existing",
@@ -1265,6 +1283,7 @@ class ListingViewTests(TestCase):
         self.addCleanup(shutil.rmtree, self.media_root, ignore_errors=True)
 
         self.listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.farmer,
             category=self.category,
             title="Existing tomatoes",
@@ -1288,6 +1307,7 @@ class ListingViewTests(TestCase):
                 title=f"Bulk listing {index}",
                 description="Bulk listing.",
                 price=Decimal("10.00"),
+                available_on="2026-12-01",
                 status=status,
             )
             for index in range(count)
@@ -1307,6 +1327,7 @@ class ListingViewTests(TestCase):
             "unit": Listing.Unit.KILOGRAM,
             "stock_quantity": "25",
             "status": Listing.Status.ACTIVE,
+            "available_on": "2026-12-01",
             "meetup_location": "Quezon City",
         }
         data.update(overrides)
@@ -1669,6 +1690,7 @@ class ListingViewTests(TestCase):
 
     def test_my_listings_only_shows_own(self):
         other_listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.other_farmer,
             category=self.category,
             title="Someone else's tomatoes",
@@ -1800,6 +1822,7 @@ class ListingStatusActionTests(TestCase):
         self.other_farmer = create_farmer("status-other")
         self.category = Category.objects.create(name="Status Produce")
         self.listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.farmer,
             category=self.category,
             title="Status tomatoes",
@@ -1941,6 +1964,7 @@ class ListingAgeFilterTests(TestCase):
 
     def test_card_shows_single_unit_age(self):
         listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=create_farmer("agefarmer"),
             category=Category.objects.create(name="Age Test Produce"),
             title="Aged squash",
@@ -2009,6 +2033,7 @@ class ListingBrowseTests(TestCase):
             "description": "Fresh from the farm.",
             "price": Decimal("100.00"),
             "stock_quantity": Decimal("10"),
+            "available_on": "2026-12-01",
             "meetup_location": "Public market",
         }
         data.update(overrides)
@@ -2442,19 +2467,12 @@ class ListingBrowseTests(TestCase):
         self.assertContains(response, "Public market")
         self.assertContains(response, self.farmer.profile.public_name)
 
-    def test_detail_shows_the_available_date_only_when_set(self):
-        url = reverse("listing_detail", args=[self.active.public_id])
+    def test_detail_shows_the_available_date(self):
+        response = self.client.get(
+            reverse("listing_detail", args=[self.active.public_id])
+        )
 
-        response = self.client.get(url)
-
-        self.assertNotContains(response, "Available from")
-
-        self.active.available_on = date(2026, 12, 10)
-        self.active.save()
-
-        response = self.client.get(url)
-
-        self.assertContains(response, "Available from Dec 10, 2026")
+        self.assertContains(response, "Available from Dec 1, 2026")
 
     def test_owner_can_preview_an_expired_listing(self):
         Listing.objects.filter(pk=self.active.pk).update(
@@ -2482,6 +2500,7 @@ class ListingBrowseTests(TestCase):
 
     def test_detail_hides_unpublished_listings_from_public(self):
         expired = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.farmer,
             category=self.category,
             title="Expired cabbage",
@@ -3089,6 +3108,7 @@ class MarketSelectionTests(TestCase):
             # Draft keeps photo uploads out of the validation tests; photo
             # handling has its own suite.
             "status": Listing.Status.DRAFT,
+            "available_on": "2026-12-01",
             "meetup_location": "Lucena City, Quezon",
         }
         data.update(overrides)
@@ -3102,6 +3122,7 @@ class MarketSelectionTests(TestCase):
             "description": "Picked this morning.",
             "price": Decimal("120.00"),
             "stock_quantity": Decimal("25"),
+            "available_on": "2026-12-01",
             "meetup_location": "Lucena City, Quezon",
         }
         data.update(overrides)
@@ -3267,6 +3288,7 @@ class ListingLikeViewTests(TestCase):
             "description": "Fresh from the farm.",
             "price": Decimal("100.00"),
             "stock_quantity": Decimal("10"),
+            "available_on": "2026-12-01",
         }
         data.update(overrides)
         return Listing.objects.create(**data)
@@ -3718,6 +3740,7 @@ class ListingAdminTests(TestCase):
         )
         self.category = Category.objects.create(name="Admin Produce")
         self.listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.farmer,
             category=self.category,
             title="Admin tomatoes",
@@ -3765,6 +3788,7 @@ class ListingLikeTests(TestCase):
         )
         self.category = Category.objects.create(name="Test Produce")
         self.listing = Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.farmer,
             category=self.category,
             title="Test tomatoes",
@@ -3812,6 +3836,7 @@ class DeleteDemoListingsCommandTests(TestCase):
 
     def make_listing(self, farmer, title):
         return Listing.objects.create(
+            available_on="2026-12-01",
             farmer=farmer,
             category=self.category,
             title=title,
@@ -3898,6 +3923,7 @@ class FollowBoostTests(TestCase):
 
     def _listing(self, farmer, title, category, created_at):
         listing = self.Listing.objects.create(
+            available_on="2026-12-01",
             farmer=farmer,
             category=category,
             title=title,
@@ -3946,6 +3972,7 @@ class ExpireListingsCommandTests(TestCase):
             "description": "Fresh from the farm.",
             "price": Decimal("100.00"),
             "stock_quantity": Decimal("10"),
+            "available_on": "2026-12-01",
             "meetup_location": "Public market",
         }
         data.update(overrides)
@@ -4152,6 +4179,7 @@ class MultipleBatchesTests(TestCase):
 
     def make_listing(self, title):
         return Listing.objects.create(
+            available_on="2026-12-01",
             farmer=self.farmer,
             category=self.category,
             title=title,

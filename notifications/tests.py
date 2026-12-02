@@ -38,6 +38,7 @@ def create_conversation():
     buyer = create_user("buyer")
     category, _ = Category.objects.get_or_create(name="Tomato")
     listing = Listing.objects.create(
+        available_on="2026-12-01",
         farmer=farmer,
         category=category,
         title="Tomatoes",

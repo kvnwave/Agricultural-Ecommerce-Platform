@@ -50,6 +50,7 @@ def make_listing(
     age=None,
 ):
     listing = Listing.objects.create(
+        available_on="2026-12-01",
         farmer=farmer,
         category=category,
         title=f"{category.name} listing",
