@@ -381,6 +381,9 @@ category median reads the same `median_price` helper through
   `/prices/lookup/` when the category or unit changes. It shows the range,
   sample size and date, or says there are fewer than `MIN_SAMPLE` rows; it
   never accepts a price.
+- A listing detail page shows the same reference beside the asking price to
+  farmers and buyers alike, with an **Outdated** chip when the newest row is
+  not today's trading day. It is never editable from the page.
 
 ### Reviews and follows
 
@@ -798,6 +801,7 @@ Context:
 | `is_owner` | boolean | Signed-in user is `listing.farmer` |
 | `can_like` | boolean | Status is `active` or `sold_out`, the farmer is active, and the viewer is not the owner |
 | `is_liked` | boolean | Signed-in user saved this listing; false for anonymous |
+| `reference` | `ReferencePrice` or `None` | Newest snapshot for the listing's category and unit, up to today |
 
 Useful values:
 

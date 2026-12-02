@@ -31,6 +31,7 @@ from django.views.decorators.http import require_http_methods, require_POST
 from accounts.locations import capture_barangay
 from accounts.models import Follow, Profile, User
 from config.throttling import allow as allow_request, client_address
+from pricing.services import latest_reference
 
 from . import locations as places
 from . import search as fuzzy
@@ -732,6 +733,9 @@ def listing_detail(request, public_id):
             and listing.farmer.is_active
             and not is_owner,
             "is_liked": is_liked,
+            # The marketplace's own price for this commodity, shown beside
+            # the asking price so both sides see the same reference.
+            "reference": latest_reference(listing.category, listing.unit),
         },
     )
 

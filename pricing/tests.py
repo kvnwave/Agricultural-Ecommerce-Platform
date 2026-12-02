@@ -308,3 +308,59 @@ class ReferenceLookupTests(TestCase):
 
         self.assertContains(response, reverse("reference_lookup"))
         self.assertContains(response, "reference-panel")
+
+
+class ListingReferenceTests(TestCase):
+    def setUp(self):
+        self.farmer = make_farmer("detail-farmer")
+        self.category = Category.objects.create(name="Detail Produce")
+        self.listing = make_listing(self.farmer, self.category)
+        self.detail_url = reverse("listing_detail", args=[self.listing.public_id])
+
+    def make_sample(self):
+        for _ in range(MIN_SAMPLE):
+            make_listing(self.farmer, self.category)
+
+    def test_the_listing_shows_the_reference_beside_the_price(self):
+        self.make_sample()
+        snapshot()
+
+        response = self.client.get(self.detail_url)
+
+        row = ReferencePrice.objects.get()
+        self.assertContains(response, "Market reference")
+        self.assertContains(response, "₱100.00")
+        self.assertContains(response, f"{row.sample_size} listings")
+        self.assertContains(response, "from the marketplace")
+
+    def test_an_anonymous_visitor_sees_the_same_reference(self):
+        self.make_sample()
+        snapshot()
+
+        response = self.client.get(self.detail_url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Market reference")
+
+    def test_a_reference_from_before_today_is_marked_outdated(self):
+        self.make_sample()
+        snapshot(trading_date=timezone.localdate() - timedelta(days=1))
+
+        response = self.client.get(self.detail_url)
+
+        self.assertContains(response, "Market reference")
+        self.assertContains(response, "Outdated")
+
+    def test_todays_reference_is_not_marked_outdated(self):
+        self.make_sample()
+        snapshot()
+
+        response = self.client.get(self.detail_url)
+
+        self.assertNotContains(response, "Outdated")
+
+    def test_no_reference_leaves_the_listing_alone(self):
+        response = self.client.get(self.detail_url)
+
+        self.assertNotContains(response, "Market reference")
+        self.assertNotContains(response, "Outdated")
