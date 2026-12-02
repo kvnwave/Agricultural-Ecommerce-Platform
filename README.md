@@ -448,6 +448,7 @@ Removal is permanent, including the stored photos.
 12. Set `DJANGO_ADMIN_PATH` to a deployment-specific value and restrict that path at the proxy (IP allowlist or VPN). Django’s admin login is outside allauth’s rate limits, so the proxy is the throttle.
 13. Schedule `python manage.py send_notification_emails` every 1–2 minutes (Render Cron Job or equivalent). Without it, in-app notifications still work but email deliveries stay `pending`.
 14. Schedule `python manage.py snapshot_reference_prices` once per trading day (Render Cron Job). Without it, the reference panels show the last snapshot with its date, or say there is not enough recent data.
+15. Import the department's published prices with `python manage.py import_external_prices <file.csv> --source "Department of Agriculture"`. The file needs `category,unit,date,price`; re-importing corrects a row, an unknown category is reported, and no screen types a price in.
 
 ## Supabase Notes
 

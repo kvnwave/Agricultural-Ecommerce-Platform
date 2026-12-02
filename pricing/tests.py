@@ -1,6 +1,8 @@
+import tempfile
 from datetime import timedelta
 from decimal import Decimal
 from io import StringIO
+from pathlib import Path
 
 from django.contrib import admin as django_admin
 from django.core.exceptions import ValidationError
@@ -16,7 +18,7 @@ from accounts.models import Profile, User
 from listings.models import Category, Listing
 
 from .admin import ReferencePriceAdmin
-from .models import ReferencePrice
+from .models import ExternalPrice, ReferencePrice
 from .services import MIN_SAMPLE, SAMPLE_DAYS, category_medians, snapshot
 
 
@@ -508,3 +510,110 @@ class ImmutableHistoryTests(TestCase):
         self.assertFalse(model_admin.has_add_permission(None))
         self.assertFalse(model_admin.has_change_permission(None))
         self.assertFalse(model_admin.has_delete_permission(None))
+
+
+class ExternalPriceCommandTests(TestCase):
+    def setUp(self):
+        self.category = Category.objects.create(name="External Produce")
+        self.folder = tempfile.TemporaryDirectory()
+        self.addCleanup(self.folder.cleanup)
+
+    def write(self, rows, headings=None):
+        path = Path(self.folder.name) / "prices.csv"
+        path.write_text(
+            ",".join(headings or ("category", "unit", "date", "price"))
+            + "\n"
+            + "\n".join(rows)
+            + "\n",
+            encoding="utf-8",
+        )
+        return path
+
+    def run_command(self, path, *args):
+        output, errors = StringIO(), StringIO()
+        call_command(
+            "import_external_prices",
+            str(path),
+            *args,
+            stdout=output,
+            stderr=errors,
+        )
+        return output.getvalue(), errors.getvalue()
+
+    def test_the_file_is_imported_with_its_source(self):
+        path = self.write(
+            [
+                "External Produce,kg,2026-12-01,120.00",
+                "External Produce,kg,2026-12-02,125.00",
+            ]
+        )
+
+        output, _ = self.run_command(path)
+
+        self.assertEqual(ExternalPrice.objects.count(), 2)
+        self.assertIn("2 imported", output)
+        self.assertEqual(
+            set(ExternalPrice.objects.values_list("source", flat=True)),
+            {"Department of Agriculture"},
+        )
+
+    def test_a_reimport_corrects_the_same_day(self):
+        path = self.write(["External Produce,kg,2026-12-01,120.00"])
+        self.run_command(path)
+        path = self.write(["External Produce,kg,2026-12-01,130.00"])
+
+        output, _ = self.run_command(path)
+
+        self.assertEqual(ExternalPrice.objects.count(), 1)
+        self.assertEqual(
+            ExternalPrice.objects.get().price,
+            Decimal("130.00"),
+        )
+        self.assertIn("1 corrected", output)
+
+    def test_a_custom_source_is_stored(self):
+        path = self.write(["External Produce,kg,2026-12-01,120.00"])
+
+        self.run_command(path, "--source", "PSA Bantay Presyo")
+
+        self.assertEqual(
+            ExternalPrice.objects.get().source,
+            "PSA Bantay Presyo",
+        )
+
+    def test_an_unknown_category_is_reported_and_skipped(self):
+        path = self.write(["Not a Category,kg,2026-12-01,120.00"])
+
+        output, errors = self.run_command(path)
+
+        self.assertFalse(ExternalPrice.objects.exists())
+        self.assertIn("is not a category", errors)
+        self.assertIn("0 imported", output)
+
+    def test_incomplete_rows_are_reported_and_skipped(self):
+        path = self.write(
+            [
+                "External Produce,kg,,120.00",
+                "External Produce,kg,2026-12-01,",
+                "External Produce,truck,2026-12-01,120.00",
+                "External Produce,kg,2026-12-01,-5",
+            ]
+        )
+
+        _, errors = self.run_command(path)
+
+        self.assertFalse(ExternalPrice.objects.exists())
+        self.assertEqual(errors.count("skipped"), 4)
+
+    def test_a_missing_file_is_refused(self):
+        with self.assertRaises(CommandError):
+            self.run_command(Path(self.folder.name) / "missing.csv")
+
+    def test_a_file_without_the_headings_is_refused(self):
+        path = self.write(
+            ["External Produce,kg,2026-12-01,120.00"],
+            headings=("produce", "unit", "date", "price"),
+        )
+
+        with self.assertRaises(CommandError):
+            self.run_command(path)

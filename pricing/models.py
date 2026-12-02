@@ -1,5 +1,7 @@
 """Market prices worked out from the marketplace, kept apart from listings."""
 
+from decimal import Decimal
+
 from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
@@ -94,3 +96,41 @@ class ReferencePrice(models.Model):
         """Whether the row is no longer today's trading day."""
 
         return self.trading_date < timezone.localdate()
+
+
+class ExternalPrice(models.Model):
+    """A price published by a body outside the marketplace.
+
+    The market data officer downloads the department's file and runs the import
+    command, so a corrected entry replaces the same source and day instead of
+    queueing a second price. Nothing on the site types one in.
+    """
+
+    source = models.CharField(max_length=80)
+    category = models.ForeignKey(
+        Category,
+        on_delete=models.PROTECT,
+        related_name="external_prices",
+    )
+    unit = models.CharField(max_length=10, choices=Listing.Unit.choices)
+    price_date = models.DateField()
+    price = models.DecimalField(max_digits=10, decimal_places=2)
+    imported_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-price_date", "category__name", "unit"]
+        constraints = [
+            # One price per source, commodity and day: re-importing the same
+            # file must correct the row, not queue a second one.
+            models.UniqueConstraint(
+                fields=["source", "category", "unit", "price_date"],
+                name="pricing_one_external_price_per_source_day",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(price__gte=Decimal("0.01")),
+                name="pricing_external_price_positive",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.source}: {self.category} / {self.unit} on {self.price_date}"

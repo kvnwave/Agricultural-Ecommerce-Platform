@@ -182,6 +182,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `orders/` | The deal recorded when a farmer accepts an offer: snapshot of amount, unit, parties and listing title |
 | `pricing/` | The marketplace's own reference price per commodity: one daily snapshot of the median asking price and its middle half |
 | `pricing/management/commands/snapshot_reference_prices.py` | Writes one reference price row per commodity per trading day; idempotent, and `--date` backfills a missed day |
+| `pricing/management/commands/import_external_prices.py` | Imports an outside price file (`category,unit,date,price`); a re-import corrects the same source, commodity and day |
 | `staffpanel/` | Staff-only monitoring of listings, prices and deals, plus the `PriceFlag` pricing queue and the `Report` complaint queue |
 | `reviews/` | Ratings tied to an accepted offer; `Follow` itself lives in `accounts/` |
 | `templates/` | Base shell, marketplace pages, account pages, allauth shells |
@@ -382,6 +383,11 @@ category median reads the same `median_price` helper through
   row's `delete()` and a bulk queryset delete are refused, the category is
   `PROTECT`, and the admin page has no add, change or delete — not even for a
   superuser. A day is only ever superseded by a newer day.
+- `ExternalPrice` is the outside half of the comparison: `source`, commodity,
+  `price_date` and `price`, written only by `import_external_prices`. A
+  re-import replaces the same source, commodity and day; an unknown category
+  or an incomplete row is reported and skipped. The admin page is read-only,
+  and there is no screen that types an outside price in.
 - The listing form fetches `pricing/_reference_panel.html` from
   `/prices/lookup/` when the category or unit changes. It shows the range,
   sample size and date, or says there are fewer than `MIN_SAMPLE` rows; it

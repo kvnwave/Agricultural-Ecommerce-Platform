@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import ReferencePrice
+from .models import ExternalPrice, ReferencePrice
 
 
 @admin.register(ReferencePrice)
@@ -22,6 +22,31 @@ class ReferencePriceAdmin(admin.ModelAdmin):
 
     # A reference price is evidence of what the market asked, so nobody — not
     # even a superuser — edits or deletes one by hand.
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(ExternalPrice)
+class ExternalPriceAdmin(admin.ModelAdmin):
+    """Read-only: a corrected file is re-imported, not edited by hand."""
+
+    list_display = (
+        "source",
+        "category",
+        "unit",
+        "price_date",
+        "price",
+        "imported_at",
+    )
+    list_filter = ("source", "unit", "price_date")
+    search_fields = ("source", "category__name")
+
     def has_add_permission(self, request):
         return False
 
