@@ -967,3 +967,89 @@ class EscalationTests(TestCase):
 
         self.assertEqual(response.status_code, 302)
         self.assertIn(reverse("admin:login"), response.url)
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class PricingAccessTests(TestCase):
+    """An investigation suspends one power, not the account."""
+
+    def setUp(self):
+        self.root = make_user("root", Profile.Role.FARMER, staff=True)
+        self.root.is_superuser = True
+        self.root.save(update_fields=["is_superuser"])
+        self.staff = make_user("staff", Profile.Role.FARMER, staff=True)
+        self.officer = make_user("officer", Profile.Role.MARKET_OFFICER)
+
+    def toggle(self, account, note="Under investigation"):
+        self.client.force_login(self.root)
+        return self.client.post(
+            reverse("staff_user_pricing", args=[account.pk]),
+            {"note": note},
+        )
+
+    def test_a_suspended_staff_account_loses_only_the_price_pages(self):
+        self.toggle(self.staff)
+        self.client.force_login(self.staff)
+
+        self.assertEqual(
+            self.client.get(reverse("staff_prices")).status_code, 403
+        )
+        self.assertEqual(
+            self.client.get(reverse("staff_flags")).status_code, 403
+        )
+        self.assertEqual(
+            self.client.get(reverse("staff_analytics")).status_code, 403
+        )
+        self.assertEqual(
+            self.client.get(reverse("staff_monitor")).status_code, 200
+        )
+
+    def test_a_suspended_officer_loses_the_market_pages(self):
+        self.toggle(self.officer)
+        self.client.force_login(self.officer)
+
+        self.assertEqual(
+            self.client.get(reverse("staff_prices")).status_code, 403
+        )
+
+    def test_the_suspension_is_recorded_and_can_be_lifted(self):
+        self.toggle(self.staff, "Price file looked edited")
+
+        self.staff.profile.refresh_from_db()
+        self.assertIsNotNone(self.staff.profile.pricing_suspended_at)
+        self.assertEqual(self.staff.profile.pricing_suspended_by, self.root)
+        self.assertEqual(
+            self.staff.profile.pricing_suspension_note,
+            "Price file looked edited",
+        )
+
+        self.toggle(self.staff)
+
+        self.staff.profile.refresh_from_db()
+        self.assertIsNone(self.staff.profile.pricing_suspended_at)
+        self.assertEqual(self.staff.profile.pricing_suspension_note, "")
+        self.client.force_login(self.staff)
+        self.assertEqual(
+            self.client.get(reverse("staff_prices")).status_code, 200
+        )
+
+    def test_a_plain_staff_account_cannot_toggle_it(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.post(
+            reverse("staff_user_pricing", args=[self.officer.pk])
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.officer.profile.refresh_from_db()
+        self.assertIsNone(self.officer.profile.pricing_suspended_at)
+
+    def test_a_superuser_cannot_suspend_their_own_price_access(self):
+        self.client.force_login(self.root)
+
+        self.client.post(
+            reverse("staff_user_pricing", args=[self.root.pk])
+        )
+
+        self.root.profile.refresh_from_db()
+        self.assertIsNone(self.root.profile.pricing_suspended_at)

@@ -530,6 +530,8 @@ def users(request):
             # The creation form is drawn only for the account allowed to use
             # it; the POST is refused for everyone else regardless.
             "can_create_staff": has_capability(request.user, CREATE_STAFF),
+            # Same gate as handing out the officer role: a super-administrator.
+            "can_suspend_pricing": bool(request.user.is_superuser),
         },
     )
 
@@ -633,6 +635,55 @@ def user_role(request, user_id):
         request,
         "%s is now a %s." % (profile.public_name, profile.get_role_display().lower()),
     )
+    return redirect("staff_users")
+
+
+@capability_required(CREATE_STAFF)
+@require_POST
+def user_pricing(request, user_id):
+    """Suspend or restore one account's market-price access.
+
+    The SRS lets an administrator suspected of manipulated or unverified
+    pricing lose the entry privilege pending investigation, without closing the
+    account or stripping its role. Only a super-administrator toggles it, the
+    same gate as granting the officer role; the account keeps every other
+    power, so the panel stays usable for whoever is investigating.
+    """
+
+    account = get_object_or_404(
+        User.objects.select_related("profile"), pk=user_id
+    )
+    if account.pk == request.user.pk:
+        messages.error(request, "You cannot change your own price access.")
+        return redirect("staff_users")
+
+    profile = account.profile
+    fields = [
+        "pricing_suspended_at",
+        "pricing_suspended_by",
+        "pricing_suspension_note",
+    ]
+    if profile.pricing_suspended_at:
+        profile.pricing_suspended_at = None
+        profile.pricing_suspended_by = None
+        profile.pricing_suspension_note = ""
+        profile.save(update_fields=fields)
+        messages.success(
+            request,
+            "%s can use the market price pages again." % profile.public_name,
+        )
+    else:
+        profile.pricing_suspended_at = timezone.now()
+        profile.pricing_suspended_by = request.user
+        profile.pricing_suspension_note = (
+            request.POST.get("note") or ""
+        ).strip()[:200]
+        profile.save(update_fields=fields)
+        messages.success(
+            request,
+            "%s is suspended from market price access pending investigation."
+            % profile.public_name,
+        )
     return redirect("staff_users")
 
 

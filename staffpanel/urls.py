@@ -19,6 +19,11 @@ urlpatterns = [
         views.user_role,
         name="staff_user_role",
     ),
+    path(
+        "users/<int:user_id>/pricing/",
+        views.user_pricing,
+        name="staff_user_pricing",
+    ),
     path("reports/", views.reports, name="staff_reports"),
     path(
         "reports/<int:report_id>/resolve/",

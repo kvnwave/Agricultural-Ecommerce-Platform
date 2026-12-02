@@ -104,19 +104,46 @@
                   {% else %}
                     <span class="rounded-full bg-red-50 px-2.5 py-0.5 text-[11px] font-medium text-red-600">Suspended</span>
                   {% endif %}
+                  {% if account.profile.pricing_suspended_at %}
+                    <span class="mt-1 block rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-700">Price access suspended</span>
+                  {% endif %}
                 </td>
                 <td class="px-4 py-3 text-xs text-ink/70">{{ account.date_joined|date:"M j, Y" }}</td>
                 <td class="px-4 py-3">
                   {% if account.pk == user.pk or account.is_superuser %}
                     <span class="text-xs text-mute">—</span>
                   {% else %}
-                    <form method="post" action="{% url 'staff_user_status' account.pk %}">
-                      {% csrf_token %}
-                      <button type="submit"
-                              class="rounded-lg border px-2.5 py-1 text-xs font-semibold transition {% if account.is_active %}border-red-200 text-red-600 hover:bg-red-50{% else %}border-mist text-ink hover:border-leaf hover:text-leaf-deep{% endif %}">
-                        {% if account.is_active %}Suspend{% else %}Reinstate{% endif %}
-                      </button>
-                    </form>
+                    <div class="flex flex-col items-start gap-1">
+                      <form method="post" action="{% url 'staff_user_status' account.pk %}">
+                        {% csrf_token %}
+                        <button type="submit"
+                                class="rounded-lg border px-2.5 py-1 text-xs font-semibold transition {% if account.is_active %}border-red-200 text-red-600 hover:bg-red-50{% else %}border-mist text-ink hover:border-leaf hover:text-leaf-deep{% endif %}">
+                          {% if account.is_active %}Suspend{% else %}Reinstate{% endif %}
+                        </button>
+                      </form>
+                      {% if can_suspend_pricing %}
+                        {% if account.is_staff or account.profile.role == 'officer' %}
+                          <form method="post" action="{% url 'staff_user_pricing' account.pk %}" class="flex flex-wrap items-center gap-1">
+                            {% csrf_token %}
+                            {% if account.profile.pricing_suspended_at %}
+                              <button type="submit"
+                                      class="rounded-lg border border-mist px-2.5 py-1 text-xs font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
+                                Restore price access
+                              </button>
+                            {% else %}
+                              <label for="price-note-{{ account.pk }}" class="sr-only">Reason for suspending price access</label>
+                              <input id="price-note-{{ account.pk }}" name="note" maxlength="200"
+                                     placeholder="Why?"
+                                     class="w-24 rounded-lg border border-mist bg-paper px-2 py-1 text-xs text-ink placeholder:text-mute/70">
+                              <button type="submit"
+                                      class="rounded-lg border border-amber-300 px-2.5 py-1 text-xs font-semibold text-amber-900 transition hover:bg-amber-50">
+                                Suspend price access
+                              </button>
+                            {% endif %}
+                          </form>
+                        {% endif %}
+                      {% endif %}
+                    </div>
                   {% endif %}
                 </td>
               </tr>

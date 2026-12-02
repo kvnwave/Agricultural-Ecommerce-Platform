@@ -1428,6 +1428,9 @@
     .hover\:border-red-600:hover {
       border-color: var(--color-red-600);
     }
+    .hover\:bg-amber-50:hover {
+      background-color: var(--color-amber-50);
+    }
     .hover\:bg-amber-100:hover {
       background-color: var(--color-amber-100);
     }

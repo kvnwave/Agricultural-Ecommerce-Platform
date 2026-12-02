@@ -292,6 +292,15 @@ must live under `templates/` and extend `base.html`.
   it holds the market data pages and nothing else. `Profile.set_role()` is the
   only writer of the field: it refuses a value outside the choices, so an
   account cannot end up holding a role no page understands.
+- A super-administrator may suspend one account's **market-price access**
+  (`Profile.pricing_suspended_at`, `pricing_suspended_by`,
+  `pricing_suspension_note`) pending an investigation, without closing the
+  account or removing its role. `has_capability(..., MANAGE_MARKET_DATA)` is
+  false while it is set, so `/staff/prices/`, `/staff/flags/` and
+  `/staff/analytics/` refuse with 403; every other power is untouched. The SRS
+  asks for this where an administrator is suspected of manipulated or
+  unverified pricing — there is no price-entry screen, so the flag guards the
+  market-data pages, not a form.
 - A buyer is an ordinary buyer account. The one difference is the listing's
   `bulk_order` flag: the farmer's inbox sorts an inquiry about that listing
   above the rest and marks it `Bulk order`, because it may be a large
@@ -610,6 +619,7 @@ one-off notice.
 | `/staff/users/create/` | `staff_user_create` | POST | Superuser | Redirects to `staff_users` |
 | `/staff/users/<int:user_id>/status/` | `staff_user_status` | POST | Staff | Redirects to `staff_users` |
 | `/staff/users/<int:user_id>/role/` | `staff_user_role` | POST | Staff | Redirects to `staff_users` |
+| `/staff/users/<int:user_id>/pricing/` | `staff_user_pricing` | POST | Superuser | Redirects to `staff_users` |
 | `/staff/reports/` | `staff_reports` | GET | Staff | `staffpanel/reports.html` |
 | `/staff/reports/<int:report_id>/` | `staff_report_detail` | GET | Staff | `staffpanel/report_detail.html` |
 | `/staff/reports/<int:report_id>/suspend/` | `staff_report_suspend` | POST | Staff | Redirects to `staff_report_detail` |
@@ -1093,6 +1103,12 @@ the marketplace without being deleted — reinstating brings it back.
 mint a privileged role. Both refuse the
 staff member's own account, and `user_status` refuses a superuser, so the panel
 cannot lock out the person using it.
+
+`user_pricing` toggles one account's market-price access and is superuser-only,
+like granting the officer role; the `can_suspend_pricing` context value decides
+whether the per-row form is drawn, and the form appears only for a staff
+account or an officer. It refuses you your own account, and a second press
+restores the access and clears the note.
 
 #### Reports and disputes — `/staff/reports/`
 
