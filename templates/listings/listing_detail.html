@@ -90,7 +90,7 @@
               <span class="font-semibold">₱{{ reference.low|floatformat:2 }}–₱{{ reference.high|floatformat:2 }} / {{ reference.unit }}</span>
             </p>
             <p class="text-xs text-mute">
-              {{ reference.sample_size }} listings · updated {{ reference.trading_date|date:"M j, Y" }} · from the marketplace
+              {{ reference.sample_size }} listings · Source: active paid listings on this marketplace · recorded {{ reference.computed_at|date:"M j, Y H:i" }}
             </p>
             {% if reference.is_outdated %}
               <p class="mt-1">

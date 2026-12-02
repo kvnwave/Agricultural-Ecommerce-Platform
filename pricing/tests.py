@@ -297,7 +297,10 @@ class ReferenceLookupTests(TestCase):
         self.assertTemplateUsed(response, "pricing/_reference_panel.html")
         self.assertContains(response, "₱100.00")
         self.assertContains(response, "5 listings")
-        self.assertContains(response, "from the marketplace")
+        self.assertContains(
+            response, "Source: active paid listings on this marketplace"
+        )
+        self.assertContains(response, "recorded ")
 
     def test_an_unknown_category_asks_for_a_choice(self):
         response = self.lookup(category="not-a-category", unit="kg")
@@ -346,7 +349,10 @@ class ListingReferenceTests(TestCase):
         self.assertContains(response, "Market reference")
         self.assertContains(response, "₱100.00")
         self.assertContains(response, f"{row.sample_size} listings")
-        self.assertContains(response, "from the marketplace")
+        self.assertContains(
+            response, "Source: active paid listings on this marketplace"
+        )
+        self.assertContains(response, "recorded ")
 
     def test_an_anonymous_visitor_sees_the_same_reference(self):
         self.make_sample()
@@ -699,3 +705,54 @@ class StaffPriceComparisonTests(TestCase):
         response = self.client.get(reverse("staff_monitor"))
 
         self.assertContains(response, self.url)
+
+
+class ReferenceProvenanceTests(TestCase):
+    def setUp(self):
+        self.farmer = make_farmer("provenance-farmer")
+        self.category = Category.objects.create(name="Provenance Produce")
+        for _ in range(MIN_SAMPLE):
+            make_listing(self.farmer, self.category)
+        snapshot()
+        self.row = ReferencePrice.objects.get()
+
+    def test_the_lookup_names_the_source_and_recorded_time(self):
+        response = self.client.get(
+            reverse("reference_lookup"),
+            {"category": self.category.slug, "unit": self.row.unit},
+        )
+
+        self.assertContains(
+            response, "Source: active paid listings on this marketplace"
+        )
+        self.assertContains(response, "recorded ")
+
+    def test_the_history_row_has_a_source_and_recorded_time(self):
+        response = self.client.get(
+            reverse("reference_history"),
+            {"category": self.category.slug, "unit": self.row.unit},
+        )
+
+        self.assertContains(response, "Active paid listings")
+        self.assertContains(response, "Recorded")
+
+    def test_the_staff_comparison_names_the_marketplace_source(self):
+        self.client.force_login(make_officer("provenance-officer"))
+
+        response = self.client.get(reverse("staff_prices"))
+
+        self.assertContains(
+            response, "Source: active paid listings on this marketplace"
+        )
+
+    def test_the_detail_block_names_the_source_and_recorded_time(self):
+        listing = make_listing(self.farmer, self.category)
+
+        response = self.client.get(
+            reverse("listing_detail", args=[listing.public_id])
+        )
+
+        self.assertContains(
+            response, "Source: active paid listings on this marketplace"
+        )
+        self.assertContains(response, "recorded ")

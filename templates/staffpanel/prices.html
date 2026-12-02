@@ -36,7 +36,7 @@
                   {{ row.reference.category.name }}
                   <span class="text-mute">/ {{ row.reference.unit }}</span>
                   <span class="mt-0.5 block text-xs text-mute">
-                    {{ row.reference.sample_size }} listings · {{ row.reference.trading_date|date:"M j, Y" }}
+                    {{ row.reference.sample_size }} listings · Source: active paid listings on this marketplace · recorded {{ row.reference.computed_at|date:"M j, Y H:i" }} · {{ row.reference.trading_date|date:"M j, Y" }}
                     {% if row.reference.is_outdated %}· outdated{% endif %}
                   </span>
                 </td>
