@@ -99,6 +99,10 @@
                 </span>
               </p>
             {% endif %}
+            {% if listing.category %}
+              <a href="{% url 'reference_history' %}?category={{ listing.category.slug }}&unit={{ reference.unit }}"
+                 class="mt-1 inline-block text-xs text-leaf-deep underline hover:text-leaf">Price history</a>
+            {% endif %}
           </div>
         {% endif %}
 

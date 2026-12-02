@@ -223,6 +223,7 @@ must live under `templates/` and extend `base.html`.
 | `listings/_owner_listing_card.html` | `my_listings`, profile listings panel | Owner card: status banner, stock/saves pills, Edit/Delete footer |
 | `listings/listing_form.html` | `listing_create`, `listing_update` | Create/edit form; the price section fetches the reference panel |
 | `pricing/_reference_panel.html` | `reference_lookup` (htmx) | Reference range, sample size and date under the listing form's category and unit, or the not-enough-data note |
+| `pricing/history.html` | `reference_history` | Date-range log of one commodity's daily snapshots |
 | `listings/listing_confirm_delete.html` | `listing_delete` | Delete confirmation |
 | `partials/pagination.html` | Browse, saved, dashboard | Expects `page_obj` |
 | `partials/flash.html` | `base.html` and `account/base_auth.html` | Level-aware message stack in one fixed top-center slot; every message is rendered server-side, plus the icon sprite `flash.js` also references |
@@ -384,6 +385,11 @@ category median reads the same `median_price` helper through
 - A listing detail page shows the same reference beside the asking price to
   farmers and buyers alike, with an **Outdated** chip when the newest row is
   not today's trading day. It is never editable from the page.
+- `/prices/history/` is the log: one row per trading day for a chosen
+  category and unit, newest first, 24 rows a page. An empty range opens on the
+  last 30 days, a backwards range is swapped, and a longer range is cut to
+  366 days so one request cannot walk the whole log. Both reference panels
+  link to it for the commodity they show.
 
 ### Reviews and follows
 
@@ -556,6 +562,7 @@ one-off notice.
 | `/listings/liked/` | `liked_listings` | any (use GET) | Signed in | `listings/liked_listings.html` |
 | `/listings/mine/` | `my_listings` | any (use GET) | Farmer | `listings/my_listings.html` |
 | `/prices/lookup/` | `reference_lookup` | GET | Public | `pricing/_reference_panel.html` (fragment) |
+| `/prices/history/` | `reference_history` | GET | Public | `pricing/history.html` |
 | `/orders/` | `buyer_orders` | GET | Signed in | Redirects to `profile?tab=orders` |
 | `/orders/sales/` | `farmer_sales` | GET | Farmer | `orders/sales.html` |
 | `/staff/monitor/` | `staff_monitor` | GET | Staff | `staffpanel/monitor.html` |

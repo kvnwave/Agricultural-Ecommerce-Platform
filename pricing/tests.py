@@ -364,3 +364,101 @@ class ListingReferenceTests(TestCase):
 
         self.assertNotContains(response, "Market reference")
         self.assertNotContains(response, "Outdated")
+
+
+class HistoryTests(TestCase):
+    def setUp(self):
+        self.farmer = make_farmer("history-farmer")
+        self.category = Category.objects.create(name="History Produce")
+        for _ in range(MIN_SAMPLE):
+            make_listing(self.farmer, self.category)
+        today = timezone.localdate()
+        for days in (0, 1, 2):
+            snapshot(trading_date=today - timedelta(days=days))
+        self.url = reverse("reference_history")
+        self.params = {
+            "category": self.category.slug,
+            "unit": Listing.Unit.KILOGRAM,
+        }
+
+    def test_the_page_lists_the_snapshots_newest_first(self):
+        response = self.client.get(self.url, self.params)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "pricing/history.html")
+        rows = list(response.context["page_obj"].object_list)
+        self.assertEqual(len(rows), 3)
+        self.assertEqual(rows[0].trading_date, timezone.localdate())
+
+    def test_the_range_filters_the_rows(self):
+        today = timezone.localdate()
+
+        response = self.client.get(
+            self.url,
+            {
+                **self.params,
+                "from": (today - timedelta(days=1)).isoformat(),
+                "to": today.isoformat(),
+            },
+        )
+
+        self.assertEqual(len(response.context["page_obj"].object_list), 2)
+
+    def test_a_backwards_range_is_swapped_not_empty(self):
+        today = timezone.localdate()
+
+        response = self.client.get(
+            self.url,
+            {
+                **self.params,
+                "from": today.isoformat(),
+                "to": (today - timedelta(days=2)).isoformat(),
+            },
+        )
+
+        self.assertEqual(len(response.context["page_obj"].object_list), 3)
+
+    def test_a_long_range_is_capped(self):
+        today = timezone.localdate()
+
+        response = self.client.get(
+            self.url,
+            {
+                **self.params,
+                "from": (today - timedelta(days=400)).isoformat(),
+                "to": today.isoformat(),
+            },
+        )
+
+        self.assertEqual(
+            (response.context["until"] - response.context["since"]).days,
+            365,
+        )
+
+    def test_without_a_commodity_the_page_asks_for_one(self):
+        response = self.client.get(self.url)
+
+        self.assertContains(response, "Pick a category and unit")
+
+    def test_an_empty_range_says_so(self):
+        response = self.client.get(
+            self.url,
+            {**self.params, "from": "2000-01-01", "to": "2000-01-02"},
+        )
+
+        self.assertContains(response, "No snapshots")
+
+    def test_the_history_pages_by_day(self):
+        today = timezone.localdate()
+        for days in range(3, 25):
+            snapshot(trading_date=today - timedelta(days=days))
+
+        first_page = self.client.get(self.url, self.params)
+        second_page = self.client.get(
+            self.url,
+            {**self.params, "page": 2},
+        )
+
+        self.assertEqual(first_page.context["page_obj"].paginator.count, 25)
+        self.assertEqual(len(first_page.context["page_obj"]), 24)
+        self.assertEqual(len(second_page.context["page_obj"]), 1)
