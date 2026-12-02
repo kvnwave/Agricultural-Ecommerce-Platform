@@ -39,12 +39,23 @@ def is_market_officer(user):
     return profile.role == Profile.Role.MARKET_OFFICER
 
 
+def is_pricing_suspended(user):
+    """Whether an investigation has taken this account's price access away."""
+
+    profile = getattr(user, "profile", None)
+    return bool(profile and profile.pricing_suspended_at)
+
+
 def has_capability(user, capability):
     """Whether ``user`` holds one named power."""
 
     if capability not in CAPABILITIES:
         raise ValueError(f"Unknown capability {capability!r}.")
     if not user.is_authenticated:
+        return False
+    # Checked before the role branch so the suspension covers a staff account
+    # and a market data officer alike; it takes only this power, never the rest.
+    if capability == MANAGE_MARKET_DATA and is_pricing_suspended(user):
         return False
     if is_market_officer(user):
         return capability == MANAGE_MARKET_DATA

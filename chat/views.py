@@ -24,7 +24,7 @@ from orders.models import Order
 from reviews.models import Review
 
 from .forms import OfferForm
-from .models import Conversation, Message, Offer
+from .models import ContactEvent, Conversation, Message, Offer
 from .notify import notify_new_message, notify_new_offer
 
 logger = logging.getLogger(__name__)
@@ -111,14 +111,27 @@ def chat_start(request, listing_public_id):
     if request.user.profile.role != Profile.Role.BUYER:
         raise PermissionDenied("Only buyer accounts can start a conversation.")
 
-    conversation, _ = Conversation.objects.get_or_create(
-        listing=listing,
-        buyer=request.user,
-        defaults={
-            "farmer": listing.farmer,
-            "listing_title": listing.title,
-        },
-    )
+    with transaction.atomic():
+        conversation, created = Conversation.objects.get_or_create(
+            listing=listing,
+            buyer=request.user,
+            defaults={
+                "farmer": listing.farmer,
+                "listing_title": listing.title,
+            },
+        )
+        if created:
+            # One event per inquiry: reopening the same thread is not a new
+            # contact. The row snapshots the ids, so deleting the listing
+            # later cannot rewrite who was contacted about what.
+            ContactEvent.objects.create(
+                conversation=conversation,
+                buyer=request.user,
+                farmer=listing.farmer,
+                listing=listing,
+                listing_public_id=listing.public_id,
+                listing_title=listing.title[:120],
+            )
     thread_url = reverse("chat_thread", args=[conversation.public_id])
     if request.POST.get("intent") == "offer":
         # Opening the thread straight into the offer composer is the whole
@@ -153,17 +166,22 @@ def offer_panel_context(request, conversation, offers=None):
     # One review per side, unlocked by the accepted offer the panel is showing.
     my_review = None
     can_review = False
+    accepted_order = None
     if accepted_offer is not None:
         my_review = accepted_offer.reviews.filter(
             reviewer=request.user
         ).first()
         can_review = my_review is None
+        # An offer stored before quantities existed has no deal row; the panel
+        # then has no deal to report on.
+        accepted_order = getattr(accepted_offer, "order", None)
 
     return {
         "conversation": conversation,
         "offers": offers,
         "latest_offer": latest_offer,
         "accepted_offer": accepted_offer,
+        "accepted_order": accepted_order,
         "declined_count": declined_count,
         "max_declines": Conversation.MAX_DECLINED_OFFERS,
         "can_offer": conversation.can_offer(request.user, offers=offers),

@@ -1,12 +1,13 @@
 from datetime import timedelta
 from decimal import Decimal
 
+from django.contrib import admin as django_admin
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import Profile, User
-from chat.models import Conversation, Offer
+from chat.models import Conversation, Message, Offer
 from listings.models import Category, Listing
 from orders.models import Order
 from reviews.models import Review
@@ -117,6 +118,15 @@ class OrderRecordTests(TestCase):
         self.assertEqual(legacy.status, Offer.Status.ACCEPTED)
         self.assertFalse(Order.objects.exists())
 
+    def test_accepting_leaves_the_deal_open_until_both_reviews(self):
+        """The p.8 rule governs: acceptance records, reviews complete."""
+
+        self.accept(self.offer)
+
+        order = Order.objects.get(offer=self.offer)
+        self.assertEqual(order.status, Order.Status.AGREED)
+        self.assertFalse(order.is_completed)
+
     def test_deleting_the_listing_keeps_the_deal(self):
         self.accept(self.offer)
         order = Order.objects.get(offer=self.offer)
@@ -127,6 +137,13 @@ class OrderRecordTests(TestCase):
         self.assertIsNone(order.listing)
         self.assertEqual(order.listing_title, "Tomatoes")
         self.assertEqual(order.total, Decimal("40.00"))
+
+
+class OrderAdminTests(TestCase):
+    def test_a_deal_is_not_deletable_in_the_admin(self):
+        model_admin = django_admin.site._registry[Order]
+
+        self.assertFalse(model_admin.has_delete_permission(None))
 
 
 class SalesPageTests(TestCase):
@@ -411,6 +428,14 @@ class OrderStatusTests(TestCase):
         )
         self.order.refresh_from_db()
 
+    def test_an_accepted_deal_prompts_both_sides_to_review(self):
+        url = reverse("chat_thread", args=[self.conversation.public_id])
+
+        for user in (self.buyer, self.farmer):
+            self.client.force_login(user)
+            response = self.client.get(url)
+            self.assertContains(response, "Offer accepted — leave a review")
+
     def test_a_fresh_deal_is_agreed(self):
         self.assertEqual(self.order.status, Order.Status.AGREED)
 
@@ -428,6 +453,18 @@ class OrderStatusTests(TestCase):
 
     def test_seven_quiet_days_make_it_semi_completed(self):
         self.age(7)
+
+        self.assertEqual(self.order.status, Order.Status.SEMI_COMPLETED)
+
+    def test_a_message_after_acceptance_does_not_stop_the_clock(self):
+        """Chatter is not settlement: only a review moves the deal."""
+
+        Message.objects.create(
+            conversation=self.conversation,
+            sender=self.buyer,
+            body="Is it still available?",
+        )
+        self.age(9)
 
         self.assertEqual(self.order.status, Order.Status.SEMI_COMPLETED)
 

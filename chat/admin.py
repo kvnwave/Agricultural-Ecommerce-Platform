@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Conversation, Message, Offer
+from .models import ContactEvent, Conversation, Message, Offer
 
 
 @admin.register(Conversation)
@@ -14,6 +14,40 @@ class ConversationAdmin(admin.ModelAdmin):
         return False
 
     def has_change_permission(self, request, obj=None):
+        return False
+
+    # Audit evidence: a contact transcript must not be deletable by anyone,
+    # including staff. Account closure anonymizes the row rather than deleting
+    # it, so nothing legitimate needs this.
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(ContactEvent)
+class ContactEventAdmin(admin.ModelAdmin):
+    """The inquiry log: buyer, farmer, listing and when it was opened."""
+
+    list_display = (
+        "listing_title",
+        "buyer",
+        "farmer",
+        "created_at",
+    )
+    list_select_related = ("buyer", "farmer", "listing")
+    search_fields = (
+        "listing_title",
+        "buyer__email",
+        "farmer__email",
+    )
+    readonly_fields = tuple(field.name for field in ContactEvent._meta.fields)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
         return False
 
 
@@ -47,6 +81,9 @@ class OfferAdmin(admin.ModelAdmin):
     def has_change_permission(self, request, obj=None):
         return False
 
+    def has_delete_permission(self, request, obj=None):
+        return False
+
 
 @admin.register(Message)
 class MessageAdmin(admin.ModelAdmin):
@@ -59,4 +96,7 @@ class MessageAdmin(admin.ModelAdmin):
         return False
 
     def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
         return False

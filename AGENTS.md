@@ -178,7 +178,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `listings/management/commands/expire_listings.py` | Warns the owner `LISTING_EXPIRY_WARNING_DAYS` before a listing expires, then marks it expired; skips a listing with a pending or accepted offer; `--days`, `--dry-run` |
 | `listings/demo_photos.py` | Product photo for a seed listing: the lead image of the produce's Wikipedia article, its licence recorded, with a drawn card as the fallback |
 | `listings/data/demo_photo_credits.json` | Attribution for every Commons file the seed commands stored (author, licence, file page) |
-| `chat/` | Conversations, messages, WebSocket consumer, inbox and thread views |
+| `chat/` | Conversations, messages, the contact log, WebSocket consumer, inbox and thread views |
 | `notifications/` | In-app notifications, email outbox, and delivery command |
 | `orders/` | The deal recorded when a farmer accepts an offer: snapshot of amount, unit, parties and listing title |
 | `pricing/` | The marketplace's own reference price per commodity: one daily snapshot of the median asking price and its middle half |
@@ -220,6 +220,7 @@ must live under `templates/` and extend `base.html`.
 | `staffpanel/prices.html` | `staff_prices` | Staff comparison: the marketplace's price beside the imported published price, per commodity |
 | `staffpanel/flags.html` | `staff_flags` | Pricing queue: open flags with Clear/Actioned, then recently settled |
 | `staffpanel/reports.html` | `staff_reports` | Complaint queue: open reports with Resolved/Dismissed, then recently settled |
+| `staffpanel/report_detail.html` | `staff_report_detail` | One report with its deal, listing, contact log, offers and messages |
 | `staffpanel/users.html` | `staff_users` | Accounts: search and role/status filters, role switch and suspend/reinstate |
 | `staffpanel/analytics.html` | `staff_analytics` | System report: users, products, prices and transactions over 7/30/90 days |
 | `staffpanel/report_form.html` | `report_create` | Reporter-facing form: subject summary plus one message box |
@@ -291,6 +292,15 @@ must live under `templates/` and extend `base.html`.
   it holds the market data pages and nothing else. `Profile.set_role()` is the
   only writer of the field: it refuses a value outside the choices, so an
   account cannot end up holding a role no page understands.
+- A super-administrator may suspend one account's **market-price access**
+  (`Profile.pricing_suspended_at`, `pricing_suspended_by`,
+  `pricing_suspension_note`) pending an investigation, without closing the
+  account or removing its role. `has_capability(..., MANAGE_MARKET_DATA)` is
+  false while it is set, so `/staff/prices/`, `/staff/flags/` and
+  `/staff/analytics/` refuse with 403; every other power is untouched. The SRS
+  asks for this where an administrator is suspected of manipulated or
+  unverified pricing — there is no price-entry screen, so the flag guards the
+  market-data pages, not a form.
 - A buyer is an ordinary buyer account. The one difference is the listing's
   `bulk_order` flag: the farmer's inbox sorts an inquiry about that listing
   above the rest and marks it `Bulk order`, because it may be a large
@@ -609,7 +619,10 @@ one-off notice.
 | `/staff/users/create/` | `staff_user_create` | POST | Superuser | Redirects to `staff_users` |
 | `/staff/users/<int:user_id>/status/` | `staff_user_status` | POST | Staff | Redirects to `staff_users` |
 | `/staff/users/<int:user_id>/role/` | `staff_user_role` | POST | Staff | Redirects to `staff_users` |
+| `/staff/users/<int:user_id>/pricing/` | `staff_user_pricing` | POST | Superuser | Redirects to `staff_users` |
 | `/staff/reports/` | `staff_reports` | GET | Staff | `staffpanel/reports.html` |
+| `/staff/reports/<int:report_id>/` | `staff_report_detail` | GET | Staff | `staffpanel/report_detail.html` |
+| `/staff/reports/<int:report_id>/suspend/` | `staff_report_suspend` | POST | Staff | Redirects to `staff_report_detail` |
 | `/staff/reports/<int:report_id>/resolve/` | `staff_report_resolve` | POST | Staff | Redirects to `staff_reports` |
 | `/reports/new/` | `report_create` | GET, POST | Signed in | `staffpanel/report_form.html` |
 | `/staff/flags/<int:flag_id>/resolve/` | `staff_flag_resolve` | POST | Staff | Redirects to `staff_flags` |
@@ -1091,6 +1104,12 @@ mint a privileged role. Both refuse the
 staff member's own account, and `user_status` refuses a superuser, so the panel
 cannot lock out the person using it.
 
+`user_pricing` toggles one account's market-price access and is superuser-only,
+like granting the officer role; the `can_suspend_pricing` context value decides
+whether the per-row form is drawn, and the form appears only for a staff
+account or an officer. It refuses you your own account, and a second press
+restores the access and clears the note.
+
 #### Reports and disputes — `/staff/reports/`
 
 Anyone signed in files a report through `/reports/new/`, reached from "Report
@@ -1106,6 +1125,34 @@ accepts `outcome=resolved` or `outcome=dismissed`, stores the staff note in
 refuses a second settle. `Report` snapshots `subject_label` and keeps
 `listing`/`reported_user` nullable with `SET_NULL`, so a deleted listing or a
 closed account leaves the complaint readable.
+
+**A dispute opens from the deal it is about.** `report_create?order=<public-id>`
+is accepted for the two parties of that deal only — a stranger gets the same
+404 a missing id would, so deal ids cannot be probed — and files `kind=ORDER`
+with `order`, its listing (nullable), the counterparty as `reported_user`, and
+a subject snapshotted as `<listing title> — ₱<total>`. The offer panel shows
+"Report it to staff" once an offer is accepted; a legacy offer with no quantity
+has no deal row, so it shows no link. The listing, account and general paths
+are unchanged, and the subject still comes only from the query string.
+
+**The staff page** `/staff/reports/<id>/` (`report_detail`) is the record the
+SRS points staff at: the report, the deal snapshot (amount, unit, total and
+both parties), the listing snapshot, the `ContactEvent`, every offer, and the
+newest 50 messages with the thread's total count. It is read-only evidence —
+settling still goes through `report_resolve` — and it never changes the order,
+the listing or an account.
+
+**A named reason escalates.** `Report.Reason` is `fraud`, `pricing`, `abuse` or
+`other`; the reporter form asks for it and defaults to `other`, so an old-style
+message-only report still files. Filing one of the three named kinds writes a
+`Notification` (`Kind.REPORT`) to **every active staff account**, pointing at
+the report page, and queues no email: staff already hold the queue. `other`
+writes nothing, so ordinary complaints stay quiet. `report_suspend` (POST,
+staff) suspends the account the report names — `reported_user`, else the
+listing's farmer — refusing your own account, a superuser and a second
+suspension on the same report, and records `suspended_user`/`suspended_at` on
+the report. Reinstating is the ordinary accounts action; nothing suspends
+automatically, because the SRS says "possible" suspension.
 
 ### Create listing — `/listings/new/`
 
@@ -1381,6 +1428,26 @@ keeps the thread with `listing` set to `NULL` and the `listing_title` snapshot.
 Unread counts come from `buyer_last_read_at` / `farmer_last_read_at`; a `NULL`
 mark means never opened and must count every message.
 
+**The contact log.** Opening a thread writes one `ContactEvent` — buyer,
+farmer, conversation, `listing_public_id`, `listing_title` and `created_at` —
+in the same transaction as the conversation. It is written only when the
+conversation is created, so reopening a thread logs nothing new. The event is
+the audit record, not the thread: the thread's read marks move and its
+`listing` link goes `NULL` on deletion, while the event keeps the listing's
+public id and title. Contact is allowed on `active` **and** `sold_out`
+listings, a deliberate widening of the SRS rule that names only `active`: a
+sold-out listing is still publicly listed, and its restock note exists for
+exactly that inquiry.
+
+The log is **append-only**: a stored `ContactEvent` refuses `save()`, its own
+`delete()` and a bulk queryset delete, and the admin gives `ContactEvent`,
+`Conversation`, `Message`, `Offer` and `Order` no delete permission at all —
+change and add were already off. Those four stay deletable in code, because
+account deletion anonymizes the user row instead of deleting it, while a
+model-level block on them would fire inside a real cascade and turn a
+legitimate delete into a 500. Each party's own delete is already impossible:
+nothing in the UI removes a thread or a message.
+
 - **Inbox** `/chat/`: every conversation where the user is buyer or farmer,
   newest activity first, with `c.other` (the other party) and `c.unread`.
 - **Start** `/chat/start/<listing-uuid>/`: `POST` only. Requires a public
@@ -1429,10 +1496,17 @@ snapshot. Deleting the listing later nulls `Order.listing` and keeps the money
 facts; an offer stored before quantities existed records no order. The row is
 read-only in the admin and `PROTECT`s its offer, conversation and users.
 `Order.status` is derived, never stored: **completed** once both the buyer and
-the farmer reviewed the offer, **semi-completed** when seven days pass with no
-review (`SEMI_COMPLETED_AFTER`), otherwise **agreed**. Reviews win over the
+the farmer reviewed the offer, **semi-completed** when seven days pass from
+acceptance with fewer than two reviews (`SEMI_COMPLETED_AFTER`) — a message
+after acceptance does not reset the clock, because a review is the only action
+that settles a deal — otherwise **agreed**. Reviews win over the
 clock, so a late review still completes a semi-completed deal and no
-scheduled job is needed.
+scheduled job is needed. **Acceptance never completes a deal:** the SRS states
+both readings (p.5 auto-complete on acceptance, p.8 completion after both
+reviews), and the revised p.8 rule governs — the offer panel's "Offer accepted
+— leave a review" on both sides is what survives of the older line. The
+decision and its reasoning live in
+`docs/superpowers/specs/2026-12-02-completion-rule-design.md`.
 
 An offer above the listing's published stock is allowed, never refused. The
 buyer gets a caution under the quantity field (`offer-stock.js`, driven by
@@ -1737,7 +1811,7 @@ production. Both files are removed after a delete commits.
 | --- | --- | --- |
 | `recipient` | FK `User` | Cascades with the user; `related_name="notifications"` |
 | `actor` | FK `User`, nullable | Who caused it; `SET_NULL` |
-| `kind` | `message`, `offer` | `Notification.Kind`; add choices with new events |
+| `kind` | `message`, `offer`, `listing_expiry`, `report` | `Notification.Kind`; add choices with new events |
 | `conversation` | FK `chat.Conversation`, nullable | `SET_NULL` |
 | `listing` | FK `Listing`, nullable | `SET_NULL` |
 | `title`, `body`, `url` | char | Snapshots, safe after renames or deletions |

@@ -2,6 +2,7 @@ import uuid
 from decimal import Decimal
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
 
@@ -103,6 +104,89 @@ class Conversation(models.Model):
 
     def __str__(self):
         return f"{self.listing_title} ({self.buyer} / {self.farmer})"
+
+
+class ContactEventQuerySet(models.QuerySet):
+    """A bulk delete is refused too, not just a row's own ``delete()``."""
+
+    def delete(self):
+        raise ValidationError("A logged contact cannot be deleted.")
+
+
+class ContactEventManager(
+    models.Manager.from_queryset(ContactEventQuerySet)
+):
+    pass
+
+
+class ContactEvent(models.Model):
+    """The inquiry that opened one conversation, kept as evidence.
+
+    The thread is working state: its read marks move, its listing link goes
+    ``NULL`` when the farmer deletes the listing, and its messages are the
+    conversation itself. This row is the record the SRS asks for — buyer,
+    farmer, listing and the time the buyer first made contact — so a later
+    dispute can still read who approached whom, about what, and when.
+    """
+
+    buyer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="contacts_made",
+    )
+    farmer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="contacts_received",
+    )
+    conversation = models.ForeignKey(
+        Conversation,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="contact_events",
+    )
+    listing = models.ForeignKey(
+        "listings.Listing",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="contact_events",
+    )
+    # The listing's own id, because ``listing`` goes NULL when it is deleted.
+    listing_public_id = models.UUIDField()
+    listing_title = models.CharField(max_length=120)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    objects = ContactEventManager()
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(
+                fields=["buyer", "-created_at"],
+                name="contact_buyer_created_idx",
+            ),
+            models.Index(
+                fields=["farmer", "-created_at"],
+                name="contact_farmer_created_idx",
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        """Only ever insert: the inquiry is the record of what happened."""
+
+        if not self._state.adding:
+            raise ValidationError("A logged contact cannot be changed.")
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        """Refuse: either party's inquiry is permanent audit evidence."""
+
+        raise ValidationError("A logged contact cannot be deleted.")
+
+    def __str__(self):
+        return f"{self.buyer} contacted {self.farmer} about {self.listing_title}"
 
 
 class Message(models.Model):

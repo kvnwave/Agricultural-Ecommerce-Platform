@@ -8,12 +8,14 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Count, Q, Sum
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from accounts.models import Profile, User
 from accounts.usernames import generate_username
+from chat.models import ContactEvent
 from config.permissions import (
     CREATE_STAFF,
     MANAGE_MARKET_DATA,
@@ -22,6 +24,7 @@ from config.permissions import (
     has_capability,
 )
 from listings.models import Listing
+from notifications.services import notify_report_filed
 from orders.models import Order
 from pricing.services import category_medians, comparisons
 
@@ -234,27 +237,53 @@ def report_create(request):
 
     listing = None
     reported_user = None
+    order = None
 
-    listing_id = request.GET.get("listing")
-    if listing_id:
-        listing = get_object_or_404(Listing, public_id=listing_id)
-        if listing.farmer_id == request.user.pk:
-            messages.error(request, "You cannot report your own listing.")
-            return redirect("listing_detail", public_id=listing.public_id)
+    # A dispute about a deal is opened from that deal, so the report carries
+    # the transaction, its listing and the counterparty without a field the
+    # reporter could point somewhere else.
+    order_id = request.GET.get("order")
+    if order_id:
+        order = get_object_or_404(
+            Order.objects.select_related("listing", "buyer", "farmer"),
+            public_id=order_id,
+        )
+        if request.user.pk not in (order.buyer_id, order.farmer_id):
+            # The deal belongs to its two parties; a stranger gets the same 404
+            # a missing id would, so deal ids cannot be probed.
+            raise Http404("Deal not found.")
+        listing = order.listing
+        reported_user = (
+            order.farmer if request.user.pk == order.buyer_id else order.buyer
+        )
+    else:
+        listing_id = request.GET.get("listing")
+        if listing_id:
+            listing = get_object_or_404(Listing, public_id=listing_id)
+            if listing.farmer_id == request.user.pk:
+                messages.error(request, "You cannot report your own listing.")
+                return redirect("listing_detail", public_id=listing.public_id)
 
-    username = request.GET.get("user")
-    if username and listing is None:
-        reported_user = get_object_or_404(User, username__iexact=username)
-        if reported_user.pk == request.user.pk:
-            messages.error(request, "You cannot report your own account.")
-            return redirect("profile")
+        username = request.GET.get("user")
+        if username and listing is None:
+            reported_user = get_object_or_404(User, username__iexact=username)
+            if reported_user.pk == request.user.pk:
+                messages.error(request, "You cannot report your own account.")
+                return redirect("profile")
 
-    if listing:
+    if order:
+        kind = Report.Kind.ORDER
+        subject = f"{order.listing_title} — ₱{order.total:.2f}"
+        kind_label = "deal"
+    elif listing:
         kind, subject = Report.Kind.LISTING, listing.title
+        kind_label = "listing"
     elif reported_user:
         kind, subject = Report.Kind.USER, reported_user.profile.public_name
+        kind_label = "account"
     else:
         kind, subject = Report.Kind.OTHER, "General report"
+        kind_label = "report"
 
     if request.method == "POST":
         form = ReportForm(request.POST)
@@ -265,7 +294,12 @@ def report_create(request):
             report.reporter = request.user
             report.listing = listing
             report.reported_user = reported_user
+            report.order = order
             report.save()
+            # A named reason is the SRS's escalation trigger; a general report
+            # waits in the queue without ringing every staff bell.
+            if report.reason != Report.Reason.OTHER:
+                notify_report_filed(report.pk)
             messages.success(
                 request,
                 "Thanks — staff will review your report.",
@@ -280,9 +314,78 @@ def report_create(request):
         {
             "form": form,
             "kind": kind,
+            "kind_label": kind_label,
             "subject": subject,
             "listing": listing,
             "reported_user": reported_user,
+            "order": order,
+        },
+    )
+
+
+@capability_required(MODERATE_LISTINGS)
+def report_detail(request, report_id):
+    """One complaint, with the record staff are meant to read it against.
+
+    The SRS limits the system's role in a dispute to providing the logged
+    contact and the listing details, so this page shows the deal snapshot, the
+    contact event, the offers and the newest messages. It changes nothing:
+    settling still happens through `report_resolve`.
+    """
+
+    report = get_object_or_404(
+        Report.objects.select_related(
+            "reporter__profile",
+            "reported_user__profile",
+            "listing",
+            "order__buyer__profile",
+            "order__farmer__profile",
+            "resolved_by",
+        ),
+        pk=report_id,
+    )
+
+    order = report.order
+    conversation = order.conversation if order else None
+    contacts = (
+        ContactEvent.objects.filter(conversation=conversation)
+        .select_related("buyer__profile", "farmer__profile")
+        if conversation
+        else ContactEvent.objects.none()
+    )
+
+    message_total = 0
+    messages = []
+    offers = []
+    if conversation:
+        message_total = conversation.messages.count()
+        # The newest 50, shown oldest-first: enough to read the exchange, not
+        # the whole history of a thread that may span months.
+        messages = list(
+            conversation.messages.select_related("sender__profile").order_by(
+                "-id"
+            )[:50]
+        )
+        messages.reverse()
+        offers = list(
+            conversation.offers.select_related(
+                "buyer__profile", "decided_by"
+            ).order_by("created_at", "id")
+        )
+
+    return render(
+        request,
+        "staffpanel/report_detail.html",
+        {
+            "report": report,
+            "order": order,
+            "conversation": conversation,
+            "contacts": contacts,
+            "offers": offers,
+            # Not ``messages``: that name belongs to Django's flash messages,
+            # which base.html renders. Shadowing it hid every redirect notice.
+            "thread_messages": messages,
+            "message_total": message_total,
         },
     )
 
@@ -340,6 +443,55 @@ def report_resolve(request, report_id):
 
 
 @capability_required(MODERATE_LISTINGS)
+@require_POST
+def report_suspend(request, report_id):
+    """Suspend the account a report names, keeping it attached to the report.
+
+    Suspension is the SRS's "possible" outcome, so staff choose it; nothing
+    here fires automatically. Reinstating is the ordinary accounts action.
+    """
+
+    report = get_object_or_404(
+        Report.objects.select_related("reported_user", "listing__farmer"),
+        pk=report_id,
+    )
+    back = redirect("staff_report_detail", report_id=report.pk)
+    if not report.is_open:
+        messages.info(request, "That report was already settled.")
+        return back
+    if report.suspended_user_id:
+        messages.info(
+            request, "An account was already suspended from this report."
+        )
+        return back
+
+    account = report.reported_user or (
+        report.listing.farmer if report.listing else None
+    )
+    if account is None:
+        messages.error(request, "This report names no account to suspend.")
+        return back
+    if account.pk == request.user.pk:
+        messages.error(request, "You cannot suspend your own account.")
+        return back
+    if account.is_superuser:
+        messages.error(request, "Superusers cannot be suspended here.")
+        return back
+
+    account.is_active = False
+    account.save(update_fields=["is_active"])
+    report.suspended_user = account
+    report.suspended_at = timezone.now()
+    report.save(update_fields=["suspended_user", "suspended_at"])
+    messages.success(
+        request,
+        "%s is suspended pending investigation."
+        % account.profile.public_name,
+    )
+    return back
+
+
+@capability_required(MODERATE_LISTINGS)
 def users(request):
     """Find an account by name or email, and act on its role or status."""
 
@@ -378,6 +530,8 @@ def users(request):
             # The creation form is drawn only for the account allowed to use
             # it; the POST is refused for everyone else regardless.
             "can_create_staff": has_capability(request.user, CREATE_STAFF),
+            # Same gate as handing out the officer role: a super-administrator.
+            "can_suspend_pricing": bool(request.user.is_superuser),
         },
     )
 
@@ -481,6 +635,55 @@ def user_role(request, user_id):
         request,
         "%s is now a %s." % (profile.public_name, profile.get_role_display().lower()),
     )
+    return redirect("staff_users")
+
+
+@capability_required(CREATE_STAFF)
+@require_POST
+def user_pricing(request, user_id):
+    """Suspend or restore one account's market-price access.
+
+    The SRS lets an administrator suspected of manipulated or unverified
+    pricing lose the entry privilege pending investigation, without closing the
+    account or stripping its role. Only a super-administrator toggles it, the
+    same gate as granting the officer role; the account keeps every other
+    power, so the panel stays usable for whoever is investigating.
+    """
+
+    account = get_object_or_404(
+        User.objects.select_related("profile"), pk=user_id
+    )
+    if account.pk == request.user.pk:
+        messages.error(request, "You cannot change your own price access.")
+        return redirect("staff_users")
+
+    profile = account.profile
+    fields = [
+        "pricing_suspended_at",
+        "pricing_suspended_by",
+        "pricing_suspension_note",
+    ]
+    if profile.pricing_suspended_at:
+        profile.pricing_suspended_at = None
+        profile.pricing_suspended_by = None
+        profile.pricing_suspension_note = ""
+        profile.save(update_fields=fields)
+        messages.success(
+            request,
+            "%s can use the market price pages again." % profile.public_name,
+        )
+    else:
+        profile.pricing_suspended_at = timezone.now()
+        profile.pricing_suspended_by = request.user
+        profile.pricing_suspension_note = (
+            request.POST.get("note") or ""
+        ).strip()[:200]
+        profile.save(update_fields=fields)
+        messages.success(
+            request,
+            "%s is suspended from market price access pending investigation."
+            % profile.public_name,
+        )
     return redirect("staff_users")
 
 

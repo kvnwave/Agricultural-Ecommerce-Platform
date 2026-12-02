@@ -5,8 +5,9 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import Profile, User
-from chat.models import Conversation, Offer
+from chat.models import ContactEvent, Conversation, Message, Offer
 from listings.models import Category, Listing
+from notifications.models import Notification
 from orders.models import Order
 
 from . import views
@@ -726,3 +727,329 @@ class OwnerClosureLabelTests(TestCase):
 
         self.assertContains(response, "Suspended")
 
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class DisputeTests(TestCase):
+    """A dispute opened from a deal carries the record staff need."""
+
+    def setUp(self):
+        self.staff = make_user("staff", Profile.Role.FARMER, staff=True)
+        self.farmer = make_user("farmer", Profile.Role.FARMER)
+        self.buyer = make_user("buyer")
+        self.outsider = make_user("outsider")
+        self.category = Category.objects.create(name="Dispute Produce")
+        self.listing = make_listing(
+            self.farmer, self.category, title="Disputed pechay"
+        )
+        self.conversation = Conversation.objects.create(
+            listing=self.listing,
+            listing_title=self.listing.title,
+            buyer=self.buyer,
+            farmer=self.farmer,
+        )
+        self.offer = Offer.objects.create(
+            conversation=self.conversation,
+            buyer=self.buyer,
+            unit_price=Decimal("8.00"),
+            unit="kg",
+            quantity=Decimal("5.00"),
+            status=Offer.Status.ACCEPTED,
+            decided_at=timezone.now(),
+        )
+        self.order = Order.record(self.offer)
+        self.url = reverse("report_create") + f"?order={self.order.public_id}"
+
+    def test_a_buyer_opens_a_dispute_about_the_deal(self):
+        self.client.force_login(self.buyer)
+
+        self.client.post(self.url, {"message": "The delivery never arrived."})
+
+        report = Report.objects.get()
+        self.assertEqual(report.kind, Report.Kind.ORDER)
+        self.assertEqual(report.order, self.order)
+        self.assertEqual(report.listing, self.listing)
+        self.assertEqual(report.reported_user, self.farmer)
+        self.assertEqual(report.subject_label, "Disputed pechay — ₱40.00")
+
+    def test_the_farmer_reports_the_buyer_of_the_same_deal(self):
+        self.client.force_login(self.farmer)
+
+        self.client.post(self.url, {"message": "The buyer never paid."})
+
+        self.assertEqual(Report.objects.get().reported_user, self.buyer)
+
+    def test_a_stranger_cannot_open_a_dispute_about_the_deal(self):
+        self.client.force_login(self.outsider)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(Report.objects.exists())
+
+    def test_the_thread_links_to_the_deal_report(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(
+            reverse("chat_thread", args=[self.conversation.public_id])
+        )
+
+        self.assertContains(response, f"?order={self.order.public_id}")
+
+    def test_the_staff_page_shows_the_deal_and_the_contact_log(self):
+        ContactEvent.objects.create(
+            conversation=self.conversation,
+            buyer=self.buyer,
+            farmer=self.farmer,
+            listing=self.listing,
+            listing_public_id=self.listing.public_id,
+            listing_title=self.listing.title,
+        )
+        Message.objects.create(
+            conversation=self.conversation,
+            sender=self.buyer,
+            body="When can we meet?",
+        )
+        report = Report.objects.create(
+            reporter=self.buyer,
+            kind=Report.Kind.ORDER,
+            order=self.order,
+            listing=self.listing,
+            reported_user=self.farmer,
+            subject_label="Disputed pechay — ₱40.00",
+            message="Nothing arrived.",
+        )
+        self.client.force_login(self.staff)
+
+        response = self.client.get(
+            reverse("staff_report_detail", args=[report.pk])
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "₱40.00")
+        self.assertContains(response, "5 kg at ₱8.00")
+        self.assertContains(response, "contacted")
+        self.assertContains(response, "When can we meet?")
+
+    def test_a_non_staff_visitor_cannot_open_the_report_page(self):
+        report = Report.objects.create(
+            reporter=self.buyer,
+            subject_label="Something",
+            message="A complaint.",
+        )
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(
+            reverse("staff_report_detail", args=[report.pk])
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("admin:login"), response.url)
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class EscalationTests(TestCase):
+    """A named fraud reason reaches staff and can end in a suspension."""
+
+    def setUp(self):
+        self.staff = make_user("staff", Profile.Role.FARMER, staff=True)
+        self.second_staff = make_user(
+            "staff-two", Profile.Role.FARMER, staff=True
+        )
+        self.farmer = make_user("farmer", Profile.Role.FARMER)
+        self.buyer = make_user("buyer")
+        self.category = Category.objects.create(name="Escalation Produce")
+        self.listing = make_listing(
+            self.farmer, self.category, title="Shady cabbage"
+        )
+
+    def file(self, reason=Report.Reason.FRAUD):
+        self.client.force_login(self.buyer)
+        data = {"message": "The price changed after we agreed."}
+        if reason is not None:
+            data["reason"] = reason
+        return self.client.post(
+            reverse("report_create") + f"?listing={self.listing.public_id}",
+            data,
+        )
+
+    def test_a_fraud_report_notifies_every_active_staff_account(self):
+        self.file(Report.Reason.FRAUD)
+
+        report = Report.objects.get()
+        self.assertEqual(report.reason, Report.Reason.FRAUD)
+        recipients = set(
+            Notification.objects.filter(
+                kind=Notification.Kind.REPORT
+            ).values_list("recipient_id", flat=True)
+        )
+        self.assertEqual(
+            recipients, {self.staff.pk, self.second_staff.pk}
+        )
+
+        notification = Notification.objects.get(recipient=self.staff)
+        self.assertEqual(
+            notification.url,
+            reverse("staff_report_detail", args=[report.pk]),
+        )
+        self.assertIn("Fraud", notification.title)
+
+    def test_a_general_report_is_not_escalated(self):
+        self.file(None)
+
+        self.assertFalse(
+            Notification.objects.filter(
+                kind=Notification.Kind.REPORT
+            ).exists()
+        )
+
+    def test_suspending_from_the_report_deactivates_the_account(self):
+        self.file(Report.Reason.FRAUD)
+        report = Report.objects.get()
+        self.client.force_login(self.staff)
+
+        response = self.client.post(
+            reverse("staff_report_suspend", args=[report.pk]), follow=True
+        )
+
+        self.farmer.refresh_from_db()
+        report.refresh_from_db()
+        self.assertFalse(self.farmer.is_active)
+        self.assertEqual(report.suspended_user, self.farmer)
+        self.assertIsNotNone(report.suspended_at)
+        self.assertContains(response, "is suspended pending investigation")
+
+    def test_a_second_suspension_is_refused(self):
+        self.file(Report.Reason.FRAUD)
+        report = Report.objects.get()
+        self.client.force_login(self.staff)
+        url = reverse("staff_report_suspend", args=[report.pk])
+
+        self.client.post(url)
+        self.farmer.is_active = True
+        self.farmer.save(update_fields=["is_active"])
+        response = self.client.post(url, follow=True)
+
+        self.farmer.refresh_from_db()
+        self.assertTrue(self.farmer.is_active)
+        self.assertContains(response, "already suspended from this report")
+
+    def test_a_superuser_cannot_be_suspended_from_a_report(self):
+        root = make_user("root", Profile.Role.FARMER, staff=True)
+        root.is_superuser = True
+        root.save(update_fields=["is_superuser"])
+        report = Report.objects.create(
+            reporter=self.buyer,
+            kind=Report.Kind.USER,
+            reported_user=root,
+            subject_label="Root",
+            message="A complaint.",
+            reason=Report.Reason.ABUSE,
+        )
+        self.client.force_login(self.staff)
+
+        self.client.post(reverse("staff_report_suspend", args=[report.pk]))
+
+        root.refresh_from_db()
+        self.assertTrue(root.is_active)
+
+    def test_a_non_staff_visitor_cannot_suspend(self):
+        report = Report.objects.create(
+            reporter=self.buyer,
+            subject_label="Something",
+            message="A complaint.",
+        )
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(
+            reverse("staff_report_suspend", args=[report.pk])
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("admin:login"), response.url)
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class PricingAccessTests(TestCase):
+    """An investigation suspends one power, not the account."""
+
+    def setUp(self):
+        self.root = make_user("root", Profile.Role.FARMER, staff=True)
+        self.root.is_superuser = True
+        self.root.save(update_fields=["is_superuser"])
+        self.staff = make_user("staff", Profile.Role.FARMER, staff=True)
+        self.officer = make_user("officer", Profile.Role.MARKET_OFFICER)
+
+    def toggle(self, account, note="Under investigation"):
+        self.client.force_login(self.root)
+        return self.client.post(
+            reverse("staff_user_pricing", args=[account.pk]),
+            {"note": note},
+        )
+
+    def test_a_suspended_staff_account_loses_only_the_price_pages(self):
+        self.toggle(self.staff)
+        self.client.force_login(self.staff)
+
+        self.assertEqual(
+            self.client.get(reverse("staff_prices")).status_code, 403
+        )
+        self.assertEqual(
+            self.client.get(reverse("staff_flags")).status_code, 403
+        )
+        self.assertEqual(
+            self.client.get(reverse("staff_analytics")).status_code, 403
+        )
+        self.assertEqual(
+            self.client.get(reverse("staff_monitor")).status_code, 200
+        )
+
+    def test_a_suspended_officer_loses_the_market_pages(self):
+        self.toggle(self.officer)
+        self.client.force_login(self.officer)
+
+        self.assertEqual(
+            self.client.get(reverse("staff_prices")).status_code, 403
+        )
+
+    def test_the_suspension_is_recorded_and_can_be_lifted(self):
+        self.toggle(self.staff, "Price file looked edited")
+
+        self.staff.profile.refresh_from_db()
+        self.assertIsNotNone(self.staff.profile.pricing_suspended_at)
+        self.assertEqual(self.staff.profile.pricing_suspended_by, self.root)
+        self.assertEqual(
+            self.staff.profile.pricing_suspension_note,
+            "Price file looked edited",
+        )
+
+        self.toggle(self.staff)
+
+        self.staff.profile.refresh_from_db()
+        self.assertIsNone(self.staff.profile.pricing_suspended_at)
+        self.assertEqual(self.staff.profile.pricing_suspension_note, "")
+        self.client.force_login(self.staff)
+        self.assertEqual(
+            self.client.get(reverse("staff_prices")).status_code, 200
+        )
+
+    def test_a_plain_staff_account_cannot_toggle_it(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.post(
+            reverse("staff_user_pricing", args=[self.officer.pk])
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.officer.profile.refresh_from_db()
+        self.assertIsNone(self.officer.profile.pricing_suspended_at)
+
+    def test_a_superuser_cannot_suspend_their_own_price_access(self):
+        self.client.force_login(self.root)
+
+        self.client.post(
+            reverse("staff_user_pricing", args=[self.root.pk])
+        )
+
+        self.root.profile.refresh_from_db()
+        self.assertIsNone(self.root.profile.pricing_suspended_at)

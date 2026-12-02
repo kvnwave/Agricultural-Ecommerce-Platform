@@ -148,6 +148,18 @@ class Profile(models.Model):
     # A deleted account keeps its row so the deal record survives, so this is
     # what stops the person being named by it.
     deleted_at = models.DateTimeField(null=True, blank=True)
+    # An investigation may take the market-price pages away from an account
+    # without closing it or removing its role: the SRS suspends the entry
+    # privilege, not the person. Set by a super-administrator only.
+    pricing_suspended_at = models.DateTimeField(null=True, blank=True)
+    pricing_suspended_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="pricing_suspensions_performed",
+    )
+    pricing_suspension_note = models.CharField(max_length=200, blank=True)
     email_notifications = models.BooleanField(default=True)
     # SMS is opt-in because each send has a cost.
     sms_notifications = models.BooleanField(default=False)

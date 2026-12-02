@@ -124,10 +124,23 @@ class Report(models.Model):
         RESOLVED = "resolved", "Resolved"
         DISMISSED = "dismissed", "Dismissed"
 
+    class Reason(models.TextChoices):
+        FRAUD = "fraud", "Fraud or scam"
+        PRICING = "pricing", "Manipulated pricing"
+        ABUSE = "abuse", "Abusive conduct"
+        OTHER = "other", "Something else"
+
     kind = models.CharField(
         max_length=10,
         choices=Kind.choices,
         default=Kind.OTHER,
+    )
+    # What the reporter says happened. `other` is the quiet default: only the
+    # three named reasons escalate to staff as an alert.
+    reason = models.CharField(
+        max_length=10,
+        choices=Reason.choices,
+        default=Reason.OTHER,
     )
     reporter = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -174,6 +187,16 @@ class Report(models.Model):
         related_name="reports_settled",
     )
     resolved_at = models.DateTimeField(null=True, blank=True)
+    # The account an administrator suspended while handling this report, so the
+    # action stays attached to the complaint that produced it.
+    suspended_user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="reports_suspended",
+    )
+    suspended_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

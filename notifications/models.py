@@ -14,6 +14,7 @@ class Notification(models.Model):
         MESSAGE = "message", "New message"
         OFFER = "offer", "New offer"
         LISTING_EXPIRY = "listing_expiry", "Listing expiring"
+        REPORT = "report", "New report"
 
     recipient = models.ForeignKey(
         settings.AUTH_USER_MODEL,

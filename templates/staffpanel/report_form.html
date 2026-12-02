@@ -4,7 +4,7 @@
 
 {% block content %}
   <main id="main" tabindex="-1" class="mx-auto max-w-2xl px-4 py-8">
-    <h1 class="text-h3 font-semibold text-ink">Report {{ kind|lower }}</h1>
+    <h1 class="text-h3 font-semibold text-ink">Report {{ kind_label|default:kind }}</h1>
     <p class="mt-1 text-sm text-mute">
       You are reporting <span class="font-medium text-ink">{{ subject }}</span>.
       Staff read these; the person you report is not told who filed it.
@@ -14,7 +14,15 @@
       {% csrf_token %}
       {% include 'partials/form_errors.html' %}
 
-      <label for="id_message" class="block text-sm font-medium text-ink">
+      <label for="id_reason" class="block text-sm font-medium text-ink">
+        {{ form.reason.label }}
+      </label>
+      {{ form.reason }}
+      {% for error in form.reason.errors %}
+        <p class="mt-1 text-xs text-red-600" role="alert">{{ error }}</p>
+      {% endfor %}
+
+      <label for="id_message" class="mt-4 block text-sm font-medium text-ink">
         {{ form.message.label }}
       </label>
       <textarea
