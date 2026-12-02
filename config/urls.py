@@ -23,14 +23,16 @@ from django.views.generic import TemplateView
 from accounts import views as accounts_views
 from config.csp import csp_report_view
 from config.health import health_check
-from listings import views as listings_views
 from notifications import views as notifications_views
 from staffpanel import views as staffpanel_views
 
 urlpatterns = [
-    # The marketplace is the landing page: there is no separate hero-only
-    # route, so "/" and "listings/" render the same merged page.
-    path('', listings_views.listings_view, name='home'),
+    # Temporary main page: a bare menu of links, no header or navigation.
+    path(
+        '',
+        TemplateView.as_view(template_name='home.html'),
+        name='home',
+    ),
     # Dependency-free liveness check; exempt from the app-wide request cap.
     path('healthz/', health_check, name='health_check'),
     # RA 10173 notice: signup links here, and the page names every field the
