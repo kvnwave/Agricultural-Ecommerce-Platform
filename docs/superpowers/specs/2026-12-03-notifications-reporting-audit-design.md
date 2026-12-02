@@ -203,3 +203,13 @@ is read as "not today's trading day": the Outdated chip compares
 `trading_date` with the local date, so no timer is involved, and the existing
 tests pin it. The daily jobs (snapshot, notify, email drain) are the recovery
 checklist after an outage.
+
+## Scalability and low-bandwidth operation
+
+Views hold no per-process state: sessions, cache and the outbox are rows or
+the database cache, Redis only when `REDIS_URL` is set, and production uses
+the pooler. A new commodity or a new published-price source is a row, not a
+schema change (`Category`, `ExternalPrice.source`), which the external-price
+import test already proves. Pages are server-rendered and htmx is optional,
+cards load a 400 px thumbnail lazily, and there is no SPA, client router or
+web font, so the site stays usable on a slow connection.
