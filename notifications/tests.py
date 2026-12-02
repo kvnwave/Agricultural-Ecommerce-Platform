@@ -7,7 +7,7 @@ from django.core import mail
 from django.core.management import call_command
 from django.test import TestCase
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
 
 from accounts.forms import ProfileForm
 from accounts.models import Profile, User
@@ -726,3 +726,51 @@ class NotifyPriceChangesCommandTests(TestCase):
         )
 
         self.assertIn("Sent 0 price-change notification(s).", output)
+
+
+
+class EmailLanguageTests(TestCase):
+    def setUp(self):
+        self.farmer, self.buyer, self.listing, self.conversation = (
+            create_conversation()
+        )
+        message = Message.objects.create(
+            conversation=self.conversation,
+            sender=self.buyer,
+            body="Are the tomatoes ripe?",
+        )
+        notify_new_message(message.pk)
+        self.delivery = NotificationDelivery.objects.get()
+
+    def capture_language(self):
+        seen = {}
+
+        def capture(**kwargs):
+            seen["language"] = translation.get_language()
+
+        return seen, mock.patch(
+            "notifications.services.send_mail", side_effect=capture
+        )
+
+    def run_command(self):
+        call_command(
+            "send_notification_emails", stdout=StringIO(), stderr=StringIO()
+        )
+
+    def test_the_email_uses_the_recipients_chosen_language(self):
+        self.farmer.profile.language = "fil"
+        self.farmer.profile.save(update_fields=["language"])
+        seen, patcher = self.capture_language()
+
+        with patcher:
+            self.run_command()
+
+        self.assertEqual(seen["language"], "fil")
+
+    def test_the_email_falls_back_to_english(self):
+        seen, patcher = self.capture_language()
+
+        with patcher:
+            self.run_command()
+
+        self.assertEqual(seen["language"], "en")

@@ -15,7 +15,7 @@ from django.core.mail import EmailMultiAlternatives
 from django.db import connections, transaction
 from django.template.loader import render_to_string
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
 from django.utils.formats import date_format
 
 from .models import Notification, NotificationDelivery
@@ -527,14 +527,21 @@ def send_email(delivery):
         "url": absolute_url(notification.url),
         "profile_url": absolute_url(reverse("profile")),
     }
-    send_mail(
-        subject=notification.title,
-        message=render_to_string(template, context),
-        html_message=render_to_string(template.replace(".txt", ".html"), context),
-        from_email=None,
-        recipient_list=[recipient.email],
-        fail_silently=False,
-    )
+    profile = getattr(recipient, "profile", None)
+    language = getattr(profile, "language", "") or settings.LANGUAGE_CODE
+    # The visitor chose the language on the site; the same catalog renders
+    # the queued email so the notice matches the pages they read.
+    with translation.override(language):
+        send_mail(
+            subject=notification.title,
+            message=render_to_string(template, context),
+            html_message=render_to_string(
+                template.replace(".txt", ".html"), context
+            ),
+            from_email=None,
+            recipient_list=[recipient.email],
+            fail_silently=False,
+        )
 
 
 def mark_sent(delivery):

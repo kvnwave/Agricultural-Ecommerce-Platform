@@ -121,7 +121,9 @@ shells show a button for the other language. The catalog is
 `scripts/compile_po.py` (the machines have no gettext); both files are
 committed. Commit 10 carries the switcher and the shared navigation; commit 11
 extends the catalog to the page copy, emails and staff headings. English copy
-stays in the templates inside `{% translate %}`.
+stays in the templates inside `{% translate %}`. The queued email is rendered
+inside `translation.override(recipient.profile.language)`, so a visitor who chose
+Filipino gets a Filipino email; an account with no choice gets English.
 
 ### Price source and timestamp
 

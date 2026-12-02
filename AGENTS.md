@@ -722,7 +722,9 @@ The catalog is `locale/fil/LC_MESSAGES/django.po`; development machines have
 no gettext, so `python scripts/compile_po.py <in.po> <out.mo>` builds the
 `.mo` with a small dependency-free writer. Commit both files. English copy
 lives in the templates; wrap it in `{% translate %}` (templates) or
-`gettext` (Python) before adding a catalog entry.
+`gettext` (Python) before adding a catalog entry. Queued notification email
+renders in the recipient's `Profile.language` (the delivery command wraps the
+render in `translation.override`); an account with no choice gets English.
 
 ### Access behavior
 
