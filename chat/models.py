@@ -105,6 +105,62 @@ class Conversation(models.Model):
         return f"{self.listing_title} ({self.buyer} / {self.farmer})"
 
 
+class ContactEvent(models.Model):
+    """The inquiry that opened one conversation, kept as evidence.
+
+    The thread is working state: its read marks move, its listing link goes
+    ``NULL`` when the farmer deletes the listing, and its messages are the
+    conversation itself. This row is the record the SRS asks for — buyer,
+    farmer, listing and the time the buyer first made contact — so a later
+    dispute can still read who approached whom, about what, and when.
+    """
+
+    buyer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="contacts_made",
+    )
+    farmer = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="contacts_received",
+    )
+    conversation = models.ForeignKey(
+        Conversation,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="contact_events",
+    )
+    listing = models.ForeignKey(
+        "listings.Listing",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="contact_events",
+    )
+    # The listing's own id, because ``listing`` goes NULL when it is deleted.
+    listing_public_id = models.UUIDField()
+    listing_title = models.CharField(max_length=120)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(
+                fields=["buyer", "-created_at"],
+                name="contact_buyer_created_idx",
+            ),
+            models.Index(
+                fields=["farmer", "-created_at"],
+                name="contact_farmer_created_idx",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.buyer} contacted {self.farmer} about {self.listing_title}"
+
+
 class Message(models.Model):
     conversation = models.ForeignKey(
         Conversation,

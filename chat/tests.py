@@ -17,7 +17,7 @@ from listings.models import Category, Listing
 from listings.tests import create_farmer
 from notifications.models import Notification, NotificationDelivery
 
-from .models import Conversation, Message, Offer
+from .models import ContactEvent, Conversation, Message, Offer
 from .routing import websocket_urlpatterns
 
 
@@ -95,6 +95,76 @@ class ConversationModelTests(TestCase):
         self.conversation.delete()
 
         self.assertEqual(Message.objects.count(), 0)
+
+
+class ContactEventTests(TestCase):
+    """The inquiry is logged apart from the thread it opens."""
+
+    def setUp(self):
+        self.farmer = create_farmer("farmer")
+        self.buyer = create_buyer("buyer")
+        self.listing = create_listing(self.farmer)
+
+    def start(self, listing=None):
+        self.client.force_login(self.buyer)
+        return self.client.post(
+            reverse("chat_start", args=[(listing or self.listing).public_id])
+        )
+
+    def test_opening_a_thread_logs_the_contact(self):
+        self.start()
+
+        event = ContactEvent.objects.get()
+        self.assertEqual(event.buyer, self.buyer)
+        self.assertEqual(event.farmer, self.farmer)
+        self.assertEqual(event.listing, self.listing)
+        self.assertEqual(event.listing_public_id, self.listing.public_id)
+        self.assertEqual(event.listing_title, "Tomatoes")
+        self.assertEqual(event.conversation, Conversation.objects.get())
+        self.assertIsNotNone(event.created_at)
+
+    def test_reopening_the_thread_logs_one_contact(self):
+        self.start()
+        self.start()
+
+        self.assertEqual(ContactEvent.objects.count(), 1)
+
+    def test_a_sold_out_listing_still_logs_the_contact(self):
+        """A sold-out listing stays browsable, so the inquiry stays allowed."""
+
+        sold_out = Listing.objects.create(
+            available_on="2026-12-01",
+            farmer=self.farmer,
+            category=self.listing.category,
+            title="Sold squash",
+            description="All gone.",
+            price="10.00",
+            unit=Listing.Unit.KILOGRAM,
+            stock_quantity=0,
+            status=Listing.Status.SOLD_OUT,
+            sold_out_at=timezone.now(),
+        )
+
+        self.start(sold_out)
+
+        self.assertEqual(ContactEvent.objects.get().listing, sold_out)
+
+    def test_deleting_the_listing_keeps_the_contact_evidence(self):
+        self.start()
+        self.listing.delete()
+
+        event = ContactEvent.objects.get()
+        self.assertIsNone(event.listing)
+        self.assertEqual(event.listing_public_id, self.listing.public_id)
+
+    def test_a_rejected_contact_logs_nothing(self):
+        self.client.force_login(self.farmer)
+
+        self.client.post(
+            reverse("chat_start", args=[self.listing.public_id])
+        )
+
+        self.assertFalse(ContactEvent.objects.exists())
 
 
 class ChatViewTests(TestCase):

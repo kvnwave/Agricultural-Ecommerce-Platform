@@ -178,7 +178,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `listings/management/commands/expire_listings.py` | Warns the owner `LISTING_EXPIRY_WARNING_DAYS` before a listing expires, then marks it expired; skips a listing with a pending or accepted offer; `--days`, `--dry-run` |
 | `listings/demo_photos.py` | Product photo for a seed listing: the lead image of the produce's Wikipedia article, its licence recorded, with a drawn card as the fallback |
 | `listings/data/demo_photo_credits.json` | Attribution for every Commons file the seed commands stored (author, licence, file page) |
-| `chat/` | Conversations, messages, WebSocket consumer, inbox and thread views |
+| `chat/` | Conversations, messages, the contact log, WebSocket consumer, inbox and thread views |
 | `notifications/` | In-app notifications, email outbox, and delivery command |
 | `orders/` | The deal recorded when a farmer accepts an offer: snapshot of amount, unit, parties and listing title |
 | `pricing/` | The marketplace's own reference price per commodity: one daily snapshot of the median asking price and its middle half |
@@ -1380,6 +1380,17 @@ farmers reply inside it. Only buyers start conversations. Deleting a listing
 keeps the thread with `listing` set to `NULL` and the `listing_title` snapshot.
 Unread counts come from `buyer_last_read_at` / `farmer_last_read_at`; a `NULL`
 mark means never opened and must count every message.
+
+**The contact log.** Opening a thread writes one `ContactEvent` — buyer,
+farmer, conversation, `listing_public_id`, `listing_title` and `created_at` —
+in the same transaction as the conversation. It is written only when the
+conversation is created, so reopening a thread logs nothing new. The event is
+the audit record, not the thread: the thread's read marks move and its
+`listing` link goes `NULL` on deletion, while the event keeps the listing's
+public id and title. Contact is allowed on `active` **and** `sold_out`
+listings, a deliberate widening of the SRS rule that names only `active`: a
+sold-out listing is still publicly listed, and its restock note exists for
+exactly that inquiry.
 
 - **Inbox** `/chat/`: every conversation where the user is buyer or farmer,
   newest activity first, with `c.other` (the other party) and `c.unread`.

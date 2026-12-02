@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import Conversation, Message, Offer
+from .models import ContactEvent, Conversation, Message, Offer
 
 
 @admin.register(Conversation)
@@ -9,6 +9,31 @@ class ConversationAdmin(admin.ModelAdmin):
     list_select_related = ("buyer", "farmer")
     search_fields = ("listing_title", "buyer__email", "farmer__email")
     readonly_fields = tuple(field.name for field in Conversation._meta.fields)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+
+@admin.register(ContactEvent)
+class ContactEventAdmin(admin.ModelAdmin):
+    """The inquiry log: buyer, farmer, listing and when it was opened."""
+
+    list_display = (
+        "listing_title",
+        "buyer",
+        "farmer",
+        "created_at",
+    )
+    list_select_related = ("buyer", "farmer", "listing")
+    search_fields = (
+        "listing_title",
+        "buyer__email",
+        "farmer__email",
+    )
+    readonly_fields = tuple(field.name for field in ContactEvent._meta.fields)
 
     def has_add_permission(self, request):
         return False
