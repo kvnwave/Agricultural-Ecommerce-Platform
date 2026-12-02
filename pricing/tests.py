@@ -412,6 +412,12 @@ class ListingReferenceTests(TestCase):
         self.assertNotContains(response, "Market reference")
         self.assertNotContains(response, "Outdated")
 
+    def test_a_thin_commodity_says_no_reference_exists(self):
+        response = self.client.get(self.detail_url)
+
+        self.assertContains(response, "Not enough recent prices")
+        self.assertContains(response, f"fewer than {MIN_SAMPLE}")
+
 
 class HistoryTests(TestCase):
     def setUp(self):

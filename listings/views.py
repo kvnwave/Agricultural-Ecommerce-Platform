@@ -32,7 +32,7 @@ from accounts.locations import capture_barangay
 from accounts.models import Follow, Profile, User
 from config.throttling import allow as allow_request, client_address
 from notifications.services import notify_saved_search_matches
-from pricing.services import latest_reference
+from pricing.services import MIN_SAMPLE, latest_reference
 
 from . import locations as places
 from . import search as fuzzy
@@ -762,6 +762,11 @@ def listing_detail(request, public_id):
             # The marketplace's own price for this commodity, shown beside
             # the asking price so both sides see the same reference.
             "reference": latest_reference(listing.category, listing.unit),
+            # A thin commodity has no stored row; the page says so instead of
+            # leaving the price block without any market context.
+            "has_commodity": listing.category_id is not None
+            and bool(listing.unit),
+            "min_sample": MIN_SAMPLE,
         },
     )
 
