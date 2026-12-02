@@ -48,3 +48,18 @@ each farmer with an active, paid listing in that commodity and unit:
 An unchanged median, or a first day with nothing to compare, writes nothing.
 The command supports `--date` and `--dry-run` and runs after
 `snapshot_reference_prices` for the same day.
+
+### A saved search tells the buyer when a listing matches
+
+A signed-in visitor can save the browse filters they are looking at, or build
+the same filter set on `/listings/saved-searches/`. A saved search stores
+words, category, condition, free/paid, location and a price range; at least
+one criterion is required, so an empty save cannot notify on everything.
+
+When a listing becomes live (created active, edited to active, or restored),
+each saved search that matches it produces one in-app notice and one queued
+email for its owner. The listing's own farmer is skipped, as is an inactive
+account, and a match is never repeated for the same search and listing. The
+criteria are evaluated with the same database rules browse uses, so the alert
+and the search page agree. Saved searches are listed, created and removed on
+their own page; the profile toggle still governs the email.

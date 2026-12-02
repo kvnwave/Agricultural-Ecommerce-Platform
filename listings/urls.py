@@ -20,6 +20,21 @@ urlpatterns = [
         name="nearby_markets",
     ),
     path("mine/", views.my_listings, name="my_listings"),
+    path(
+        "saved-searches/",
+        views.saved_searches,
+        name="saved_searches",
+    ),
+    path(
+        "saved-searches/new/",
+        views.saved_search_create,
+        name="saved_search_create",
+    ),
+    path(
+        "saved-searches/<int:pk>/delete/",
+        views.saved_search_delete,
+        name="saved_search_delete",
+    ),
     path("liked/", views.liked_listings, name="liked_listings"),
     path("new/", views.listing_create, name="listing_create"),
     path(

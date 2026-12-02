@@ -15,6 +15,7 @@ class Notification(models.Model):
         OFFER = "offer", "New offer"
         LISTING_EXPIRY = "listing_expiry", "Listing expiring"
         PRICE_CHANGE = "price_change", "Market price changed"
+        SAVED_SEARCH = "saved_search", "Saved search match"
         REPORT = "report", "New report"
 
     recipient = models.ForeignKey(
@@ -39,6 +40,13 @@ class Notification(models.Model):
     )
     listing = models.ForeignKey(
         "listings.Listing",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="notifications",
+    )
+    saved_search = models.ForeignKey(
+        "listings.SavedSearch",
         null=True,
         blank=True,
         on_delete=models.SET_NULL,

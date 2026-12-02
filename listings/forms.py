@@ -7,7 +7,7 @@ from django.db.models import Max
 
 from config.images import MAX_IMAGE_BYTES, scrub_image as _scrub_image
 
-from .models import Listing, ListingImage, PublicMarket
+from .models import Listing, ListingImage, PublicMarket, SavedSearch
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +30,78 @@ def photo_total_error(existing_count, cleaned_data, status):
     if total > Listing.MAX_IMAGES:
         return f"Add at most {Listing.MAX_IMAGES} photos."
     return None
+
+
+FIELD_CLASS = "mt-1 w-full rounded-xl border border-mist bg-white px-3 py-2 text-sm text-ink"
+
+
+class SavedSearchForm(forms.ModelForm):
+    """Create an alert from a filter set.
+
+    Validation lives on the model too, so an admin or a script cannot store a
+    search that matches everything or a reversed price range.
+    """
+
+    class Meta:
+        model = SavedSearch
+        fields = [
+            "query",
+            "category",
+            "condition",
+            "pricing",
+            "location",
+            "min_price",
+            "max_price",
+        ]
+        labels = {
+            "query": "Words",
+            "min_price": "Lowest price (₱)",
+            "max_price": "Highest price (₱)",
+        }
+        widgets = {
+            "query": forms.TextInput(
+                attrs={"class": FIELD_CLASS, "placeholder": "e.g. ripe tomatoes"}
+            ),
+            "category": forms.Select(attrs={"class": FIELD_CLASS}),
+            "condition": forms.Select(attrs={"class": FIELD_CLASS}),
+            "pricing": forms.Select(attrs={"class": FIELD_CLASS}),
+            "location": forms.TextInput(
+                attrs={"class": FIELD_CLASS, "placeholder": "e.g. Quezon City"}
+            ),
+            "min_price": forms.NumberInput(
+                attrs={"class": FIELD_CLASS, "min": "0", "step": "0.01"}
+            ),
+            "max_price": forms.NumberInput(
+                attrs={"class": FIELD_CLASS, "min": "0", "step": "0.01"}
+            ),
+        }
+
+    def clean(self):
+        cleaned = super().clean()
+        filters = (
+            cleaned.get("query"),
+            cleaned.get("category"),
+            cleaned.get("condition"),
+            cleaned.get("pricing"),
+            cleaned.get("location"),
+        )
+        if (
+            not any(filters)
+            and cleaned.get("min_price") is None
+            and cleaned.get("max_price") is None
+        ):
+            raise forms.ValidationError("Choose at least one filter to save.")
+        min_price = cleaned.get("min_price")
+        max_price = cleaned.get("max_price")
+        if (
+            min_price is not None
+            and max_price is not None
+            and min_price > max_price
+        ):
+            self.add_error(
+                "max_price", "Maximum price cannot be below the minimum."
+            )
+        return cleaned
 
 
 class MultipleFileInput(forms.FileInput):

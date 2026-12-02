@@ -18,6 +18,22 @@
   </div>
 {% endif %}
 
+{% if user.is_authenticated and has_filters %}
+  <form method="post" action="{% url 'saved_search_create' %}" class="mt-4 flex justify-end" data-save-search>
+    {% csrf_token %}
+    <input type="hidden" name="query" value="{{ query }}">
+    {% if selected_category_pk %}<input type="hidden" name="category" value="{{ selected_category_pk }}">{% endif %}
+    <input type="hidden" name="condition" value="{{ selected_condition }}">
+    <input type="hidden" name="pricing" value="{{ selected_pricing }}">
+    <input type="hidden" name="location" value="{{ selected_location }}">
+    <input type="hidden" name="min_price" value="{{ min_price|default_if_none:'' }}">
+    <input type="hidden" name="max_price" value="{{ max_price|default_if_none:'' }}">
+    <button type="submit" class="rounded-full border border-leaf/40 bg-leaf/10 px-4 py-1.5 text-sm font-medium text-leaf-deep transition hover:bg-leaf/20">
+      Save this search
+    </button>
+  </form>
+{% endif %}
+
 {% if listings %}
   <ul class="mt-8 grid auto-rows-fr grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3">
     {% for listing in listings %}

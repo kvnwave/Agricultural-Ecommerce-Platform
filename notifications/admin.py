@@ -16,6 +16,7 @@ class NotificationAdmin(admin.ModelAdmin):
         "kind",
         "conversation",
         "listing",
+        "saved_search",
         "title",
         "body",
         "url",

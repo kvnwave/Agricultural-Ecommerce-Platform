@@ -946,6 +946,9 @@
   .bg-restock {
     background-color: var(--color-restock);
   }
+  .bg-white {
+    background-color: var(--color-white);
+  }
   .fill-leaf {
     fill: var(--color-leaf);
   }

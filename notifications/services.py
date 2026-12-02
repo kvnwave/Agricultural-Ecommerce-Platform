@@ -30,6 +30,7 @@ EMAIL_TEMPLATE = "notifications/email/new_message.txt"
 OFFER_EMAIL_TEMPLATE = "notifications/email/new_offer.txt"
 EXPIRY_EMAIL_TEMPLATE = "notifications/email/listing_expiring.txt"
 PRICE_CHANGE_EMAIL_TEMPLATE = "notifications/email/price_change.txt"
+SAVED_SEARCH_EMAIL_TEMPLATE = "notifications/email/saved_search.txt"
 
 
 def send_mail(
@@ -384,6 +385,68 @@ def notify_price_change(category_id, unit, trading_date):
     return created
 
 
+def notify_saved_search_matches(listing_id):
+    """Tell each visitor whose saved search a newly live listing matches.
+
+    One notice per search per listing: a farmer editing a live listing, or
+    restoring a sold-out one, does not repeat a match that was already sent.
+    The listing's own farmer is skipped even if they saved the same search.
+    """
+
+    from listings.models import Listing, SavedSearch
+
+    try:
+        listing = Listing.objects.select_related("category", "farmer").get(
+            pk=listing_id
+        )
+    except Listing.DoesNotExist:
+        return []
+    if (
+        listing.status != Listing.Status.ACTIVE
+        or not listing.farmer.is_active
+    ):
+        return []
+
+    price = "Free" if listing.is_free else f"₱{listing.price:.2f} / {listing.unit}"
+    created = []
+    searches = (
+        SavedSearch.objects.filter(user__is_active=True)
+        .exclude(user_id=listing.farmer_id)
+        .select_related("user", "category")
+    )
+    for saved in searches:
+        if not saved.matches(listing):
+            continue
+        with transaction.atomic():
+            already = Notification.objects.filter(
+                recipient_id=saved.user_id,
+                kind=Notification.Kind.SAVED_SEARCH,
+                saved_search=saved,
+                listing=listing,
+            ).exists()
+            if already:
+                continue
+            title = f"“{saved.label}” has a new match"
+            title = title[: Notification._meta.get_field("title").max_length]
+            body = f"{listing.title} · {listing.category.name} · {price}"
+            body = body[: Notification._meta.get_field("body").max_length]
+            notification = Notification.objects.create(
+                recipient_id=saved.user_id,
+                kind=Notification.Kind.SAVED_SEARCH,
+                listing=listing,
+                saved_search=saved,
+                title=title,
+                body=body,
+                url=reverse("listing_detail", args=[listing.public_id]),
+            )
+            queue_email(
+                notification,
+                f"saved-search:{saved.pk}:{listing.pk}",
+            )
+        created.append(notification)
+    return created
+
+
 def notify_report_filed(report_id):
     """Escalate a fraud, pricing or abuse report to every active staff member.
 
@@ -455,6 +518,7 @@ def send_email(delivery):
         Notification.Kind.OFFER: OFFER_EMAIL_TEMPLATE,
         Notification.Kind.LISTING_EXPIRY: EXPIRY_EMAIL_TEMPLATE,
         Notification.Kind.PRICE_CHANGE: PRICE_CHANGE_EMAIL_TEMPLATE,
+        Notification.Kind.SAVED_SEARCH: SAVED_SEARCH_EMAIL_TEMPLATE,
     }
     template = templates.get(notification.kind, EMAIL_TEMPLATE)
     context = {

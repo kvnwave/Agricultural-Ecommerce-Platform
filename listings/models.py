@@ -603,6 +603,169 @@ class Listing(models.Model):
         return self.title
 
 
+class SavedSearch(models.Model):
+    """One visitor's filter set, kept so new matches can be pushed.
+
+    The criteria mirror the browse page's query parameters. :meth:`matches`
+    asks the same database questions browse asks, so a saved search cannot
+    drift away from the page it was saved from.
+    """
+
+    class Pricing(models.TextChoices):
+        FREE = "free", "Free"
+        PAID = "paid", "Paid"
+
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="saved_searches",
+    )
+    query = models.CharField(max_length=100, blank=True)
+    category = models.ForeignKey(
+        Category,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="saved_searches",
+    )
+    condition = models.CharField(
+        max_length=20,
+        blank=True,
+        choices=Listing.Condition.choices,
+    )
+    pricing = models.CharField(
+        max_length=4,
+        blank=True,
+        choices=Pricing.choices,
+    )
+    location = models.CharField(max_length=255, blank=True)
+    min_price = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0"))],
+    )
+    max_price = models.DecimalField(
+        max_digits=10,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0"))],
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(
+                fields=["user", "-created_at"],
+                name="saved_search_user_idx",
+            ),
+        ]
+
+    def clean(self):
+        super().clean()
+        has_filter = (
+            bool(self.query)
+            or self.category_id is not None
+            or bool(self.condition)
+            or bool(self.pricing)
+            or bool(self.location)
+            or self.min_price is not None
+            or self.max_price is not None
+        )
+        # An empty save would match every new listing and turn the feature
+        # into a firehose, so at least one criterion is required.
+        if not has_filter:
+            raise ValidationError("Choose at least one filter to save.")
+        if (
+            self.min_price is not None
+            and self.max_price is not None
+            and self.min_price > self.max_price
+        ):
+            raise ValidationError(
+                {"max_price": "Maximum price cannot be below the minimum."}
+            )
+
+    @property
+    def label(self):
+        """A short name for the alert, derived from its strongest filter."""
+
+        if self.query:
+            return self.query
+        if self.category_id:
+            return self.category.name
+        if self.condition:
+            return self.get_condition_display()
+        if self.location:
+            return self.location
+        if self.pricing:
+            return self.get_pricing_display()
+        if self.max_price is not None:
+            return f"Up to ₱{self.max_price:.2f}"
+        if self.min_price is not None:
+            return f"From ₱{self.min_price:.2f}"
+        return "All produce"
+
+    @property
+    def criteria(self):
+        """The filters as display strings, for the saved-searches page."""
+
+        parts = []
+        if self.query:
+            parts.append(f"“{self.query}”")
+        if self.category_id:
+            parts.append(self.category.name)
+        if self.condition:
+            parts.append(self.get_condition_display())
+        if self.pricing:
+            parts.append(self.get_pricing_display())
+        if self.location:
+            parts.append(self.location)
+        if self.min_price is not None:
+            parts.append(f"from ₱{self.min_price:.2f}")
+        if self.max_price is not None:
+            parts.append(f"up to ₱{self.max_price:.2f}")
+        return parts
+
+    def matches(self, listing):
+        """Whether a listing satisfies every saved criterion.
+
+        Search words use the browse page's rule (every word must appear in a
+        searchable column); the rest are the same equality and range filters
+        browse applies. A price range never matches a free listing, whose
+        price is NULL.
+        """
+
+        matches = Listing.objects.filter(pk=listing.pk)
+        for term in self.query.split():
+            matches = matches.filter(
+                models.Q(title__icontains=term)
+                | models.Q(description__icontains=term)
+                | models.Q(category__name__icontains=term)
+                | models.Q(farmer__profile__display_name__icontains=term)
+            )
+        if self.category_id:
+            matches = matches.filter(category_id=self.category_id)
+        if self.condition:
+            matches = matches.filter(condition=self.condition)
+        if self.pricing == self.Pricing.FREE:
+            matches = matches.filter(is_free=True)
+        elif self.pricing == self.Pricing.PAID:
+            matches = matches.filter(is_free=False)
+        if self.location:
+            matches = matches.filter(meetup_location__icontains=self.location)
+        if self.min_price is not None:
+            matches = matches.filter(price__gte=self.min_price)
+        if self.max_price is not None:
+            matches = matches.filter(price__lte=self.max_price)
+        return matches.exists()
+
+    def __str__(self):
+        return f"{self.label} for {self.user}"
+
+
 def listing_image_upload_path(instance, filename):
     """Random names keep one upload from replacing another on any storage."""
 

@@ -262,6 +262,8 @@ must live under `templates/` and extend `base.html`.
 | `notifications/email/new_offer.txt` / `.html` | Delivery command | New-offer email; text part plus HTML alternative |
 | `notifications/email/listing_expiring.txt` / `.html` | Delivery command | Listing-expiry reminder email; text part plus HTML alternative |
 | `notifications/email/price_change.txt` / `.html` | Delivery command | Market-price-change email to a farmer with a paid listing |
+| `notifications/email/saved_search.txt` / `.html` | Delivery command | Saved-search match email to the visitor who saved it |
+| `listings/saved_searches.html` | `saved_searches` | Create form plus the signed-in visitor's alerts and remove buttons |
 | `email/base_email.html` | Every email with an HTML part | Shared shell: brand bar, card, blocks `headline`, `lead`, `cta`, `fallback`, `footer` |
 | `email/_button.html` | Emails with a call to action | Green pill button; expects `url` and `label` |
 | `account/email/<name>_subject.txt`, `<name>_message.txt` / `.html` | allauth | Subjects and bodies for the six account emails |
@@ -657,6 +659,9 @@ one-off notice.
 | `/chat/<uuid>/offer/` | `chat_offer_create` | POST | Buyer participant | Redirects to `chat_thread` |
 | `/chat/<uuid>/offer/<offer-uuid>/respond/` | `chat_offer_respond` | POST | Farmer participant | Redirects to `chat_thread` |
 | `/notifications/` | `notifications` | GET | Signed in | `notifications/notifications.html` |
+| `/listings/saved-searches/` | `saved_searches` | GET | Signed in | `listings/saved_searches.html` |
+| `/listings/saved-searches/new/` | `saved_search_create` | POST | Signed in | Redirects to `saved_searches`; invalid input re-renders the page |
+| `/listings/saved-searches/<int:pk>/delete/` | `saved_search_delete` | POST | Signed in, owner | Redirects to `saved_searches` |
 | `/reviews/<offer-uuid>/new/` | `review_create` | GET, POST | Participant of an accepted offer | `reviews/review_form.html` |
 | `/control-panel/` | `admin:index` | GET | Staff | Django admin; path configurable |
 
@@ -980,6 +985,31 @@ toggle on the saved page, and after a save or removal broadcast from another
 tab, so membership, pagination and the empty state always come from the
 server. The saved page wraps it in `#saved-results` with `tabindex="-1"` so
 focus returns to the grid when the card that held it was replaced.
+
+### Saved searches — `/listings/saved-searches/`
+
+`GET` lists the signed-in visitor's `SavedSearch` rows newest first and shows
+the create form; `POST /listings/saved-searches/new/` stores one and
+`POST /listings/saved-searches/<pk>/delete/` removes an owned row (404 for
+anybody else's). A search needs at least one criterion, so an empty save
+cannot turn every new listing into a notice, and a reversed price range is
+rejected. Saving the exact same criteria twice keeps the first and says so.
+
+`SavedSearch.matches` asks the same database questions browse asks, so the
+criteria cannot drift from the page: every word must appear in a searchable
+column, category and condition are exact, `pricing` is free or paid, location
+is a case-insensitive substring, and the price range never matches a free
+listing. When a listing becomes live (created, edited to active, or restored
+from sold out), `notify_saved_search_matches` creates one
+`Notification` (kind `saved_search`) per matching search, skipping the
+listing's own farmer and inactive accounts, and queues one email. The notice
+is deduplicated by (search, listing), so editing a live listing or restoring
+it again does not repeat a match.
+
+Browse renders a **Save this search** button above the results whenever a
+signed-in visitor has at least one filter active; it posts the current
+filters to the create route. The nav links signed-in visitors to the page as
+"Saved searches".
 
 ### Farmer dashboard — `/listings/mine/`
 
@@ -1548,7 +1578,10 @@ the trading day; `--dry-run` reports the moved commodities without writing.
 
 New messages create one `Notification` per message for the recipient (never
 the sender), plus at most one queued email per conversation per 10 minutes;
-new offers do the same with `dedupe_key="offer:<conversation_id>"`. The email
+new offers do the same with `dedupe_key="offer:<conversation_id>"`. A saved
+search that a newly live listing matches sends its own `saved_search` notice
+with `dedupe_key="saved-search:<search_id>:<listing_id>"` (see Saved searches).
+The email
 is rendered from `notifications/email/new_message.txt` or
 `notifications/email/new_offer.txt`, each with an `.html` sibling attached as
 the HTML alternative, and sent by
