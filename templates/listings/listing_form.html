@@ -167,6 +167,13 @@
             </div>
           </div>
 
+          <div{% if form.available_on.errors %} class="field-error"{% endif %}>
+            <label for="{{ form.available_on.id_for_label }}" class="mb-1.5 block text-sm font-medium">Available from</label>
+            {{ form.available_on }}
+            <p class="mt-1 text-xs text-mute">{{ form.available_on.help_text }}</p>
+            {% for error in form.available_on.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
+          </div>
+
           {# What the same category and unit sold for, fetched only when one
              of the two fields changes, so the farmer prices against it. #}
           <div id="reference-panel"

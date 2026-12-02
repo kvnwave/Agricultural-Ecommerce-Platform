@@ -14,7 +14,7 @@ A Django marketplace for agricultural products. Farmers post produce listings. B
 | Profile: display name, photo, notification and Google-avatar preferences | Done |
 | Username change with a 7-day cooldown and full history | Done |
 | Two-factor authentication (TOTP + recovery codes; required for staff) | Done |
-| Farmer listings: create, edit, delete, up to 5 photos, draft/active/sold-out/archived, on-device draft autosave | Done |
+| Farmer listings: create, edit, delete, up to 5 photos, draft/active/sold-out/archived, ready date, on-device draft autosave | Done |
 | Browse, instant search with autocomplete and typo tolerance, filters, saved listings | Done |
 | Listing location suggestions from the PSA PSGC barangay list, with fuzzy matching | Done |
 | Two-level category taxonomy (271 categories) with category pages | Done |

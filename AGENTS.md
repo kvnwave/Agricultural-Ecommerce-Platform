@@ -346,6 +346,9 @@ must live under `templates/` and extend `base.html`.
   `is_free=False` requires a price of at least `0.01`. A database constraint
   enforces this.
 - Prices are in Philippine pesos (PHP) per `unit`.
+- `available_on` is the optional day the produce is ready ("Available
+  from"), not the day the listing was posted. An empty value means it is
+  ready now.
 - At most 25 open listings per farmer (archived listings do not count).
 - At most 10 listings created per rolling 24 hours.
 - At most 5 photos per listing. Each photo is at most 5 MB and 12 megapixels.

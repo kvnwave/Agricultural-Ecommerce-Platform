@@ -3,7 +3,7 @@ import shutil
 import tempfile
 import uuid
 import warnings
-from datetime import timedelta
+from datetime import date, timedelta
 from decimal import Decimal
 from io import StringIO
 from pathlib import Path
@@ -853,6 +853,28 @@ class ListingFormTests(TestCase):
         )
 
         self.assertTrue(form.is_valid(), form.errors)
+        self.assertNotIn("available_on", form.errors)
+
+    def test_create_stores_the_available_date(self):
+        form = ListingForm(
+            data=self.valid_data(available_on="2026-12-10"),
+            files={"images": [uploaded_image()]},
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+        form.instance.farmer = self.farmer
+        listing = form.save()
+
+        self.assertEqual(listing.available_on.isoformat(), "2026-12-10")
+
+    def test_create_rejects_a_malformed_available_date(self):
+        form = ListingForm(
+            data=self.valid_data(available_on="next week"),
+            files={"images": [uploaded_image()]},
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("available_on", form.errors)
 
     def test_upload_strips_exif_gps_and_applies_orientation(self):
         upload = SimpleUploadedFile(
@@ -2340,6 +2362,20 @@ class ListingBrowseTests(TestCase):
         self.assertContains(response, "₱100.00")
         self.assertContains(response, "Public market")
         self.assertContains(response, self.farmer.profile.public_name)
+
+    def test_detail_shows_the_available_date_only_when_set(self):
+        url = reverse("listing_detail", args=[self.active.public_id])
+
+        response = self.client.get(url)
+
+        self.assertNotContains(response, "Available from")
+
+        self.active.available_on = date(2026, 12, 10)
+        self.active.save()
+
+        response = self.client.get(url)
+
+        self.assertContains(response, "Available from Dec 10, 2026")
 
     def test_detail_shows_sold_out_note(self):
         self.sold_out.status_note = "Back in stock next week."

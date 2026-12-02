@@ -370,6 +370,14 @@ class Listing(models.Model):
         validators=[MinValueValidator(Decimal("0"))],
         help_text="Available stock in the selected unit.",
     )
+    # The day the produce is ready ("Available from"). Not the day the
+    # listing was posted, and optional: rows saved before the field existed
+    # have no known day, and an empty value reads as ready now.
+    available_on = models.DateField(
+        null=True,
+        blank=True,
+        help_text="The day this produce is ready. Leave empty if it is ready now.",
+    )
     bulk_order = models.BooleanField(
         default=False,
         help_text="Accept orders larger than the listed stock.",
