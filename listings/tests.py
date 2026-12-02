@@ -16,6 +16,7 @@ from django.core.exceptions import ValidationError
 from django.core.files.storage import storages
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.core.management import call_command
+from django.core.management.base import CommandError
 from django.db import IntegrityError, connection, transaction
 from django.db.models import ProtectedError
 from django.test import TestCase, override_settings
@@ -26,6 +27,7 @@ from django.utils import timezone
 from PIL import Image
 
 from accounts.models import Profile, User
+from chat.models import Conversation, Offer
 from config.tests import flash_stack_state
 
 from .category_data import iter_categories
@@ -3921,3 +3923,176 @@ class FollowBoostTests(TestCase):
         body = self.client.get(reverse("listings")).content
 
         self.assertLess(body.index(b"Other newer"), body.index(b"Followed older"))
+
+
+class ExpireListingsCommandTests(TestCase):
+    """The daily sweep that takes idle listings off the market."""
+
+    def setUp(self):
+        self.farmer = create_farmer("expiry-farmer")
+        self.buyer = User.objects.create_user(
+            "expiry-buyer",
+            email="expiry-buyer@example.com",
+            password="temporary-pass-1",
+        )
+        self.category = Category.objects.create(name="Expiry Produce")
+
+    def make_listing(self, title, **overrides):
+        data = {
+            "farmer": self.farmer,
+            "category": self.category,
+            "title": title,
+            "description": "Fresh from the farm.",
+            "price": Decimal("100.00"),
+            "stock_quantity": Decimal("10"),
+            "meetup_location": "Public market",
+        }
+        data.update(overrides)
+        return Listing.objects.create(**data)
+
+    def age(self, listing, days):
+        # auto_now ignores a passed value, so pin the clock after the save.
+        Listing.objects.filter(pk=listing.pk).update(
+            updated_at=timezone.now() - timedelta(days=days)
+        )
+
+    def open_deal(self, listing, status=Offer.Status.PENDING):
+        conversation = Conversation.objects.create(
+            listing=listing,
+            buyer=self.buyer,
+            farmer=self.farmer,
+            listing_title=listing.title,
+        )
+        return Offer.objects.create(
+            conversation=conversation,
+            buyer=self.buyer,
+            unit_price=Decimal("90.00"),
+            unit=listing.unit,
+            quantity=Decimal("1"),
+            status=status,
+        )
+
+    def call(self, *args):
+        output = StringIO()
+        call_command("expire_listings", *args, stdout=output)
+        return output.getvalue()
+
+    def test_an_idle_listing_leaves_the_market(self):
+        listing = self.make_listing("Idle tomatoes")
+        self.age(listing, settings.LISTING_EXPIRY_DAYS + 1)
+
+        output = self.call()
+
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.Status.EXPIRED)
+        self.assertIn("1 listing(s) expired", output)
+        self.assertNotContains(
+            self.client.get(reverse("listings")), listing.title
+        )
+
+    def test_a_sold_out_listing_also_expires(self):
+        listing = self.make_listing(
+            "Idle sold out squash",
+            status=Listing.Status.SOLD_OUT,
+            status_note="Back next week.",
+        )
+        self.age(listing, settings.LISTING_EXPIRY_DAYS + 1)
+
+        self.call()
+
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.Status.EXPIRED)
+        self.assertIsNone(listing.sold_out_at)
+        self.assertEqual(listing.status_note, "")
+
+    def test_a_fresh_listing_is_left_alone(self):
+        listing = self.make_listing("Fresh okra")
+        self.age(listing, settings.LISTING_EXPIRY_DAYS - 1)
+
+        self.call()
+
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.Status.ACTIVE)
+
+    def test_drafts_and_archived_listings_are_left_alone(self):
+        draft = self.make_listing(
+            "Idle draft", status=Listing.Status.DRAFT
+        )
+        archived = self.make_listing(
+            "Idle archived", status=Listing.Status.ARCHIVED
+        )
+        self.age(draft, settings.LISTING_EXPIRY_DAYS + 30)
+        self.age(archived, settings.LISTING_EXPIRY_DAYS + 30)
+
+        self.call()
+
+        draft.refresh_from_db()
+        archived.refresh_from_db()
+        self.assertEqual(draft.status, Listing.Status.DRAFT)
+        self.assertEqual(archived.status, Listing.Status.ARCHIVED)
+
+    def test_a_pending_offer_keeps_the_listing(self):
+        listing = self.make_listing("Negotiating tomatoes")
+        self.open_deal(listing)
+        self.age(listing, settings.LISTING_EXPIRY_DAYS + 1)
+
+        self.call()
+
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.Status.ACTIVE)
+
+    def test_an_accepted_offer_keeps_the_listing(self):
+        listing = self.make_listing("Sold by offer")
+        self.open_deal(listing, status=Offer.Status.ACCEPTED)
+        self.age(listing, settings.LISTING_EXPIRY_DAYS + 1)
+
+        self.call()
+
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.Status.ACTIVE)
+
+    def test_the_listing_expires_once_its_deal_is_settled(self):
+        listing = self.make_listing("Settled tomatoes")
+        offer = self.open_deal(listing)
+        self.age(listing, settings.LISTING_EXPIRY_DAYS + 1)
+        offer.status = Offer.Status.DECLINED
+        offer.save(update_fields=["status"])
+
+        self.call()
+
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.Status.EXPIRED)
+
+    def test_a_dry_run_writes_nothing(self):
+        listing = self.make_listing("Idle eggplant")
+        self.age(listing, settings.LISTING_EXPIRY_DAYS + 1)
+
+        output = self.call("--dry-run")
+
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.Status.ACTIVE)
+        self.assertIn("1 listing(s) would expire", output)
+
+    def test_a_second_run_writes_nothing(self):
+        listing = self.make_listing("Idle cabbage")
+        self.age(listing, settings.LISTING_EXPIRY_DAYS + 1)
+        self.call()
+
+        output = self.call()
+
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.Status.EXPIRED)
+        self.assertIn("0 listing(s) expired", output)
+
+    def test_the_days_option_overrides_the_window(self):
+        listing = self.make_listing("Ten day old beans")
+        self.age(listing, 10)
+
+        self.call("--days", "5")
+
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.Status.EXPIRED)
+
+    def test_a_negative_window_is_refused(self):
+        with self.assertRaises(CommandError):
+            self.call("--days", "-1")

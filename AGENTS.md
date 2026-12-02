@@ -175,6 +175,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `listings/management/commands/seed_demo_listings.py` | Demo farmer (`demo-farmer@example.com`) with eight sample listings and real produce photos; `--drawn-photos` draws them instead; `delete_demo_listings` removes them |
 | `listings/management/commands/seed_simulation.py` | 50 simulated farms (`@sim.example.com`) with one listing each, Filipino display names, randomuser.me portraits and a real produce photo per listing; `--count`, `--keep`, `--no-avatars`, `--drawn-photos` |
 | `listings/management/commands/delete_simulation_data.py` | Deletes only the `@sim.example.com` accounts and their listings, photos and profiles; `--dry-run` reports first |
+| `listings/management/commands/expire_listings.py` | Marks listings idle past `LISTING_EXPIRY_DAYS` as expired; skips a listing with a pending or accepted offer; `--days`, `--dry-run` |
 | `listings/demo_photos.py` | Product photo for a seed listing: the lead image of the produce's Wikipedia article, its licence recorded, with a drawn card as the fallback |
 | `listings/data/demo_photo_credits.json` | Attribution for every Commons file the seed commands stored (author, licence, file page) |
 | `chat/` | Conversations, messages, WebSocket consumer, inbox and thread views |
@@ -329,10 +330,13 @@ must live under `templates/` and extend `base.html`.
 - Public browse and detail show only `active` and `sold_out`.
 - Owners can preview their own `draft`, `archived` and `expired` listings;
   everyone else gets 404.
-- `expired` means the listing sat idle and left the market. Only the sweep
-  sets it, never the form: the status select does not offer it, and an expired
-  listing opens as `active` so saving puts it back on the market. The
-  dashboard's Restore button does the same.
+- `expired` means the listing sat idle and left the market.
+  `expire_listings` runs daily: it marks `active` and `sold_out` rows whose
+  `updated_at` is older than `LISTING_EXPIRY_DAYS` (30) days as `expired`,
+  skipping a listing with a pending or accepted offer, and reports through
+  `--dry-run` / `--days`. The form never offers the state: the status select
+  omits it, and an expired listing opens as `active` so saving puts it back on
+  the market. The dashboard's Restore button does the same.
 - `active` requires stock greater than zero.
 - `sold_out` clears stock to zero and sets `sold_out_at`; returning to
   `active` or `draft` clears it and the restock note. Archiving a sold-out
