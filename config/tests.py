@@ -796,10 +796,17 @@ class ProductionSettingsTests(SimpleTestCase):
             base_settings.LIKE_RATE[0],
         )
 
-    def test_email_uses_smtp_outside_debug(self):
-        self.assertEqual(
-            base_settings.MAILERS["default"]["BACKEND"],
-            "django.core.mail.backends.smtp.EmailBackend",
+    def test_email_uses_a_delivery_backend_outside_debug(self):
+        # Either route is a real one: Mailjet's HTTPS API when both keys are
+        # configured, SMTP otherwise. A console backend outside DEBUG would
+        # silently drop every verification mail, so that is what is refused.
+        backend = base_settings.MAILERS["default"]["BACKEND"]
+        self.assertIn(
+            backend,
+            {
+                "django.core.mail.backends.smtp.EmailBackend",
+                "config.mailjet.MailjetEmailBackend",
+            },
         )
         self.assertTrue(base_settings.DEFAULT_FROM_EMAIL)
 
