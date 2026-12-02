@@ -3035,3 +3035,30 @@ class LoginLockoutTests(TestCase):
         self.user.profile.refresh_from_db()
         self.assertFalse(self.user.profile.is_locked)
         self.assertEqual(self.user.profile.failed_login_count, 0)
+
+
+class AuthLoggingTests(TestCase):
+    def setUp(self):
+        from accounts.models import User
+
+        self.user = User.objects.create_user(
+            "auth-logged",
+            email="auth-logged@example.com",
+            password="temporary-pass-1",
+        )
+
+    def test_a_successful_sign_in_is_logged_without_credentials(self):
+        from django.contrib.auth.signals import user_logged_in
+        from django.test import RequestFactory
+
+        request = RequestFactory().post(
+            "/accounts/login/", REMOTE_ADDR="10.9.8.7"
+        )
+
+        with self.assertLogs("security", level="INFO") as logs:
+            user_logged_in.send(sender=None, request=request, user=self.user)
+
+        self.assertIn(f"user={self.user.pk}", logs.output[0])
+        self.assertIn("ip=10.9.8.7", logs.output[0])
+        self.assertNotIn(self.user.email, logs.output[0])
+        self.assertNotIn(self.user.username, logs.output[0])

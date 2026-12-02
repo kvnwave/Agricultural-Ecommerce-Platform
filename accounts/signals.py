@@ -38,8 +38,16 @@ def log_failed_login(sender, credentials, request=None, **kwargs):
 
 @receiver(user_logged_in)
 def reset_failed_logins(sender, request, user, **kwargs):
-    """A successful sign-in clears the count, and any expired lockout."""
+    """Log a successful sign-in and clear the count, and any expired lockout.
 
+    The log carries the user id and the address only: the email and username
+    identify the account just as well and do not belong in a log.
+    """
+
+    address = "unknown"
+    if request is not None:
+        address = request.META.get("REMOTE_ADDR") or "unknown"
+    security_logger.info("login succeeded user=%s ip=%s", user.pk, address)
     lockout.clear(user)
 
 
