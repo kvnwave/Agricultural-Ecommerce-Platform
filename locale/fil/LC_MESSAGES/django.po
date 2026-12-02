@@ -1,52 +1,246 @@
 # Filipino translation catalog.
+
 # Source language: English. Compile with scripts/compile_po.py.
+
 msgid ""
 msgstr "Content-Type: text/plain; charset=UTF-8\nLanguage: fil\n"
 
-msgid "Skip to content"
-msgstr "Lumaktaw sa nilalaman"
+msgid "Account"
+msgstr "Account"
+
+msgid "Accounts"
+msgstr "Mga account"
+
+msgid "Action"
+msgstr "Aksyon"
+
+msgid "Actions"
+msgstr "Mga aksyon"
+
+msgid "Admin"
+msgstr "Admin"
+
+msgid "Agreed"
+msgstr "Napagkasunduan"
+
+msgid "AgriCommerce — fresh produce from local farms"
+msgstr "AgriCommerce — sariwang ani mula sa mga lokal na bukid"
+
+msgid "Agricultural Ecommerce Platform"
+msgstr "Agricultural Ecommerce Platform"
+
+msgid "All categories"
+msgstr "Lahat ng kategorya"
+
+msgid "Amount"
+msgstr "Halaga"
 
 msgid "Browse"
 msgstr "Mag-browse"
 
+msgid "Browse produce"
+msgstr "Mag-browse ng ani"
+
+msgid "Buyer"
+msgstr "Mamimili"
+
 msgid "Categories"
 msgstr "Mga kategorya"
 
-msgid "Saved"
-msgstr "Naka-save"
+msgid "Category"
+msgstr "Kategorya"
 
-msgid "Saved searches"
-msgstr "Mga naka-save na paghahanap"
+msgid "Category median"
+msgstr "Median ng kategorya"
 
-msgid "Messages"
-msgstr "Mga mensahe"
+msgid "Change username"
+msgstr "Palitan ang username"
 
-msgid "Notifications"
-msgstr "Mga abiso"
+msgid "Chat"
+msgstr "Chat"
 
-msgid "Staff"
-msgstr "Staff"
+msgid "Commodities"
+msgstr "Mga produkto"
 
-msgid "Sell produce"
-msgstr "Magbenta ng ani"
+msgid "Commodity"
+msgstr "Produkto"
 
-msgid "Start selling"
-msgstr "Magsimula nang magbenta"
+msgid "Commodity entries per admin"
+msgstr "Mga entry ng produkto kada admin"
 
-msgid "Profile"
-msgstr "Profile"
+msgid "Deal"
+msgstr "Transaksyon"
 
-msgid "Log out"
-msgstr "Mag-log out"
+msgid "Decided"
+msgstr "Napagpasyahan"
 
-msgid "Log in"
-msgstr "Mag-log in"
+msgid "Delete listing"
+msgstr "Burahin ang listahan"
 
-msgid "Sign up"
-msgstr "Mag-sign up"
+msgid "Detail"
+msgstr "Detalye"
+
+msgid "Difference"
+msgstr "Pagkakaiba"
 
 msgid "English"
 msgstr "Ingles"
 
+msgid "Farmer"
+msgstr "Magsasaka"
+
 msgid "Filipino"
 msgstr "Filipino"
+
+msgid "Joined"
+msgstr "Sumali"
+
+msgid "Listing"
+msgstr "Listahan"
+
+msgid "Log in"
+msgstr "Mag-log in"
+
+msgid "Log out"
+msgstr "Mag-log out"
+
+msgid "Market prices"
+msgstr "Mga presyo sa palengke"
+
+msgid "Marketplace"
+msgstr "Palengke"
+
+msgid "Median"
+msgstr "Median"
+
+msgid "Messages"
+msgstr "Mga mensahe"
+
+msgid "Not allowed"
+msgstr "Hindi pinapayagan"
+
+msgid "Note"
+msgstr "Tandaan"
+
+msgid "Notifications"
+msgstr "Mga abiso"
+
+msgid "Offered"
+msgstr "Inalok"
+
+msgid "On sale"
+msgstr "Ibinebenta"
+
+msgid "Outcome"
+msgstr "Resulta"
+
+msgid "Page not found"
+msgstr "Hindi mahanap ang pahina"
+
+msgid "Posted"
+msgstr "Na-post"
+
+msgid "Price"
+msgstr "Presyo"
+
+msgid "Pricing queue"
+msgstr "Pila ng presyo"
+
+msgid "Privacy notice"
+msgstr "Abiso sa privacy"
+
+msgid "Profile"
+msgstr "Profile"
+
+msgid "Published"
+msgstr "Nai-publish"
+
+msgid "Raised"
+msgstr "Itinaas"
+
+msgid "Range"
+msgstr "Saklaw"
+
+msgid "Ratio"
+msgstr "Proporsyon"
+
+msgid "Reference price history"
+msgstr "Kasaysayan ng reference na presyo"
+
+msgid "Report"
+msgstr "Ulat"
+
+msgid "Report · Staff"
+msgstr "Ulat · Staff"
+
+msgid "Reports"
+msgstr "Mga ulat"
+
+msgid "Review"
+msgstr "Review"
+
+msgid "Review this deal"
+msgstr "I-review ang transaksyong ito"
+
+msgid "Role"
+msgstr "Papel"
+
+msgid "Sales"
+msgstr "Mga benta"
+
+msgid "Sample"
+msgstr "Sample"
+
+msgid "Saved"
+msgstr "Naka-save"
+
+msgid "Saved listings"
+msgstr "Mga naka-save na listahan"
+
+msgid "Saved searches"
+msgstr "Mga naka-save na paghahanap"
+
+msgid "Sell produce"
+msgstr "Magbenta ng ani"
+
+msgid "Server error"
+msgstr "Error sa server"
+
+msgid "Settled"
+msgstr "Naayos"
+
+msgid "Sign up"
+msgstr "Mag-sign up"
+
+msgid "Skip to content"
+msgstr "Lumaktaw sa nilalaman"
+
+msgid "Staff"
+msgstr "Staff"
+
+msgid "Staff audit log"
+msgstr "Log ng audit ng staff"
+
+msgid "Staff monitor"
+msgstr "Monitor ng staff"
+
+msgid "Start selling"
+msgstr "Magsimula nang magbenta"
+
+msgid "Status"
+msgstr "Estado"
+
+msgid "Subject"
+msgstr "Paksa"
+
+msgid "Target"
+msgstr "Target"
+
+msgid "Temporary page"
+msgstr "Pansamantalang pahina"
+
+msgid "Trading day"
+msgstr "Araw ng kalakalan"
+
+msgid "Unit price"
+msgstr "Presyo kada yunit"

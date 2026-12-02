@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
-
-{% block title %}Staff audit log{% endblock %}
+{% load i18n %}
+{% block title %}{% translate "Staff audit log" %}{% endblock %}
 
 {% block content %}
   <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 py-8">
@@ -51,9 +51,9 @@
             <tr>
               <th class="px-4 py-3 font-semibold">When</th>
               <th class="px-4 py-3 font-semibold">Who</th>
-              <th class="px-4 py-3 font-semibold">Action</th>
-              <th class="px-4 py-3 font-semibold">Target</th>
-              <th class="px-4 py-3 font-semibold">Detail</th>
+              <th class="px-4 py-3 font-semibold">{% translate "Action" %}</th>
+              <th class="px-4 py-3 font-semibold">{% translate "Target" %}</th>
+              <th class="px-4 py-3 font-semibold">{% translate "Detail" %}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-mist">

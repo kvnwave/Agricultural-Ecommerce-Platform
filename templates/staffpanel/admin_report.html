@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
-
-{% block title %}Commodity entries per admin{% endblock %}
+{% load i18n %}
+{% block title %}{% translate "Commodity entries per admin" %}{% endblock %}
 
 {% block content %}
   <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 py-8">
@@ -44,10 +44,10 @@
           <table class="min-w-full text-sm">
             <thead class="bg-mist/60 text-left text-xs uppercase tracking-wide text-mute">
               <tr>
-                <th class="px-4 py-3 font-semibold">Admin</th>
-                <th class="px-4 py-3 font-semibold">Raised</th>
-                <th class="px-4 py-3 font-semibold">Settled</th>
-                <th class="px-4 py-3 font-semibold">Commodities</th>
+                <th class="px-4 py-3 font-semibold">{% translate "Admin" %}</th>
+                <th class="px-4 py-3 font-semibold">{% translate "Raised" %}</th>
+                <th class="px-4 py-3 font-semibold">{% translate "Settled" %}</th>
+                <th class="px-4 py-3 font-semibold">{% translate "Commodities" %}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-mist">
@@ -85,12 +85,12 @@
             <thead class="bg-mist/60 text-left text-xs uppercase tracking-wide text-mute">
               <tr>
                 <th class="px-4 py-3 font-semibold">When</th>
-                <th class="px-4 py-3 font-semibold">Admin</th>
-                <th class="px-4 py-3 font-semibold">Action</th>
-                <th class="px-4 py-3 font-semibold">Commodity</th>
-                <th class="px-4 py-3 font-semibold">Price</th>
-                <th class="px-4 py-3 font-semibold">Listing</th>
-                <th class="px-4 py-3 font-semibold">Outcome</th>
+                <th class="px-4 py-3 font-semibold">{% translate "Admin" %}</th>
+                <th class="px-4 py-3 font-semibold">{% translate "Action" %}</th>
+                <th class="px-4 py-3 font-semibold">{% translate "Commodity" %}</th>
+                <th class="px-4 py-3 font-semibold">{% translate "Price" %}</th>
+                <th class="px-4 py-3 font-semibold">{% translate "Listing" %}</th>
+                <th class="px-4 py-3 font-semibold">{% translate "Outcome" %}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-mist">

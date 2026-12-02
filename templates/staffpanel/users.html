@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
-
-{% block title %}Accounts{% endblock %}
+{% load i18n %}
+{% block title %}{% translate "Accounts" %}{% endblock %}
 
 {% block content %}
   <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 py-8">
@@ -70,11 +70,11 @@
         <table class="w-full text-left text-sm">
           <thead class="border-b border-mist text-xs uppercase tracking-wide text-mute">
             <tr>
-              <th class="px-4 py-2.5 font-medium">Account</th>
-              <th class="px-4 py-2.5 font-medium">Role</th>
-              <th class="px-4 py-2.5 font-medium">Status</th>
-              <th class="px-4 py-2.5 font-medium">Joined</th>
-              <th class="px-4 py-2.5 font-medium">Actions</th>
+              <th class="px-4 py-2.5 font-medium">{% translate "Account" %}</th>
+              <th class="px-4 py-2.5 font-medium">{% translate "Role" %}</th>
+              <th class="px-4 py-2.5 font-medium">{% translate "Status" %}</th>
+              <th class="px-4 py-2.5 font-medium">{% translate "Joined" %}</th>
+              <th class="px-4 py-2.5 font-medium">{% translate "Actions" %}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-mist">

@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
-
-{% block title %}Reference price history{% endblock %}
+{% load i18n %}
+{% block title %}{% translate "Reference price history" %}{% endblock %}
 
 {% block content %}
   <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 py-8">
@@ -60,10 +60,10 @@
         <table class="w-full text-left text-sm">
           <thead class="border-b border-mist text-xs uppercase tracking-wide text-mute">
             <tr>
-              <th class="px-4 py-2.5 font-medium">Trading day</th>
-              <th class="px-4 py-2.5 font-medium">Range</th>
-              <th class="px-4 py-2.5 font-medium">Median</th>
-              <th class="px-4 py-2.5 font-medium">Sample</th>
+              <th class="px-4 py-2.5 font-medium">{% translate "Trading day" %}</th>
+              <th class="px-4 py-2.5 font-medium">{% translate "Range" %}</th>
+              <th class="px-4 py-2.5 font-medium">{% translate "Median" %}</th>
+              <th class="px-4 py-2.5 font-medium">{% translate "Sample" %}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-mist">
