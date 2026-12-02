@@ -1,4 +1,4 @@
-{% load static %}
+{% load static permissions %}
 {% comment %}
   Global context available to every page:
   - `user` is `request.user`. Check `user.is_authenticated` before reading
@@ -49,7 +49,7 @@
              aria-label="Notifications{% if unread_notifications_count %}, {{ unread_notifications_count }} unread{% endif %}">
             Notifications{% if unread_notifications_count %}<span class="ml-1 rounded-full bg-leaf px-1.5 py-0.5 text-[11px] font-semibold text-white" aria-hidden="true">{{ unread_notifications_count }}</span>{% endif %}
           </a>
-          {% if user.is_staff %}
+          {% if user|can:'moderate_listings' %}
             <a href="{% url 'staff_monitor' %}" class="hover:text-ink">Staff</a>
           {% endif %}
           {% if user.profile.role == 'farmer' %}

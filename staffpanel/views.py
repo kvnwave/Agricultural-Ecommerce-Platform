@@ -7,7 +7,11 @@ from statistics import median
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.contrib.admin.views.decorators import staff_member_required
+from config.permissions import (
+    MANAGE_MARKET_DATA,
+    MODERATE_LISTINGS,
+    capability_required,
+)
 from django.core.paginator import Paginator
 from django.db.models import Count, Q, Sum
 from django.shortcuts import get_object_or_404, redirect, render
@@ -83,7 +87,7 @@ def price_outliers(medians):
     return outliers[:FEED_SIZE]
 
 
-@staff_member_required
+@capability_required(MODERATE_LISTINGS)
 def monitor(request):
     """Recent listings, asking prices and deals, with the price outliers."""
 
@@ -139,7 +143,7 @@ def monitor(request):
     )
 
 
-@staff_member_required
+@capability_required(MODERATE_LISTINGS)
 @require_POST
 def flag_price(request, public_id):
     """Put one listing in the pricing queue, with the evidence snapshotted."""
@@ -184,7 +188,7 @@ def flag_price(request, public_id):
     return redirect("staff_monitor")
 
 
-@staff_member_required
+@capability_required(MANAGE_MARKET_DATA)
 def flags(request):
     """The pricing queue: everything open, then what was settled recently."""
 
@@ -206,7 +210,7 @@ def flags(request):
     )
 
 
-@staff_member_required
+@capability_required(MODERATE_LISTINGS)
 @require_POST
 def flag_resolve(request, flag_id):
     """Close one flag as cleared or actioned, with an optional note."""
@@ -303,7 +307,7 @@ def report_create(request):
     )
 
 
-@staff_member_required
+@capability_required(MODERATE_LISTINGS)
 def reports(request):
     """The complaint queue: everything open, then what was settled recently."""
 
@@ -325,7 +329,7 @@ def reports(request):
     )
 
 
-@staff_member_required
+@capability_required(MODERATE_LISTINGS)
 @require_POST
 def report_resolve(request, report_id):
     """Close one report as resolved or dismissed, with a note."""
@@ -355,7 +359,7 @@ def report_resolve(request, report_id):
     return redirect("staff_reports")
 
 
-@staff_member_required
+@capability_required(MODERATE_LISTINGS)
 def users(request):
     """Find an account by name or email, and act on its role or status."""
 
@@ -395,7 +399,7 @@ def users(request):
     )
 
 
-@staff_member_required
+@capability_required(MODERATE_LISTINGS)
 @require_POST
 def user_status(request, user_id):
     """Suspend or reinstate one account.
@@ -426,7 +430,7 @@ def user_status(request, user_id):
     return redirect("staff_users")
 
 
-@staff_member_required
+@capability_required(MODERATE_LISTINGS)
 @require_POST
 def user_role(request, user_id):
     """Switch one account between buyer and farmer."""
@@ -451,7 +455,7 @@ def user_role(request, user_id):
     return redirect("staff_users")
 
 
-@staff_member_required
+@capability_required(MANAGE_MARKET_DATA)
 def analytics(request):
     """One page of totals for users, products, prices and transactions."""
 

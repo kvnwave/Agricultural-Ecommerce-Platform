@@ -5,6 +5,8 @@ from pathlib import Path
 from unittest import mock
 
 from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import AnonymousUser
 from django.contrib.auth.signals import user_login_failed
 from django.contrib.staticfiles import finders
 from django.core.cache import cache
@@ -16,6 +18,11 @@ from storages.backends.s3 import S3Storage
 from config import settings as base_settings
 from config.channels import channel_layer_settings
 from config.env import env_bool, load_env_file
+from config.permissions import (
+    CAPABILITIES,
+    MANAGE_MARKET_DATA,
+    has_capability,
+)
 from config.ratelimit import _fallback_counts
 from config.throttling import allow as allow_request
 from config.database import (
@@ -964,3 +971,59 @@ class CompiledNotificationStylesTests(SimpleTestCase):
             "border-color: #DC2626;",
             self.block_for(".field-error .price-toggle"),
         )
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class CapabilityTests(TestCase):
+    """A capability only moves the staff question until a role holds one."""
+
+    def setUp(self):
+        self.buyer = get_user_model().objects.create_user(
+            username="cap-buyer", email="cap-buyer@example.com", password="x"
+        )
+        self.staff = get_user_model().objects.create_user(
+            username="cap-staff", email="cap-staff@example.com", password="x"
+        )
+        self.staff.is_staff = True
+        self.staff.save(update_fields=["is_staff"])
+
+    def test_a_buyer_holds_no_capability(self):
+        for capability in CAPABILITIES:
+            with self.subTest(capability=capability):
+                self.assertFalse(has_capability(self.buyer, capability))
+
+    def test_a_staff_account_holds_every_capability(self):
+        for capability in CAPABILITIES:
+            with self.subTest(capability=capability):
+                self.assertTrue(has_capability(self.staff, capability))
+
+    def test_an_unknown_capability_is_refused(self):
+        with self.assertRaises(ValueError):
+            has_capability(self.staff, "fly")
+
+    def test_an_anonymous_visitor_holds_nothing(self):
+        self.assertFalse(has_capability(AnonymousUser(), MANAGE_MARKET_DATA))
+
+    def test_a_staff_page_keeps_its_redirect_for_a_visitor(self):
+        response = self.client.get(reverse("staff_monitor"))
+        self.assertEqual(response.status_code, 302)
+
+    def test_a_staff_page_keeps_its_redirect_for_a_buyer(self):
+        self.client.force_login(self.buyer)
+        response = self.client.get(reverse("staff_monitor"))
+        self.assertEqual(response.status_code, 302)
+
+    def test_a_staff_page_answers_a_staff_account(self):
+        self.client.force_login(self.staff)
+        response = self.client.get(reverse("staff_monitor"))
+        self.assertEqual(response.status_code, 200)
+
+    def test_the_template_filter_reads_the_same_rules(self):
+        from django.template import Context, Template
+
+        template = Template(
+            "{% load permissions %}"
+            "{% if user|can:'moderate_listings' %}yes{% else %}no{% endif %}"
+        )
+        self.assertEqual(template.render(Context({"user": self.staff})), "yes")
+        self.assertEqual(template.render(Context({"user": self.buyer})), "no")

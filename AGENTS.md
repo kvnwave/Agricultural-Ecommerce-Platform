@@ -163,6 +163,7 @@ Use `python manage.py createsuperuser` for staff access.
 | --- | --- |
 | `config/` | Settings, root URLs, database URL handling, storage options |
 | `config/mailjet.py` | Django email backend for Mailjet's HTTPS Send API, used when `MAILJET_API_KEY`/`MAILJET_SECRET_KEY` are set so production mail does not need SMTP |
+| `config/permissions.py` | The staff powers — market data, moderation, staff creation — and `capability_required`; `accounts/templatetags/permissions.py` exposes the same check to templates as `can` |
 | `accounts/` | Custom user, profile, signup, username policy, role upgrade, allauth adapters |
 | `listings/` | Categories, listings, images, likes, views, forms, admin, demo-data command |
 | `listings/category_data.py` | Frozen two-level category taxonomy seeded by data migration |
