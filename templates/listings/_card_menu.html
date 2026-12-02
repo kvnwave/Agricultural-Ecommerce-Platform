@@ -27,12 +27,6 @@
   {% endcomment %}
   <div class="fixed inset-x-3 bottom-3 z-40 max-h-[70vh] overflow-y-auto rounded-xl border border-mist bg-paper py-1 text-sm text-ink shadow-lg sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-1 sm:max-h-none sm:w-44 sm:overflow-visible">
     <ul>
-      <li>
-        <a href="{% url 'listing_detail' listing.public_id %}"
-           class="block px-3 py-2 hover:bg-mist focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
-          View listing
-        </a>
-      </li>
       {% if user.is_authenticated %}
         {% if user.pk != listing.farmer_id %}
           <li>

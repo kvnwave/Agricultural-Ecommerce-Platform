@@ -2169,13 +2169,13 @@ class ListingBrowseTests(TestCase):
 
         self.assertContains(response, "0 saves")
 
-    def test_browse_card_menu_offers_view_copy_and_a_save_link(self):
+    def test_browse_card_menu_offers_copy_and_a_save_link(self):
         response = self.client.get(reverse("listings"))
 
         html = response.content.decode()
 
         self.assertIn('aria-label="More options for ', html)
-        self.assertIn("View listing", html)
+        self.assertNotIn("View listing", html)
         self.assertIn("Copy link", html)
         self.assertIn("Save listing", html)
         self.assertNotIn("Report listing", html)
@@ -2224,7 +2224,7 @@ class ListingBrowseTests(TestCase):
         response = self.client.get(reverse("my_listings"))
 
         self.assertContains(response, "More options for")
-        self.assertContains(response, "View listing")
+        self.assertNotContains(response, "View listing")
         self.assertContains(response, "Copy link")
         self.assertNotContains(response, "Report listing")
         self.assertNotContains(response, "Save listing")

@@ -223,7 +223,7 @@ must live under `templates/` and extend `base.html`.
 | `listings/categories.html` | `category_index` | Parent categories, expandable subcategories, client-side search |
 | `listings/category_detail.html` | `category_detail` | Shared category page: breadcrumb, title, product count, listing grid |
 | `listings/_listing_card.html` | Included by browse and saved pages | Expects `listing`; see "Browse and saved listing card" |
-| `listings/_card_menu.html` | Both listing cards | More options disclosure: View listing, Save/Remove save, Copy link, Report listing (red) |
+| `listings/_card_menu.html` | Both listing cards | More options disclosure: Save/Remove save, Copy link, Report listing (red) |
 | `listings/listing_detail.html` | `listing_detail` | Detail, photos, like button |
 | `listings/_like_button.html` | htmx response from `listing_like_toggle` | Expects `listing`, `is_liked`; `compact=True` renders the round card heart |
 | `listings/liked_listings.html` | `liked_listings` | Saved page shell; the grid lives in `_saved_results.html` |
@@ -886,11 +886,12 @@ Anatomy, top to bottom:
   a dark ring would vanish against a photo; the card image's hover zoom is
   switched off under `prefers-reduced-motion` (`motion-reduce:*`).
 - The save heart plus the More options menu stacked in the top-right corner.
-  The menu (`listings/_card_menu.html`) is a `<details>` disclosure: View
-  listing, Save/Remove save (a normal POST with the state it wants, hidden for
-  the listing's own farmer), Copy link (`static/js/card-menu.js` writes the
-  absolute URL to the clipboard), and Report listing (red) for signed-in
-  non-owners. The owner card gets View listing and Copy link. Both cover
+  The menu (`listings/_card_menu.html`) is a `<details>` disclosure: Save/Remove
+  save (a normal POST with the state it wants, hidden for the listing's own
+  farmer), Copy link (`static/js/card-menu.js` writes the absolute URL to the
+  clipboard), and Report listing (red) for signed-in non-owners. The card
+  title is the only link to the listing, so the menu has no View listing item;
+  the owner card gets Copy link alone. Both cover
   actions use the same 32px circle so the stack reads even, and the 4:3 box
   clips its photo in an inner layer so an open menu is never cut off. The
   save heart lives on the image (the standard save placement on marketplace
