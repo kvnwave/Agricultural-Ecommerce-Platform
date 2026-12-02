@@ -78,6 +78,33 @@
             Close my account
           </button>
         </form>
+
+        <form method="post" action="{% url 'profile_delete' %}" class="mt-4 flex flex-col gap-3 border-t border-red-100 pt-4 sm:flex-row sm:items-end">
+          {% csrf_token %}
+          {% if user.has_usable_password %}
+            <label class="block min-w-0 flex-1">
+              <span class="mb-1 block text-xs font-medium text-mute">Your password, to delete permanently</span>
+              <input type="password" name="password" required autocomplete="current-password"
+                     class="w-full rounded-xl border border-mist bg-paper px-3.5 py-2.5 text-sm text-ink focus:border-red-400 focus:outline-none focus:ring-2 focus:ring-red-200">
+            </label>
+          {% else %}
+            <label class="block min-w-0 flex-1">
+              <span class="mb-1 block text-xs font-medium text-mute">
+                Type <strong>@{{ user.username }}</strong>, to delete permanently
+              </span>
+              <input type="text" name="username" required autocomplete="off"
+                     class="w-full rounded-xl border border-mist bg-paper px-3.5 py-2.5 text-sm text-ink focus:border-red-400 focus:outline-none focus:ring-2 focus:ring-red-200">
+            </label>
+          {% endif %}
+          <button type="submit"
+                  class="rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400">
+            Delete my account for good
+          </button>
+        </form>
+        <p class="mt-2 text-xs text-mute">
+          Deleting clears your name, email, photos and profile and cannot be
+          undone. Your deals stay readable under “Deleted account”.
+        </p>
       </section>
     {% endif %}
 

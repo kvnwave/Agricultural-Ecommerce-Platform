@@ -2841,3 +2841,80 @@ class PrivacyNoticeTests(TestCase):
 
         self.assertContains(response, reverse("privacy_notice"))
         self.assertContains(response, "privacy notice")
+
+
+class DeleteAccountTests(TestCase):
+    """Deleting hides the person and keeps the deal readable."""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            username="delete-me",
+            email="delete-me@example.com",
+            password="temporary-pass-1",
+        )
+        self.user.profile.display_name = "Ana Santos"
+        self.user.profile.barangay = "Market View"
+        self.user.profile.save(update_fields=["display_name", "barangay"])
+        self.url = reverse("profile_delete")
+
+    def profile(self):
+        return Profile.objects.get(user=self.user)
+
+    def make_listing(self):
+        from listings.models import Category, Listing
+
+        category, _ = Category.objects.get_or_create(name="Delete Produce")
+        return Listing.objects.create(
+            farmer=self.user,
+            category=category,
+            title="Delete carrots",
+            description="Fresh.",
+            price="10.00",
+            stock_quantity="5",
+            meetup_location="Public market",
+            status=Listing.Status.ACTIVE,
+        )
+
+    def test_a_wrong_password_changes_nothing(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(self.url, {"password": "nope"}, follow=True)
+
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+        self.assertEqual(self.user.email, "delete-me@example.com")
+        self.assertContains(response, "not correct")
+
+    def test_deletion_anonymizes_the_account(self):
+        from listings.models import Listing
+
+        listing = self.make_listing()
+        self.client.force_login(self.user)
+
+        self.client.post(self.url, {"password": "temporary-pass-1"})
+
+        self.user.refresh_from_db()
+        profile = self.profile()
+        self.assertFalse(self.user.is_active)
+        self.assertEqual(self.user.email, f"deleted-{self.user.pk}@invalid")
+        self.assertEqual(self.user.username, f"deleted-{self.user.pk}")
+        self.assertEqual(profile.display_name, "")
+        self.assertEqual(profile.barangay, "")
+        self.assertEqual(profile.public_name, "Deleted account")
+        self.assertIsNotNone(profile.deleted_at)
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.Status.ARCHIVED)
+        # The session is gone too.
+        self.assertEqual(self.client.get(reverse("profile")).status_code, 302)
+
+    def test_a_second_deletion_is_a_no_op(self):
+        from accounts.deletion import anonymize_account
+
+        self.assertTrue(anonymize_account(self.user))
+        self.user.refresh_from_db()
+        email = self.user.email
+
+        self.assertFalse(anonymize_account(self.user))
+
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, email)

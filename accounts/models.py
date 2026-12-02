@@ -145,6 +145,9 @@ class Profile(models.Model):
         on_delete=models.SET_NULL,
         related_name="deactivations_performed",
     )
+    # A deleted account keeps its row so the deal record survives, so this is
+    # what stops the person being named by it.
+    deleted_at = models.DateTimeField(null=True, blank=True)
     email_notifications = models.BooleanField(default=True)
     # SMS is opt-in because each send has a cost.
     sms_notifications = models.BooleanField(default=False)
@@ -187,6 +190,8 @@ class Profile(models.Model):
         a listing never leaks the email-derived handle.
         """
 
+        if self.deleted_at:
+            return "Deleted account"
         name = (self.display_name or "").strip()
         if name:
             return name

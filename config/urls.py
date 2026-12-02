@@ -68,6 +68,12 @@ urlpatterns = [
         accounts_views.profile_deactivate,
         name='profile_deactivate',
     ),
+    # Deleting anonymizes the row, so the orders and reviews behind it survive.
+    path(
+        'accounts/delete/',
+        accounts_views.profile_delete,
+        name='profile_delete',
+    ),
     # Settings dialogs: the Security rows post here instead of leaving the
     # profile page. The full allauth pages stay as the no-JS path.
     path(

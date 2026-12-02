@@ -37,6 +37,7 @@ from orders.views import purchases_context
 from reviews.models import Review
 
 from . import usernames
+from .deletion import anonymize_account
 from .emails import send_account_email
 from .forms import (
     DeactivateAccountForm,
@@ -348,6 +349,33 @@ def profile_deactivate(request):
         request,
         "Your account is closed. Its listings have left the marketplace and "
         "its deal history is kept, as the privacy notice describes.",
+    )
+    return redirect("home")
+
+
+@login_required
+@require_POST
+def profile_delete(request):
+    """Delete the account by anonymizing it; the deal record stays.
+
+    The same proof as closing, for the same reason: a signed-in session is not
+    ownership. Deletion is not reversible, which is why it is a separate
+    button that says so.
+    """
+
+    form = DeactivateAccountForm(request.POST, user=request.user)
+    if not form.is_valid():
+        for errors in form.errors.values():
+            for error in errors:
+                messages.error(request, error)
+        return redirect(f"{reverse('profile')}?tab=settings")
+
+    anonymize_account(request.user)
+    logout(request)
+    messages.info(
+        request,
+        "Your account was deleted. Your deals stay readable under "
+        "\u201cDeleted account\u201d, as the privacy notice describes.",
     )
     return redirect("home")
 

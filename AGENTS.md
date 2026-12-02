@@ -294,6 +294,12 @@ must live under `templates/` and extend `base.html`.
   `deactivated_at`/`deactivated_by`, and replaces the password hash so other
   sessions stop authenticating. The staff panel shows "Closed by owner" rather
   than "Suspended".
+- Deleting is separate from closing and needs the same re-authentication. It
+  anonymizes the row (`accounts/deletion.py`): email becomes
+  `deleted-<id>@invalid`, username `deleted-<id>`, names, photos, addresses and
+  provider tokens go, and listings are archived. Offers, orders and reviews stay
+  attached to the anonymous row, whose `Profile.public_name` is "Deleted
+  account".
 - Farmers can create and manage listings. Buyers can browse and save.
 - `user.profile.avatar_url` prefers an uploaded avatar, then the Google
   picture, then an empty string. It is cached per profile instance.
@@ -538,6 +544,7 @@ one-off notice.
 | `/farmers/<username>/follow/` | `follow_toggle` | POST | Signed in, not self | Redirects to `farmer_profile`, keeping a known `?tab=` |
 | `/accounts/become-farmer/` | `become_farmer` | POST | Signed in | Redirects to `profile` |
 | `/accounts/deactivate/` | `profile_deactivate` | POST | Owner, re-authenticated | Redirects to `home` |
+| `/accounts/delete/` | `profile_delete` | POST | Owner, re-authenticated | Redirects to `home` |
 | `/accounts/username/` | `username_change` | GET, POST | Signed in | `accounts/username_change.html`, or `accounts/_username_dialog.html` for htmx |
 | `/accounts/security/email/` | `security_email` | GET, POST | Signed in | `accounts/_security_email.html` (htmx only) |
 | `/accounts/security/password/` | `security_password` | GET, POST | Signed in | `accounts/_security_password.html` (htmx only) |
