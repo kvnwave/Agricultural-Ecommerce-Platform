@@ -171,10 +171,6 @@
         </ul>
 
         <div class="mt-6 border-t border-mist pt-4 text-sm text-ink/70">
-          <p>
-            Seller:
-            <a href="{% url 'farmer_profile' listing.farmer.username %}" class="text-leaf-deep underline hover:text-leaf">{{ listing.farmer.profile.public_name }}</a>
-          </p>
           {% if user.is_authenticated %}
             {% if can_message %}
               <div class="mt-3 flex flex-wrap gap-2">
@@ -194,11 +190,6 @@
                   </button>
                 </form>
               </div>
-            {% endif %}
-            {% if user.is_authenticated and not is_owner %}
-              <p class="mt-3 text-xs text-mute">
-                <a href="{% url 'report_create' %}?listing={{ listing.public_id }}" class="text-red-600 underline hover:text-red-700">Report this listing</a>
-              </p>
             {% endif %}
           {% else %}
             <div class="mt-3 flex flex-wrap gap-2">
@@ -242,5 +233,22 @@
         </div>
       </section>
     </div>
+
+    <footer class="mt-6 flex flex-col gap-3 rounded-2xl border border-mist bg-paper px-4 py-3 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+      <a href="{% url 'farmer_profile' listing.farmer.username %}"
+         class="flex min-h-11 items-center gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+        {% include 'partials/avatar.html' with avatar_user=listing.farmer avatar_class='h-11 w-11' %}
+        <span class="min-w-0">
+          <span class="block truncate text-sm font-semibold text-ink">{{ listing.farmer.profile.public_name }}</span>
+          <span class="block truncate text-xs text-mute-strong">@{{ listing.farmer.username }}</span>
+        </span>
+      </a>
+      {% if user.is_authenticated and not is_owner %}
+        <a href="{% url 'report_create' %}?listing={{ listing.public_id }}"
+           class="inline-flex min-h-11 items-center self-start rounded-lg px-1 text-xs font-medium text-red-600 underline underline-offset-2 transition hover:text-red-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 sm:self-auto">
+          Report this listing
+        </a>
+      {% endif %}
+    </footer>
   </main>
 {% endblock %}
