@@ -1360,6 +1360,16 @@ class ListingViewTests(TestCase):
         self.assertTrue(form.is_valid(), form.errors)
         self.assertFalse(form.cleaned_data["is_free"])
 
+    def test_the_reference_hook_does_not_print_its_comment(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(reverse("listing_create"))
+
+        self.assertNotContains(
+            response, "What the same category and unit sold for"
+        )
+        self.assertNotContains(response, "Two exclusive choices")
+
     def test_create_requires_login(self):
         response = self.client.get(reverse("listing_create"))
 

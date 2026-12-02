@@ -139,8 +139,7 @@
         <section class="space-y-4 px-5 py-6">
           <h2 class="text-sm font-semibold">Price</h2>
 
-          {# Two exclusive choices. Each label owns one radio, so choosing the
-             selected side again is a no-op instead of a toggle. #}
+          {# Two exclusive choices: each label owns one radio, so a selected side is a no-op. #}
           <fieldset class="price-toggle relative grid grid-cols-2 gap-1 rounded-full border border-leaf/50 p-1{% if form.is_free.errors %} field-error{% endif %}">
             <legend class="sr-only">Price mode</legend>
             {% for radio in form.is_free %}
@@ -178,8 +177,11 @@
             {% for error in form.available_on.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
           </div>
 
-          {# What the same category and unit sold for, fetched only when one
-             of the two fields changes, so the farmer prices against it. #}
+          {# Django comments do not span lines; this one would render as body text. #}
+          {% comment %}
+            What the same category and unit sold for, fetched only when one of
+            the two fields changes, so the farmer prices against it.
+          {% endcomment %}
           <div id="reference-panel"
                hx-get="{% url 'reference_lookup' %}"
                hx-trigger="change from:#id_category, change from:#id_unit"
