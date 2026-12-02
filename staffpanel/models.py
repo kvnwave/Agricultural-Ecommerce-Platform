@@ -3,6 +3,7 @@
 from decimal import Decimal
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 
 
@@ -208,3 +209,73 @@ class Report(models.Model):
     @property
     def is_open(self):
         return self.status == self.Status.OPEN
+
+
+class AuditEntryQuerySet(models.QuerySet):
+    def delete(self):
+        raise ValidationError("Audit entries are kept forever.")
+
+
+class AuditEntry(models.Model):
+    """One staff action, append-only and kept forever.
+
+    The label and detail are snapshots, so a later rename or deletion never
+    changes what the log says happened. Ordinary buyer and farmer activity is
+    deliberately not recorded here.
+    """
+
+    class Action(models.TextChoices):
+        REPORT_RESOLVED = "report_resolved", "Report resolved"
+        REPORT_DISMISSED = "report_dismissed", "Report dismissed"
+        ACCOUNT_SUSPENDED = "account_suspended", "Account suspended"
+        ACCOUNT_RESTORED = "account_restored", "Account restored"
+        ROLE_CHANGED = "role_changed", "Role changed"
+        STAFF_CREATED = "staff_created", "Staff account created"
+        PRICE_FLAGGED = "price_flagged", "Price flagged"
+        PRICE_FLAG_CLEARED = "price_flag_cleared", "Price flag cleared"
+        PRICE_FLAG_ACTIONED = "price_flag_actioned", "Price flag actioned"
+        PRICE_ACCESS_SUSPENDED = (
+            "price_access_suspended",
+            "Price access suspended",
+        )
+        PRICE_ACCESS_RESTORED = (
+            "price_access_restored",
+            "Price access restored",
+        )
+        OFFICER_GRANTED = "officer_granted", "Market data officer granted"
+        OFFICER_REVOKED = "officer_revoked", "Market data officer revoked"
+
+    objects = AuditEntryQuerySet.as_manager()
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="audit_entries",
+    )
+    action = models.CharField(max_length=32, choices=Action.choices)
+    target_label = models.CharField(max_length=200)
+    detail = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [
+            models.Index(
+                fields=["actor", "-created_at"],
+                name="audit_actor_created_idx",
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        if not self._state.adding:
+            raise ValidationError(
+                "Audit entries are append-only; write a new entry instead."
+            )
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError("Audit entries are kept forever.")
+
+    def __str__(self):
+        return f"{self.actor} {self.get_action_display()}: {self.target_label}"

@@ -1,5 +1,6 @@
 from decimal import Decimal
 
+from django.core.exceptions import ValidationError
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -11,7 +12,7 @@ from notifications.models import Notification
 from orders.models import Order
 
 from . import views
-from .models import PriceFlag, Report
+from .models import AuditEntry, PriceFlag, Report
 
 
 def make_user(username, role=Profile.Role.BUYER, staff=False):
@@ -1053,3 +1054,93 @@ class PricingAccessTests(TestCase):
 
         self.root.profile.refresh_from_db()
         self.assertIsNone(self.root.profile.pricing_suspended_at)
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class AuditLogTests(TestCase):
+    def setUp(self):
+        self.staff = make_user("audit-staff", Profile.Role.FARMER, staff=True)
+        self.buyer = make_user("audit-buyer")
+        self.category, _ = Category.objects.get_or_create(name="Tomato")
+        self.listing = make_listing(self.staff, self.category)
+
+    def test_an_entry_cannot_be_changed(self):
+        entry = AuditEntry.objects.create(
+            actor=self.staff,
+            action=AuditEntry.Action.PRICE_FLAGGED,
+            target_label="Tomatoes",
+        )
+        entry.detail = "rewritten"
+
+        with self.assertRaises(ValidationError):
+            entry.save()
+        entry.refresh_from_db()
+        self.assertEqual(entry.detail, "")
+
+    def test_entries_cannot_be_deleted_one_by_one_or_in_bulk(self):
+        entry = AuditEntry.objects.create(
+            actor=self.staff,
+            action=AuditEntry.Action.PRICE_FLAGGED,
+            target_label="Tomatoes",
+        )
+
+        with self.assertRaises(ValidationError):
+            entry.delete()
+        with self.assertRaises(ValidationError):
+            AuditEntry.objects.all().delete()
+        self.assertEqual(AuditEntry.objects.count(), 1)
+
+    def test_flagging_a_price_records_who_did_it(self):
+        self.client.force_login(self.staff)
+
+        self.client.post(
+            reverse("staff_flag_price", args=[self.listing.public_id])
+        )
+
+        entry = AuditEntry.objects.get()
+        self.assertEqual(entry.actor, self.staff)
+        self.assertEqual(entry.action, AuditEntry.Action.PRICE_FLAGGED)
+        self.assertEqual(entry.target_label, self.listing.title)
+        self.assertIn("Tomato", entry.detail)
+
+    def test_resolving_a_flag_records_the_outcome(self):
+        self.client.force_login(self.staff)
+        self.client.post(
+            reverse("staff_flag_price", args=[self.listing.public_id])
+        )
+        flag = PriceFlag.objects.get()
+
+        self.client.post(
+            reverse("staff_flag_resolve", args=[flag.pk]),
+            {"outcome": PriceFlag.Status.ACTIONED, "note": "Price raised."},
+        )
+
+        entry = AuditEntry.objects.get(
+            action=AuditEntry.Action.PRICE_FLAG_ACTIONED
+        )
+        self.assertEqual(entry.actor, self.staff)
+        self.assertEqual(entry.target_label, self.listing.title)
+        self.assertEqual(entry.detail, "Price raised.")
+
+    def test_suspending_an_account_records_it(self):
+        self.client.force_login(self.staff)
+
+        self.client.post(reverse("staff_user_status", args=[self.buyer.pk]))
+
+        entry = AuditEntry.objects.get()
+        self.assertEqual(entry.actor, self.staff)
+        self.assertEqual(entry.action, AuditEntry.Action.ACCOUNT_SUSPENDED)
+        self.assertEqual(entry.target_label, self.buyer.profile.public_name)
+
+    def test_changing_a_role_records_both_sides(self):
+        self.client.force_login(self.staff)
+
+        self.client.post(
+            reverse("staff_user_role", args=[self.buyer.pk]),
+            {"role": Profile.Role.FARMER},
+        )
+
+        entry = AuditEntry.objects.get()
+        self.assertEqual(entry.actor, self.staff)
+        self.assertEqual(entry.action, AuditEntry.Action.ROLE_CHANGED)
+        self.assertEqual(entry.detail, "buyer -> farmer")

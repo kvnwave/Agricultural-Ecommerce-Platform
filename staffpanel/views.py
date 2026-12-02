@@ -28,8 +28,9 @@ from notifications.services import notify_report_filed
 from orders.models import Order
 from pricing.services import category_medians, comparisons
 
+from .audit import record_staff_action
 from .forms import ReportForm, StaffAccountForm
-from .models import PriceFlag, Report
+from .models import AuditEntry, PriceFlag, Report
 
 # Each feed is a sample: the panel is for spotting something odd today, and the
 # admin remains the place to edit a row.
@@ -164,6 +165,12 @@ def flag_price(request, public_id):
         ratio=ratio,
         flagged_by=request.user,
     )
+    record_staff_action(
+        request.user,
+        AuditEntry.Action.PRICE_FLAGGED,
+        listing.title,
+        f"{listing.category.name}: ₱{listing.price} / {listing.unit}",
+    )
     messages.success(
         request,
         "“%s” is in the pricing queue." % listing.title,
@@ -217,6 +224,14 @@ def flag_resolve(request, flag_id):
     flag.resolved_at = timezone.now()
     flag.save(
         update_fields=["status", "note", "resolved_by", "resolved_at"]
+    )
+    record_staff_action(
+        request.user,
+        AuditEntry.Action.PRICE_FLAG_CLEARED
+        if outcome == PriceFlag.Status.CLEARED
+        else AuditEntry.Action.PRICE_FLAG_ACTIONED,
+        flag.listing_title,
+        flag.note,
     )
     messages.success(
         request,
@@ -434,6 +449,14 @@ def report_resolve(request, report_id):
     report.save(
         update_fields=["status", "resolution", "resolved_by", "resolved_at"]
     )
+    record_staff_action(
+        request.user,
+        AuditEntry.Action.REPORT_RESOLVED
+        if outcome == Report.Status.RESOLVED
+        else AuditEntry.Action.REPORT_DISMISSED,
+        report.subject_label,
+        report.resolution,
+    )
     messages.success(
         request,
         "“%s” is marked %s."
@@ -483,6 +506,12 @@ def report_suspend(request, report_id):
     report.suspended_user = account
     report.suspended_at = timezone.now()
     report.save(update_fields=["suspended_user", "suspended_at"])
+    record_staff_action(
+        request.user,
+        AuditEntry.Action.ACCOUNT_SUSPENDED,
+        account.profile.public_name,
+        f"From report: {report.subject_label}",
+    )
     messages.success(
         request,
         "%s is suspended pending investigation."
@@ -562,6 +591,12 @@ def user_create(request):
     account.is_staff = True
     account.save(update_fields=["is_staff"])
     account.profile.set_role(form.cleaned_data["role"])
+    record_staff_action(
+        request.user,
+        AuditEntry.Action.STAFF_CREATED,
+        email,
+        f"Role: {account.profile.get_role_display()}",
+    )
     messages.success(
         request,
         "%s now has a staff account with no password. Send them a password "
@@ -590,6 +625,13 @@ def user_status(request, user_id):
 
     account.is_active = not account.is_active
     account.save(update_fields=["is_active"])
+    record_staff_action(
+        request.user,
+        AuditEntry.Action.ACCOUNT_RESTORED
+        if account.is_active
+        else AuditEntry.Action.ACCOUNT_SUSPENDED,
+        account.profile.public_name,
+    )
     messages.success(
         request,
         "%s is now %s."
@@ -630,7 +672,20 @@ def user_role(request, user_id):
         return redirect("staff_users")
 
     profile = account.profile
+    previous_role = profile.role
     profile.set_role(role)
+    if role == Profile.Role.MARKET_OFFICER:
+        action = AuditEntry.Action.OFFICER_GRANTED
+    elif previous_role == Profile.Role.MARKET_OFFICER:
+        action = AuditEntry.Action.OFFICER_REVOKED
+    else:
+        action = AuditEntry.Action.ROLE_CHANGED
+    record_staff_action(
+        request.user,
+        action,
+        profile.public_name,
+        f"{previous_role} -> {role}",
+    )
     messages.success(
         request,
         "%s is now a %s." % (profile.public_name, profile.get_role_display().lower()),
@@ -668,6 +723,11 @@ def user_pricing(request, user_id):
         profile.pricing_suspended_by = None
         profile.pricing_suspension_note = ""
         profile.save(update_fields=fields)
+        record_staff_action(
+            request.user,
+            AuditEntry.Action.PRICE_ACCESS_RESTORED,
+            profile.public_name,
+        )
         messages.success(
             request,
             "%s can use the market price pages again." % profile.public_name,
@@ -679,6 +739,12 @@ def user_pricing(request, user_id):
             request.POST.get("note") or ""
         ).strip()[:200]
         profile.save(update_fields=fields)
+        record_staff_action(
+            request.user,
+            AuditEntry.Action.PRICE_ACCESS_SUSPENDED,
+            profile.public_name,
+            profile.pricing_suspension_note,
+        )
         messages.success(
             request,
             "%s is suspended from market price access pending investigation."
