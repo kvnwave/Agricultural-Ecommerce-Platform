@@ -83,8 +83,15 @@ def configure_auth_widgets(form):
 
 
 def account_role_field(*, initial=None):
+    # Signup offers the marketplace roles only: the officer role is granted by
+    # a super-administrator, never chosen by the person creating the account.
+    choices = [
+        (value, label)
+        for value, label in Profile.Role.choices
+        if value != Profile.Role.MARKET_OFFICER
+    ]
     return forms.ChoiceField(
-        choices=[("", "Account type"), *Profile.Role.choices],
+        choices=[("", "Account type"), *choices],
         label="Account type",
         initial=initial,
         widget=forms.Select(attrs={"class": "auth-input auth-select"}),

@@ -86,6 +86,10 @@ class Profile(models.Model):
     class Role(models.TextChoices):
         FARMER = "farmer", "Farmer"
         BUYER = "buyer", "Buyer"
+        # Reads the market data and moderates nothing: no listing may be made
+        # or messaged from this role. The stored value is 7 characters, which
+        # fits the field's 10, and signup never offers it.
+        MARKET_OFFICER = "officer", "Market data officer"
 
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,

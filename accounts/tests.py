@@ -2325,3 +2325,96 @@ class FollowTests(TestCase):
         response = self.client.post(self.url, {"follow": "1"})
 
         self.assertEqual(response.status_code, 429)
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class MarketOfficerTests(TestCase):
+    """An officer reads the market data and cannot trade."""
+
+    def setUp(self):
+        user_model = get_user_model()
+        self.officer = user_model.objects.create_user(
+            username="officer-one",
+            email="officer@example.com",
+            password="temporary-pass-1",
+        )
+        self.officer.profile.role = Profile.Role.MARKET_OFFICER
+        self.officer.profile.save(update_fields=["role"])
+        self.farmer = user_model.objects.create_user(
+            username="officer-farmer",
+            email="officer-farmer@example.com",
+            password="temporary-pass-1",
+        )
+        self.farmer.profile.role = Profile.Role.FARMER
+        self.farmer.profile.save(update_fields=["role"])
+
+    def test_an_officer_holds_the_market_data_and_nothing_else(self):
+        from config.permissions import (
+            CREATE_STAFF,
+            MANAGE_MARKET_DATA,
+            MODERATE_LISTINGS,
+            has_capability,
+        )
+
+        self.assertTrue(has_capability(self.officer, MANAGE_MARKET_DATA))
+        self.assertFalse(has_capability(self.officer, MODERATE_LISTINGS))
+        self.assertFalse(has_capability(self.officer, CREATE_STAFF))
+
+    def test_an_officer_reads_the_pricing_queue_and_the_report(self):
+        self.client.force_login(self.officer)
+
+        self.assertEqual(self.client.get(reverse("staff_flags")).status_code, 200)
+        self.assertEqual(
+            self.client.get(reverse("staff_analytics")).status_code, 200
+        )
+
+    def test_an_officer_is_refused_the_moderation_pages(self):
+        self.client.force_login(self.officer)
+
+        for name in ("staff_users", "staff_monitor", "staff_reports"):
+            with self.subTest(name=name):
+                self.assertEqual(self.client.get(reverse(name)).status_code, 403)
+
+    def test_a_farmer_is_sent_to_the_admin_login(self):
+        self.client.force_login(self.farmer)
+
+        self.assertEqual(
+            self.client.get(reverse("staff_analytics")).status_code, 302
+        )
+
+    def test_an_officer_cannot_become_a_farmer(self):
+        self.client.force_login(self.officer)
+
+        response = self.client.post(reverse("become_farmer"), follow=True)
+
+        self.officer.profile.refresh_from_db()
+        self.assertEqual(self.officer.profile.role, Profile.Role.MARKET_OFFICER)
+        self.assertContains(response, "cannot sell")
+
+    def test_an_officer_cannot_create_a_listing(self):
+        self.client.force_login(self.officer)
+
+        self.assertEqual(self.client.get(reverse("listing_create")).status_code, 403)
+
+    def test_the_profile_offers_no_marketplace_heading(self):
+        self.client.force_login(self.officer)
+
+        response = self.client.get(reverse("profile"))
+
+        self.assertEqual(response.context["review_sections"], [])
+        self.assertIsNone(response.context["rating_role_label"])
+        self.assertContains(response, "Market data officer")
+
+    def test_signup_does_not_offer_the_officer_role(self):
+        from .forms import SignupForm
+
+        values = [value for value, _label in SignupForm().fields["role"].choices]
+
+        self.assertNotIn(Profile.Role.MARKET_OFFICER, values)
+
+    def test_the_social_role_url_refuses_an_officer(self):
+        response = self.client.get(
+            reverse("social_signup_start", args=["google", "officer"])
+        )
+
+        self.assertEqual(response.status_code, 404)

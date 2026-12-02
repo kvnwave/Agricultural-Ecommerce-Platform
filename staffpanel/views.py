@@ -445,6 +445,19 @@ def user_role(request, user_id):
         messages.error(request, "Choose buyer or farmer.")
         return redirect("staff_users")
 
+    # A privileged role is only granted or removed by a super-administrator.
+    # The panel is staff-only, so without this a plain staff account could
+    # promote itself or anyone else to market data officer.
+    if (
+        role == Profile.Role.MARKET_OFFICER
+        or account.profile.role == Profile.Role.MARKET_OFFICER
+    ) and not request.user.is_superuser:
+        messages.error(
+            request,
+            "Only a super-administrator can grant or remove the market data officer role.",
+        )
+        return redirect("staff_users")
+
     profile = account.profile
     profile.role = role
     profile.save(update_fields=["role"])

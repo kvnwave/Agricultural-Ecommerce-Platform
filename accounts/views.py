@@ -162,17 +162,27 @@ def _review_context(user, params):
     """
 
     summary = _review_summary(user)
-    primary = (
-        Review.Role.SELLER
-        if user.profile.role == Profile.Role.FARMER
-        else Review.Role.BUYER
-    )
-    other = (
-        Review.Role.BUYER if primary == Review.Role.SELLER else Review.Role.SELLER
-    )
-    roles = [primary]
-    if summary.get(other, {}).get("total"):
-        roles.append(other)
+    # An officer never trades, so neither heading fits: "as a seller" is false
+    # for an account that cannot list, and "as a buyer" for one that cannot
+    # buy. An empty state that names either would contradict the role.
+    if user.profile.role == Profile.Role.MARKET_OFFICER:
+        primary = None
+        other = None
+        roles = []
+    else:
+        primary = (
+            Review.Role.SELLER
+            if user.profile.role == Profile.Role.FARMER
+            else Review.Role.BUYER
+        )
+        other = (
+            Review.Role.BUYER
+            if primary == Review.Role.SELLER
+            else Review.Role.SELLER
+        )
+        roles = [primary]
+        if summary.get(other, {}).get("total"):
+            roles.append(other)
 
     labels = {
         Review.Role.SELLER: "As a seller",
@@ -199,7 +209,13 @@ def _review_context(user, params):
 
     seller_row = summary.get(Review.Role.SELLER) or {}
     buyer_row = summary.get(Review.Role.BUYER) or {}
-    primary_row = summary.get(primary) or {}
+    primary_row = (summary.get(primary) or {}) if primary else {}
+    if primary == Review.Role.SELLER:
+        rating_role_label = "seller"
+    elif primary == Review.Role.BUYER:
+        rating_role_label = "buyer"
+    else:
+        rating_role_label = None
     return {
         "seller_rating": seller_row.get("average"),
         "seller_review_count": seller_row.get("total", 0),
@@ -210,10 +226,10 @@ def _review_context(user, params):
         "profile_review_count": primary_row.get("total", 0),
         # Which heading an empty state belongs to, and whether the other role
         # has something to show, so "no reviews" never contradicts it.
-        "rating_role_label": (
-            "seller" if primary == Review.Role.SELLER else "buyer"
+        "rating_role_label": rating_role_label,
+        "other_role_review_count": (
+            (summary.get(other) or {}).get("total", 0) if other else 0
         ),
-        "other_role_review_count": (summary.get(other) or {}).get("total", 0),
         "review_sections": sections,
         "review_role": active,
         "review_page_obj": active_page,
@@ -401,6 +417,12 @@ def become_farmer(request):
     """Let a buyer opt into selling without creating a second account."""
 
     profile = request.user.profile
+    if profile.role == Profile.Role.MARKET_OFFICER:
+        messages.error(
+            request,
+            "A market data officer account cannot sell. Use a buyer or farmer account.",
+        )
+        return redirect("profile")
     if profile.role != Profile.Role.FARMER:
         profile.role = Profile.Role.FARMER
         profile.save(update_fields=["role"])
@@ -905,7 +927,9 @@ def username_change(request):
 def social_signup_start(request, provider, role):
     """Remember the chosen role before allauth sends the user to a provider."""
 
-    if role not in Profile.Role.values:
+    # The officer role is never chosen here: signup offers the two marketplace
+    # roles, and this URL is reachable by anyone.
+    if role not in (Profile.Role.BUYER, Profile.Role.FARMER):
         raise Http404("Unknown account type.")
 
     provider_ids = {provider_class.id for provider_class in registry.get_class_list()}

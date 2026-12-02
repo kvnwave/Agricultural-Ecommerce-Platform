@@ -571,3 +571,63 @@ class AnalyticsTests(TestCase):
 
         self.assertEqual(response.status_code, 302)
         self.assertIn(reverse("admin:login"), response.url)
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class PrivilegedRoleTests(TestCase):
+    """Only a super-administrator grants the market data officer role."""
+
+    def setUp(self):
+        self.staff = make_user("role-staff", staff=True)
+        self.root = make_user("role-root", staff=True)
+        self.root.is_superuser = True
+        self.root.save(update_fields=["is_superuser"])
+        self.subject = make_user("role-subject")
+
+    def test_staff_cannot_mint_an_officer(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.post(
+            reverse("staff_user_role", args=[self.subject.pk]),
+            {"role": "officer"},
+            follow=True,
+        )
+
+        self.subject.profile.refresh_from_db()
+        self.assertEqual(self.subject.profile.role, Profile.Role.BUYER)
+        self.assertContains(response, "super-administrator")
+
+    def test_a_superuser_can_mint_an_officer(self):
+        self.client.force_login(self.root)
+
+        self.client.post(
+            reverse("staff_user_role", args=[self.subject.pk]), {"role": "officer"}
+        )
+
+        self.subject.profile.refresh_from_db()
+        self.assertEqual(self.subject.profile.role, Profile.Role.MARKET_OFFICER)
+
+    def test_staff_cannot_take_the_role_away(self):
+        self.subject.profile.role = Profile.Role.MARKET_OFFICER
+        self.subject.profile.save(update_fields=["role"])
+        self.client.force_login(self.staff)
+
+        self.client.post(
+            reverse("staff_user_role", args=[self.subject.pk]), {"role": "buyer"}
+        )
+
+        self.subject.profile.refresh_from_db()
+        self.assertEqual(self.subject.profile.role, Profile.Role.MARKET_OFFICER)
+
+    def test_a_superuser_can_take_the_role_away(self):
+        self.subject.profile.role = Profile.Role.MARKET_OFFICER
+        self.subject.profile.save(update_fields=["role"])
+        self.client.force_login(self.root)
+
+        self.client.post(
+            reverse("staff_user_role", args=[self.subject.pk]), {"role": "buyer"}
+        )
+
+        self.subject.profile.refresh_from_db()
+        self.assertEqual(self.subject.profile.role, Profile.Role.BUYER)
+

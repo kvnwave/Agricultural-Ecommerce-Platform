@@ -270,7 +270,10 @@ must live under `templates/` and extend `base.html`.
 - Google login is optional. Buttons appear only when both
   `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set.
 - Every user has one profile, created by a `post_save` signal on `User`.
-- Roles are `buyer` and `farmer`, chosen at signup.
+- Roles are `buyer` and `farmer`, chosen at signup, plus `officer`
+  (`Profile.Role.MARKET_OFFICER`) for a market data officer. Signup never
+  offers the officer role; only a super-administrator grants or removes it, and
+  it holds the market data pages and nothing else.
 - Farmers can create and manage listings. Buyers can browse and save.
 - `user.profile.avatar_url` prefers an uploaded avatar, then the Google
   picture, then an empty string. It is cached per profile instance.
@@ -964,7 +967,9 @@ when unknown.
 `user_status` flips `is_active`: a suspended account cannot sign in, and browse
 already leaves out listings whose farmer is inactive, so their produce leaves
 the marketplace without being deleted — reinstating brings it back.
-`user_role` switches `profile.role` between buyer and farmer. Both refuse the
+`user_role` switches `profile.role` between buyer and farmer; naming `officer`
+(or moving an officer away) needs a superuser, so a plain staff account cannot
+mint a privileged role. Both refuse the
 staff member's own account, and `user_status` refuses a superuser, so the panel
 cannot lock out the person using it.
 
