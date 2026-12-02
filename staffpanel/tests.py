@@ -5,7 +5,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import Profile, User
-from chat.models import Conversation, Offer
+from chat.models import ContactEvent, Conversation, Message, Offer
 from listings.models import Category, Listing
 from orders.models import Order
 
@@ -726,3 +726,121 @@ class OwnerClosureLabelTests(TestCase):
 
         self.assertContains(response, "Suspended")
 
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class DisputeTests(TestCase):
+    """A dispute opened from a deal carries the record staff need."""
+
+    def setUp(self):
+        self.staff = make_user("staff", Profile.Role.FARMER, staff=True)
+        self.farmer = make_user("farmer", Profile.Role.FARMER)
+        self.buyer = make_user("buyer")
+        self.outsider = make_user("outsider")
+        self.category = Category.objects.create(name="Dispute Produce")
+        self.listing = make_listing(
+            self.farmer, self.category, title="Disputed pechay"
+        )
+        self.conversation = Conversation.objects.create(
+            listing=self.listing,
+            listing_title=self.listing.title,
+            buyer=self.buyer,
+            farmer=self.farmer,
+        )
+        self.offer = Offer.objects.create(
+            conversation=self.conversation,
+            buyer=self.buyer,
+            unit_price=Decimal("8.00"),
+            unit="kg",
+            quantity=Decimal("5.00"),
+            status=Offer.Status.ACCEPTED,
+            decided_at=timezone.now(),
+        )
+        self.order = Order.record(self.offer)
+        self.url = reverse("report_create") + f"?order={self.order.public_id}"
+
+    def test_a_buyer_opens_a_dispute_about_the_deal(self):
+        self.client.force_login(self.buyer)
+
+        self.client.post(self.url, {"message": "The delivery never arrived."})
+
+        report = Report.objects.get()
+        self.assertEqual(report.kind, Report.Kind.ORDER)
+        self.assertEqual(report.order, self.order)
+        self.assertEqual(report.listing, self.listing)
+        self.assertEqual(report.reported_user, self.farmer)
+        self.assertEqual(report.subject_label, "Disputed pechay — ₱40.00")
+
+    def test_the_farmer_reports_the_buyer_of_the_same_deal(self):
+        self.client.force_login(self.farmer)
+
+        self.client.post(self.url, {"message": "The buyer never paid."})
+
+        self.assertEqual(Report.objects.get().reported_user, self.buyer)
+
+    def test_a_stranger_cannot_open_a_dispute_about_the_deal(self):
+        self.client.force_login(self.outsider)
+
+        response = self.client.get(self.url)
+
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(Report.objects.exists())
+
+    def test_the_thread_links_to_the_deal_report(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(
+            reverse("chat_thread", args=[self.conversation.public_id])
+        )
+
+        self.assertContains(response, f"?order={self.order.public_id}")
+
+    def test_the_staff_page_shows_the_deal_and_the_contact_log(self):
+        ContactEvent.objects.create(
+            conversation=self.conversation,
+            buyer=self.buyer,
+            farmer=self.farmer,
+            listing=self.listing,
+            listing_public_id=self.listing.public_id,
+            listing_title=self.listing.title,
+        )
+        Message.objects.create(
+            conversation=self.conversation,
+            sender=self.buyer,
+            body="When can we meet?",
+        )
+        report = Report.objects.create(
+            reporter=self.buyer,
+            kind=Report.Kind.ORDER,
+            order=self.order,
+            listing=self.listing,
+            reported_user=self.farmer,
+            subject_label="Disputed pechay — ₱40.00",
+            message="Nothing arrived.",
+        )
+        self.client.force_login(self.staff)
+
+        response = self.client.get(
+            reverse("staff_report_detail", args=[report.pk])
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "₱40.00")
+        self.assertContains(response, "5 kg at ₱8.00")
+        self.assertContains(response, "contacted")
+        self.assertContains(response, "When can we meet?")
+
+    def test_a_non_staff_visitor_cannot_open_the_report_page(self):
+        report = Report.objects.create(
+            reporter=self.buyer,
+            subject_label="Something",
+            message="A complaint.",
+        )
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(
+            reverse("staff_report_detail", args=[report.pk])
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn(reverse("admin:login"), response.url)

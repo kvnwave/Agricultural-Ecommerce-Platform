@@ -26,6 +26,11 @@ urlpatterns = [
         name="staff_report_resolve",
     ),
     path(
+        "reports/<int:report_id>/",
+        views.report_detail,
+        name="staff_report_detail",
+    ),
+    path(
         "flags/<int:flag_id>/resolve/",
         views.flag_resolve,
         name="staff_flag_resolve",

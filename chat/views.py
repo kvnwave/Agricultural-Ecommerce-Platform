@@ -166,17 +166,22 @@ def offer_panel_context(request, conversation, offers=None):
     # One review per side, unlocked by the accepted offer the panel is showing.
     my_review = None
     can_review = False
+    accepted_order = None
     if accepted_offer is not None:
         my_review = accepted_offer.reviews.filter(
             reviewer=request.user
         ).first()
         can_review = my_review is None
+        # An offer stored before quantities existed has no deal row; the panel
+        # then has no deal to report on.
+        accepted_order = getattr(accepted_offer, "order", None)
 
     return {
         "conversation": conversation,
         "offers": offers,
         "latest_offer": latest_offer,
         "accepted_offer": accepted_offer,
+        "accepted_order": accepted_order,
         "declined_count": declined_count,
         "max_declines": Conversation.MAX_DECLINED_OFFERS,
         "can_offer": conversation.can_offer(request.user, offers=offers),

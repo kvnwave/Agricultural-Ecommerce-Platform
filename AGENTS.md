@@ -220,6 +220,7 @@ must live under `templates/` and extend `base.html`.
 | `staffpanel/prices.html` | `staff_prices` | Staff comparison: the marketplace's price beside the imported published price, per commodity |
 | `staffpanel/flags.html` | `staff_flags` | Pricing queue: open flags with Clear/Actioned, then recently settled |
 | `staffpanel/reports.html` | `staff_reports` | Complaint queue: open reports with Resolved/Dismissed, then recently settled |
+| `staffpanel/report_detail.html` | `staff_report_detail` | One report with its deal, listing, contact log, offers and messages |
 | `staffpanel/users.html` | `staff_users` | Accounts: search and role/status filters, role switch and suspend/reinstate |
 | `staffpanel/analytics.html` | `staff_analytics` | System report: users, products, prices and transactions over 7/30/90 days |
 | `staffpanel/report_form.html` | `report_create` | Reporter-facing form: subject summary plus one message box |
@@ -610,6 +611,7 @@ one-off notice.
 | `/staff/users/<int:user_id>/status/` | `staff_user_status` | POST | Staff | Redirects to `staff_users` |
 | `/staff/users/<int:user_id>/role/` | `staff_user_role` | POST | Staff | Redirects to `staff_users` |
 | `/staff/reports/` | `staff_reports` | GET | Staff | `staffpanel/reports.html` |
+| `/staff/reports/<int:report_id>/` | `staff_report_detail` | GET | Staff | `staffpanel/report_detail.html` |
 | `/staff/reports/<int:report_id>/resolve/` | `staff_report_resolve` | POST | Staff | Redirects to `staff_reports` |
 | `/reports/new/` | `report_create` | GET, POST | Signed in | `staffpanel/report_form.html` |
 | `/staff/flags/<int:flag_id>/resolve/` | `staff_flag_resolve` | POST | Staff | Redirects to `staff_flags` |
@@ -1106,6 +1108,22 @@ accepts `outcome=resolved` or `outcome=dismissed`, stores the staff note in
 refuses a second settle. `Report` snapshots `subject_label` and keeps
 `listing`/`reported_user` nullable with `SET_NULL`, so a deleted listing or a
 closed account leaves the complaint readable.
+
+**A dispute opens from the deal it is about.** `report_create?order=<public-id>`
+is accepted for the two parties of that deal only — a stranger gets the same
+404 a missing id would, so deal ids cannot be probed — and files `kind=ORDER`
+with `order`, its listing (nullable), the counterparty as `reported_user`, and
+a subject snapshotted as `<listing title> — ₱<total>`. The offer panel shows
+"Report it to staff" once an offer is accepted; a legacy offer with no quantity
+has no deal row, so it shows no link. The listing, account and general paths
+are unchanged, and the subject still comes only from the query string.
+
+**The staff page** `/staff/reports/<id>/` (`report_detail`) is the record the
+SRS points staff at: the report, the deal snapshot (amount, unit, total and
+both parties), the listing snapshot, the `ContactEvent`, every offer, and the
+newest 50 messages with the thread's total count. It is read-only evidence —
+settling still goes through `report_resolve` — and it never changes the order,
+the listing or an account.
 
 ### Create listing — `/listings/new/`
 

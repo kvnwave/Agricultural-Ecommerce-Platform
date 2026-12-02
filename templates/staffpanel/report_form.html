@@ -4,7 +4,7 @@
 
 {% block content %}
   <main id="main" tabindex="-1" class="mx-auto max-w-2xl px-4 py-8">
-    <h1 class="text-h3 font-semibold text-ink">Report {{ kind|lower }}</h1>
+    <h1 class="text-h3 font-semibold text-ink">Report {{ kind_label|default:kind }}</h1>
     <p class="mt-1 text-sm text-mute">
       You are reporting <span class="font-medium text-ink">{{ subject }}</span>.
       Staff read these; the person you report is not told who filed it.

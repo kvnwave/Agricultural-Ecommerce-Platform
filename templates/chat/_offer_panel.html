@@ -27,6 +27,14 @@
         You rated {{ other.profile.public_name }} {{ my_review.rating }} ★
       </p>
     {% endif %}
+
+    {% if accepted_order %}
+      <p class="mt-2 text-xs text-mute">
+        Something wrong with this deal?
+        <a href="{% url 'report_create' %}?order={{ accepted_order.public_id }}"
+           class="underline hover:text-ink">Report it to staff</a>
+      </p>
+    {% endif %}
   {% else %}
     {% if latest_offer %}
       {% if latest_offer.status == 'pending' %}

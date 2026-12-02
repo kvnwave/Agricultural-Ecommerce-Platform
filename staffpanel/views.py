@@ -8,12 +8,14 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db.models import Count, Q, Sum
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from accounts.models import Profile, User
 from accounts.usernames import generate_username
+from chat.models import ContactEvent
 from config.permissions import (
     CREATE_STAFF,
     MANAGE_MARKET_DATA,
@@ -234,27 +236,53 @@ def report_create(request):
 
     listing = None
     reported_user = None
+    order = None
 
-    listing_id = request.GET.get("listing")
-    if listing_id:
-        listing = get_object_or_404(Listing, public_id=listing_id)
-        if listing.farmer_id == request.user.pk:
-            messages.error(request, "You cannot report your own listing.")
-            return redirect("listing_detail", public_id=listing.public_id)
+    # A dispute about a deal is opened from that deal, so the report carries
+    # the transaction, its listing and the counterparty without a field the
+    # reporter could point somewhere else.
+    order_id = request.GET.get("order")
+    if order_id:
+        order = get_object_or_404(
+            Order.objects.select_related("listing", "buyer", "farmer"),
+            public_id=order_id,
+        )
+        if request.user.pk not in (order.buyer_id, order.farmer_id):
+            # The deal belongs to its two parties; a stranger gets the same 404
+            # a missing id would, so deal ids cannot be probed.
+            raise Http404("Deal not found.")
+        listing = order.listing
+        reported_user = (
+            order.farmer if request.user.pk == order.buyer_id else order.buyer
+        )
+    else:
+        listing_id = request.GET.get("listing")
+        if listing_id:
+            listing = get_object_or_404(Listing, public_id=listing_id)
+            if listing.farmer_id == request.user.pk:
+                messages.error(request, "You cannot report your own listing.")
+                return redirect("listing_detail", public_id=listing.public_id)
 
-    username = request.GET.get("user")
-    if username and listing is None:
-        reported_user = get_object_or_404(User, username__iexact=username)
-        if reported_user.pk == request.user.pk:
-            messages.error(request, "You cannot report your own account.")
-            return redirect("profile")
+        username = request.GET.get("user")
+        if username and listing is None:
+            reported_user = get_object_or_404(User, username__iexact=username)
+            if reported_user.pk == request.user.pk:
+                messages.error(request, "You cannot report your own account.")
+                return redirect("profile")
 
-    if listing:
+    if order:
+        kind = Report.Kind.ORDER
+        subject = f"{order.listing_title} — ₱{order.total:.2f}"
+        kind_label = "deal"
+    elif listing:
         kind, subject = Report.Kind.LISTING, listing.title
+        kind_label = "listing"
     elif reported_user:
         kind, subject = Report.Kind.USER, reported_user.profile.public_name
+        kind_label = "account"
     else:
         kind, subject = Report.Kind.OTHER, "General report"
+        kind_label = "report"
 
     if request.method == "POST":
         form = ReportForm(request.POST)
@@ -265,6 +293,7 @@ def report_create(request):
             report.reporter = request.user
             report.listing = listing
             report.reported_user = reported_user
+            report.order = order
             report.save()
             messages.success(
                 request,
@@ -280,9 +309,76 @@ def report_create(request):
         {
             "form": form,
             "kind": kind,
+            "kind_label": kind_label,
             "subject": subject,
             "listing": listing,
             "reported_user": reported_user,
+            "order": order,
+        },
+    )
+
+
+@capability_required(MODERATE_LISTINGS)
+def report_detail(request, report_id):
+    """One complaint, with the record staff are meant to read it against.
+
+    The SRS limits the system's role in a dispute to providing the logged
+    contact and the listing details, so this page shows the deal snapshot, the
+    contact event, the offers and the newest messages. It changes nothing:
+    settling still happens through `report_resolve`.
+    """
+
+    report = get_object_or_404(
+        Report.objects.select_related(
+            "reporter__profile",
+            "reported_user__profile",
+            "listing",
+            "order__buyer__profile",
+            "order__farmer__profile",
+            "resolved_by",
+        ),
+        pk=report_id,
+    )
+
+    order = report.order
+    conversation = order.conversation if order else None
+    contacts = (
+        ContactEvent.objects.filter(conversation=conversation)
+        .select_related("buyer__profile", "farmer__profile")
+        if conversation
+        else ContactEvent.objects.none()
+    )
+
+    message_total = 0
+    messages = []
+    offers = []
+    if conversation:
+        message_total = conversation.messages.count()
+        # The newest 50, shown oldest-first: enough to read the exchange, not
+        # the whole history of a thread that may span months.
+        messages = list(
+            conversation.messages.select_related("sender__profile").order_by(
+                "-id"
+            )[:50]
+        )
+        messages.reverse()
+        offers = list(
+            conversation.offers.select_related(
+                "buyer__profile", "decided_by"
+            ).order_by("created_at", "id")
+        )
+
+    return render(
+        request,
+        "staffpanel/report_detail.html",
+        {
+            "report": report,
+            "order": order,
+            "conversation": conversation,
+            "contacts": contacts,
+            "offers": offers,
+            "messages": messages,
+            "message_total": message_total,
         },
     )
 

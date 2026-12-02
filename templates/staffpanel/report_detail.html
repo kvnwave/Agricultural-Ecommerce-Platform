@@ -1,0 +1,178 @@
+{% extends 'base.html' %}
+
+{% block title %}Report · Staff{% endblock %}
+
+{% block content %}
+  <main id="main" tabindex="-1" class="mx-auto max-w-4xl px-4 py-8">
+    <a href="{% url 'staff_reports' %}" class="text-sm text-leaf-deep underline hover:text-leaf">← Reports</a>
+
+    <div class="mt-4 flex flex-wrap items-start justify-between gap-3">
+      <div class="min-w-0">
+        <h1 class="text-h3 font-semibold text-ink">{{ report.subject_label }}</h1>
+        <p class="mt-1 text-sm text-mute">
+          {{ report.get_kind_display }}
+          · filed by {{ report.reporter.profile.public_name|default:"a closed account" }}
+          · {{ report.created_at|date:"M j, Y H:i" }}
+        </p>
+      </div>
+      <span class="rounded-full px-3 py-1 text-xs font-medium {% if report.status == 'open' %}bg-amber-50 text-amber-900{% else %}bg-mist text-mute{% endif %}">
+        {{ report.get_status_display }}
+      </span>
+    </div>
+
+    <section class="mt-6 rounded-2xl border border-mist bg-paper p-4 shadow-sm">
+      <h2 class="text-h5 font-semibold text-ink">What was reported</h2>
+      <p class="mt-2 whitespace-pre-line rounded-xl bg-mist/50 px-3 py-2 text-sm text-ink/80">{{ report.message }}</p>
+      {% if report.reported_user %}
+        <p class="mt-2 text-xs text-mute">
+          Reported account: {{ report.reported_user.profile.public_name }}
+          <a href="{% url 'staff_users' %}?q={{ report.reported_user.username|urlencode }}"
+             class="underline hover:text-ink">Open in accounts</a>
+        </p>
+      {% endif %}
+    </section>
+
+    {% if order %}
+      <section class="mt-6 rounded-2xl border border-mist bg-paper p-4 shadow-sm">
+        <h2 class="text-h5 font-semibold text-ink">The deal</h2>
+        <dl class="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+          <div>
+            <dt class="text-xs text-mute">Listing</dt>
+            <dd class="text-ink">{{ order.listing_title }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs text-mute">Agreed</dt>
+            <dd class="text-ink">{{ order.quantity|floatformat:"-2" }} {{ order.unit }} at ₱{{ order.unit_price|floatformat:2 }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs text-mute">Total</dt>
+            <dd class="font-semibold text-ink">₱{{ order.total|floatformat:2 }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs text-mute">Accepted</dt>
+            <dd class="text-ink">{{ order.created_at|date:"M j, Y" }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs text-mute">Buyer</dt>
+            <dd class="text-ink">{{ order.buyer.profile.public_name }}</dd>
+          </div>
+          <div>
+            <dt class="text-xs text-mute">Farmer</dt>
+            <dd class="text-ink">{{ order.farmer.profile.public_name }}</dd>
+          </div>
+        </dl>
+      </section>
+    {% endif %}
+
+    <section class="mt-6 rounded-2xl border border-mist bg-paper p-4 shadow-sm">
+      <h2 class="text-h5 font-semibold text-ink">The listing</h2>
+      {% if report.listing %}
+        <p class="mt-2 text-sm text-ink">{{ report.listing.title }}</p>
+        <p class="mt-1 text-xs text-mute">
+          {{ report.listing.get_status_display }}
+          · {% if report.listing.is_free %}Free{% else %}₱{{ report.listing.price|floatformat:2 }} / {{ report.listing.unit }}{% endif %}
+          · ready {{ report.listing.available_on|date:"M j, Y" }}
+          {% if report.listing.meetup_location %}· {{ report.listing.meetup_location }}{% endif %}
+        </p>
+        <a href="{% url 'listing_detail' report.listing.public_id %}"
+           class="mt-2 inline-block text-xs text-leaf-deep underline hover:text-leaf">View listing</a>
+      {% else %}
+        <p class="mt-2 text-sm text-mute">
+          The listing is no longer available; the title above is the snapshot
+          taken when the report was filed.
+        </p>
+      {% endif %}
+    </section>
+
+    <section class="mt-6 rounded-2xl border border-mist bg-paper p-4 shadow-sm">
+      <h2 class="text-h5 font-semibold text-ink">The contact log</h2>
+      {% if contacts %}
+        <ul class="mt-3 space-y-2 text-sm">
+          {% for event in contacts %}
+            <li class="rounded-xl bg-mist/50 px-3 py-2 text-ink/80">
+              {{ event.buyer.profile.public_name }} contacted
+              {{ event.farmer.profile.public_name }} about “{{ event.listing_title }}”
+              · {{ event.created_at|date:"M j, Y H:i" }}
+            </li>
+          {% endfor %}
+        </ul>
+      {% else %}
+        <p class="mt-2 text-sm text-mute">No contact event is attached to this report.</p>
+      {% endif %}
+
+      {% if offers %}
+        <h3 class="mt-4 text-sm font-semibold text-ink">Offers</h3>
+        <div class="mt-2 overflow-x-auto rounded-xl border border-mist">
+          <table class="w-full text-left text-sm">
+            <thead class="border-b border-mist text-xs uppercase tracking-wide text-mute">
+              <tr>
+                <th class="px-3 py-2 font-medium">Offered</th>
+                <th class="px-3 py-2 font-medium">Unit price</th>
+                <th class="px-3 py-2 font-medium">Status</th>
+                <th class="px-3 py-2 font-medium">Decided</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-mist">
+              {% for offer in offers %}
+                <tr>
+                  <td class="px-3 py-2 text-ink">{{ offer.quantity|default:"—" }} {{ offer.unit }}</td>
+                  <td class="px-3 py-2 text-ink">₱{{ offer.unit_price|floatformat:2 }}</td>
+                  <td class="px-3 py-2 text-ink/70">{{ offer.get_status_display }}</td>
+                  <td class="px-3 py-2 text-ink/70">{{ offer.decided_at|date:"M j, Y H:i"|default:"—" }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+
+      {% if messages %}
+        <h3 class="mt-4 text-sm font-semibold text-ink">
+          Messages
+          <span class="font-normal text-mute">(newest {{ messages|length }} of {{ message_total }})</span>
+        </h3>
+        <ul class="mt-2 max-h-96 space-y-2 overflow-y-auto text-sm">
+          {% for message in messages %}
+            <li class="rounded-xl bg-mist/50 px-3 py-2">
+              <p class="text-xs text-mute">
+                {{ message.sender.profile.public_name }} · {{ message.created_at|date:"M j, Y H:i" }}
+              </p>
+              <p class="mt-1 whitespace-pre-wrap break-words text-ink/80">{{ message.body }}</p>
+            </li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    </section>
+
+    {% if report.resolution %}
+      <section class="mt-6 rounded-2xl border border-mist bg-paper p-4 shadow-sm">
+        <h2 class="text-h5 font-semibold text-ink">Outcome</h2>
+        <p class="mt-2 whitespace-pre-line text-sm text-ink/80">{{ report.resolution }}</p>
+        <p class="mt-1 text-xs text-mute">
+          {{ report.get_status_display }}
+          {% if report.resolved_by %}· {{ report.resolved_by.username }}{% endif %}
+          {% if report.resolved_at %}· {{ report.resolved_at|date:"M j, Y H:i" }}{% endif %}
+        </p>
+      </section>
+    {% endif %}
+
+    {% if report.is_open %}
+      <form method="post" action="{% url 'staff_report_resolve' report.pk %}"
+            class="mt-6 flex flex-wrap items-center gap-2 rounded-2xl border border-mist bg-paper p-4 shadow-sm">
+        {% csrf_token %}
+        <label for="detail-note" class="sr-only">Note</label>
+        <input id="detail-note" type="text" name="note" maxlength="2000"
+               placeholder="What did you do? (optional)"
+               class="min-w-0 flex-1 rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink placeholder:text-mute/70">
+        <button type="submit" name="outcome" value="resolved"
+                class="rounded-xl bg-ink px-3 py-2 text-xs font-semibold text-white transition hover:bg-ink/80">
+          Resolved
+        </button>
+        <button type="submit" name="outcome" value="dismissed"
+                class="rounded-xl border border-mist px-3 py-2 text-xs font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
+          Dismissed
+        </button>
+      </form>
+    {% endif %}
+  </main>
+{% endblock %}
