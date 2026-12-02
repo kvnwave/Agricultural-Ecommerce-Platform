@@ -1989,6 +1989,15 @@ and `last_error`. The delivery command claims a due row with a conditional
 update, sends it, and records the outcome; three failed attempts mark it
 `failed`.
 
+## Diagnosing a reported defect
+
+Read the logs before touching a row: `security` holds the sign-in and throttle
+lines (address and user id, never a password or an email), `accounts.mail`
+holds delivery failures, and `django.request` holds the 500s. A staff-action
+question is answered from the `auditlog` rows and their source panel. These
+logs and rows are what a defect is traced from before anyone reaches for
+production data.
+
 ## Styling and accessibility
 
 - Tailwind CSS v4 through the npm CLI. Input: `assets/css/input.css`. Output:
