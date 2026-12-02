@@ -307,6 +307,32 @@ class ReferenceLookupTests(TestCase):
 
         self.assertContains(response, "Pick a category and unit")
 
+    def test_the_panel_accepts_the_value_the_form_sends(self):
+        self.make_sample()
+        snapshot()
+
+        # The listing form's select posts the category's primary key, while
+        # page links use the slug. Both must open the panel.
+        response = self.lookup(
+            category=self.category.pk,
+            unit=Listing.Unit.KILOGRAM,
+        )
+
+        self.assertNotContains(response, "Pick a category and unit")
+        self.assertContains(response, "₱100.00")
+
+    def test_history_accepts_the_value_the_form_sends(self):
+        self.make_sample()
+        snapshot()
+
+        response = self.client.get(
+            reverse("reference_history"),
+            {"category": self.category.pk, "unit": Listing.Unit.KILOGRAM},
+        )
+
+        self.assertTrue(response.context["has_commodity"])
+        self.assertContains(response, "₱100.00")
+
     def test_a_thin_commodity_says_there_is_no_reference(self):
         self.make_sample(count=MIN_SAMPLE - 1)
         snapshot()
