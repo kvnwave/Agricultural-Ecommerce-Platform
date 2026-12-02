@@ -334,6 +334,36 @@ def listings_view(request):
         request.GET.get("page")
     )
 
+    # The landing sections above the grid describe the whole market and are
+    # drawn only for an unfiltered visit: a search result page must not show a
+    # hero listing that the query excluded, and the totals would be wrong.
+    filtered = any(
+        (
+            query,
+            category_slug,
+            condition,
+            pricing,
+            location_query,
+            min_price is not None,
+            max_price is not None,
+        )
+    )
+    # On the unfiltered page the paginator has already counted this exact
+    # population, so the landing totals cost one query for the farms only.
+    market_total = page_obj.paginator.count
+    farmer_total = 0
+    hero = None
+    if not filtered:
+        public_market = browse_listings()
+        farmer_total = public_market.values("farmer_id").distinct().count()
+        hero = (
+            public_market.exclude(images__isnull=True)
+            .select_related("category")
+            .prefetch_related("images")
+            .order_by("-created_at", "-id")
+            .first()
+        )
+
     # The browse page fetches this same view with a fragment header while the
     # visitor types, so only the results block is swapped.
     template = (
@@ -360,6 +390,11 @@ def listings_view(request):
             "max_price": max_price,
             "category_banners": search_banners(tokens, categories),
             "fuzzy_applied": fuzzy_applied,
+            "market_total": market_total,
+            "farmer_total": farmer_total,
+            "category_count": len(categories),
+            "hero_listing": hero,
+            "landing": not filtered,
         },
     )
 

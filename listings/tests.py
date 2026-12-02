@@ -1919,15 +1919,14 @@ class ListingBrowseTests(TestCase):
         data.update(overrides)
         return Listing.objects.create(**data)
 
-    def test_root_serves_temporary_menu(self):
+    def test_root_serves_the_merged_marketplace_page(self):
         response = self.client.get("/")
 
         self.assertEqual(response.status_code, 200)
-        self.assertTemplateUsed(response, "home.html")
-        self.assertContains(
-            response,
-            'href="{}"'.format(reverse("listings")),
-        )
+        self.assertTemplateUsed(response, "listings/listings.html")
+        self.assertContains(response, "Fresh produce,")
+        self.assertContains(response, "Produce on the market")
+        self.assertContains(response, self.active.title)
 
     def test_browse_shows_only_public_statuses(self):
         response = self.client.get(reverse("listings"))
@@ -2326,8 +2325,12 @@ class ListingBrowseTests(TestCase):
             if '"__count"' in query["sql"]
         ]
 
-        self.assertEqual(len(count_queries), 1)
-        self.assertNotIn("listinglike", count_queries[0].lower())
+        # The paginator and the landing farm tally both count; neither may drag
+        # the per-viewer like join into a count, which would multiply rows.
+        self.assertTrue(count_queries)
+        for sql in count_queries:
+            with self.subTest(sql=sql):
+                self.assertNotIn("listinglike", sql.lower())
 
     def test_detail_renders_listing(self):
         response = self.client.get(

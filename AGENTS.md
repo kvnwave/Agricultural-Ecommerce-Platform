@@ -202,7 +202,7 @@ must live under `templates/` and extend `base.html`.
 | Template | Used by | Notes |
 | --- | --- | --- |
 | `base.html` | Every page | Header, navigation, messages, blocks |
-| `listings/listings.html` | `listings_view` | Browse and filters |
+| `listings/listings.html` | `listings_view`, `home` | Merged landing and browse: hero, market totals, how it works, sell call to action, then the grid |
 | `listings/categories.html` | `category_index` | Parent categories, expandable subcategories, client-side search |
 | `listings/category_detail.html` | `category_detail` | Shared category page: breadcrumb, title, product count, listing grid |
 | `listings/_listing_card.html` | Included by browse and saved pages | Expects `listing`; see "Browse and saved listing card" |
@@ -255,7 +255,6 @@ must live under `templates/` and extend `base.html`.
 | `email/_button.html` | Emails with a call to action | Green pill button; expects `url` and `label` |
 | `account/email/<name>_subject.txt`, `<name>_message.txt` / `.html` | allauth | Subjects and bodies for the six account emails |
 | `accounts/email/email_change_code`, `_confirm`, `_done` (`.txt` / `.html`) | `accounts/emails.py` | Sign-in code, confirm-new-address and address-changed mails |
-| `home.html` | `home` | Landing page: hero, how it works, sell-produce call to action |
 | `privacy.html` | `privacy_notice` | RA 10173 notice: what is collected, why, retention, owner choices; signup links it |
 | `bare.html` | Error pages (500), allauth shells | Minimal shell without navigation |
 
@@ -508,7 +507,7 @@ one-off notice.
 
 | Path | URL name | Methods | Access | Template |
 | --- | --- | --- | --- | --- |
-| `/` | `home` | GET | Public | `home.html` |
+| `/` | `home` | GET | Public | `listings/listings.html` (the merged landing and browse page) |
 | `/privacy/` | `privacy_notice` | GET | Public | `privacy.html` |
 | `/categories/` | `category_index` | use GET | Public | `listings/categories.html` |
 | `/categories/<public_id>/<slug>/` | `category_detail` | GET | Public | `listings/category_detail.html` |
@@ -597,10 +596,16 @@ Context:
 | `max_price` | `Decimal` or `None` | Parsed ceiling for `price`; `None` when ignored |
 | `category_banners` | list | Up to three categories matching the search, linked above the results |
 | `fuzzy_applied` | boolean | True when the typo fallback produced the results |
+| `market_total` | int | Every public listing, ignoring the visitor's filters |
+| `farmer_total` | int | Distinct active farmers among those listings |
+| `category_count` | int | Number of categories, for the landing totals |
+| `hero_listing` | `Listing` or `None` | Newest public listing with a photo, for the hero image |
 
-The page renders the heading and the listing grid only: there is no search or
-filter card while the design is being finalized in Figma, so the browse page
-has no controls of its own. The view still honours `q`, `category`,
+The page is also the landing page: `/` and `/listings/` render the same view, so
+there is no separate hero-only route or `home.html`. Above the grid it draws a
+hero with the newest listing photo, the market totals, the how-it-works cards
+and the sell call to action. The page has no search or filter card while the
+design is being finalized in Figma, so it has no controls of its own. The view still honours `q`, `category`,
 `condition`, `pricing`, `location`, `min_price`, `max_price`, and the
 `X-Listings-Fragment` fragment request, so a filter link elsewhere keeps
 working; only the form is absent. When the design lands, the controls build a
