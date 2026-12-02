@@ -654,6 +654,9 @@ class SavedSearch(models.Model):
         validators=[MinValueValidator(Decimal("0"))],
     )
     created_at = models.DateTimeField(auto_now_add=True)
+    # Each publish scans every saved search, so one account must not be able
+    # to make that scan unbounded. Fifty is far above normal use.
+    MAX_PER_USER = 50
 
     class Meta:
         ordering = ["-created_at", "-id"]

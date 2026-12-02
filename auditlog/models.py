@@ -10,13 +10,24 @@ or bulk-delete a row.
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import models
+from django.utils import timezone
 
 
 class AuditEntryQuerySet(models.QuerySet):
-    """Bulk deletes are refused too, not just a row's own ``delete()``."""
+    """Bulk mutations are refused too, not just a row's own methods."""
 
     def delete(self):
         raise ValidationError("Audit entries are kept forever.")
+
+    def update(self, **kwargs):
+        raise ValidationError(
+            "Audit entries are append-only; write a new entry instead."
+        )
+
+    def bulk_update(self, objs, fields, **kwargs):
+        raise ValidationError(
+            "Audit entries are append-only; write a new entry instead."
+        )
 
 
 class AuditEntry(models.Model):
@@ -83,7 +94,9 @@ class AuditEntry(models.Model):
     # The panel page the action came from, so a row can be traced back.
     source = models.CharField(max_length=40, blank=True)
     detail = models.TextField(blank=True)
-    created_at = models.DateTimeField(auto_now_add=True)
+    # Defaulted rather than auto_now_add so a test or an import can record an
+    # older entry; the save/update guards still make every later write fail.
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
 
     class Meta:
         ordering = ["-created_at", "-id"]

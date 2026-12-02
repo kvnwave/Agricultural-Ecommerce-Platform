@@ -1168,3 +1168,30 @@ class BrowseAndPostStepsTests(TestCase):
 
         self.assertContains(grid, detail_url)
         self.assertEqual(detail.status_code, 200)
+
+
+class FilipinoCatalogTests(TestCase):
+    """The committed catalog must survive the dependency-free compiler."""
+
+    def test_non_ascii_entries_are_translated(self):
+        from django.utils import translation
+
+        with translation.override("fil"):
+            self.assertEqual(
+                translation.gettext(
+                    "AgriCommerce — fresh produce from local farms"
+                ),
+                "AgriCommerce — sariwang ani mula sa mga lokal na bukid",
+            )
+            self.assertEqual(translation.gettext("Report · Staff"), "Ulat · Staff")
+
+    def test_the_farmer_report_and_history_headings_are_present(self):
+        from django.utils import translation
+
+        with translation.override("fil"):
+            self.assertEqual(translation.gettext("Gross"), "Kabuuang halaga")
+            self.assertEqual(translation.gettext("Source"), "Pinagmulan")
+            self.assertEqual(
+                translation.gettext("No reports for this farmer yet."),
+                "Wala pang ulat para sa magsasakang ito.",
+            )

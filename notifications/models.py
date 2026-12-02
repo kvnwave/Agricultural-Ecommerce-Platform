@@ -66,6 +66,23 @@ class Notification(models.Model):
                 name="notif_recipient_read_idx",
             ),
         ]
+        constraints = [
+            # A concurrent publish must not create the same saved-search match
+            # twice. Only rows that belong to a saved search are constrained,
+            # because ordinary notifications may legitimately repeat a URL.
+            models.UniqueConstraint(
+                fields=["recipient", "kind", "saved_search", "listing"],
+                condition=models.Q(saved_search__isnull=False),
+                name="notification_unique_saved_search_match",
+            ),
+            # A price move is one notice per farmer, commodity and trading day;
+            # the URL carries all three.
+            models.UniqueConstraint(
+                fields=["recipient", "kind", "url"],
+                condition=models.Q(kind="price_change"),
+                name="notification_unique_price_change",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.title} for {self.recipient}"

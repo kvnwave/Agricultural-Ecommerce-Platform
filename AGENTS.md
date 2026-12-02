@@ -361,22 +361,28 @@ listings and deals for a date range: listing count and active count, deal
 count and gross, agreed/completed/semi-completed deals, reviews in range,
 open price flags and open reports. The figures are written when Generate is
 pressed and never recomputed, so a later price edit, deal or settlement
-cannot restate them; `FarmerReport.save/delete` and a bulk delete are
-refused, and the actor label survives their deletion. A backwards range is
+cannot restate them; `FarmerReport.save/delete`, a bulk delete, a queryset
+update and a bulk update are refused, and the actor label survives their
+deletion. A backwards range is
 swapped. The link appears on farmer rows only; a buyer target is 403.
 Generating is recorded in the staff audit log.
 
 ### Sign-in lockout
 
 Five failed sign-ins lock the account for 15 minutes
-(`accounts/lockout.py`, counters on `Profile`). A locked account is refused
-when the sign-in form validates, before the password is checked, with a message
-naming all three ways out: the lock times out, the person completes a password
-reset (`ResetPasswordKeyForm.save` clears it), or staff press Unlock sign-in
-on the staff users page (`staff_user_unlock`, recorded in the audit log). A
-successful sign-in clears the count, and an expired lock never needs the
-staff path. An unknown email is not counted, so attempts against an address
-that does not exist cannot lock someone else's account.
+(`accounts/lockout.py`, counters on `Profile`). Every entry point enforces it:
+the allauth form, Django admin's login form (`MarketplaceAdminAuthenticationForm`)
+and social login. A locked account is refused before the password is checked.
+Every failed attempt gets the same message, whether the address exists, is
+locked, or the password is wrong; the message still names the three ways out:
+the lock times out, the person completes a password reset
+(`ResetPasswordKeyForm.save` clears it), or staff press Unlock sign-in on the
+staff users page (`staff_user_unlock`, recorded in the audit log). A
+successful sign-in clears the count. When a lock has expired its counter is
+reset, so the next failure starts a fresh five rather than immediately
+re-locking. An unknown email is not counted, so attempts against an address
+that does not exist cannot lock someone else's account. The counter update
+locks the profile row so concurrent attempts cannot lose a failure.
 
 ### Listings
 
@@ -456,9 +462,10 @@ category median reads the same `median_price` helper through
 - `ReferencePrice` rows are queried through `pricing.services.latest_reference`
   and `pricing.services.history`; nothing else writes them.
 - A stored row is **append-only**. `save()` raises on an existing row, a
-  row's `delete()` and a bulk queryset delete are refused, the category is
-  `PROTECT`, and the admin page has no add, change or delete — not even for a
-  superuser. A day is only ever superseded by a newer day.
+  row's `delete()`, a bulk queryset delete, a queryset update and a bulk
+  update are refused, the category is `PROTECT`, and the admin page has no
+  add, change or delete — not even for a superuser. A day is only ever
+  superseded by a newer day.
 - A low offer — more than 30% below the listing's asking price — uses the
   SRS wording: "Offered price extremely low, kindly consider your next
   action." It appears in the thread, the farmer's notification and the queued
@@ -1074,8 +1081,9 @@ focus returns to the grid when the card that held it was replaced.
 
 ### Saved searches — `/listings/saved-searches/`
 
-`GET` lists the signed-in visitor's `SavedSearch` rows newest first and shows
-the create form; `POST /listings/saved-searches/new/` stores one and
+`GET` lists the signed-in visitor's `SavedSearch` rows newest first, 24 a page,
+and shows the create form; one account may keep at most 50 rows, because each
+publish scans every saved search. `POST /listings/saved-searches/new/` stores one and
 `POST /listings/saved-searches/<pk>/delete/` removes an owned row (404 for
 anybody else's). A search needs at least one criterion, so an empty save
 cannot turn every new listing into a notice, and a reversed price range is
@@ -1089,8 +1097,9 @@ listing. When a listing becomes live (created, edited to active, or restored
 from sold out), `notify_saved_search_matches` creates one
 `Notification` (kind `saved_search`) per matching search, skipping the
 listing's own farmer and inactive accounts, and queues one email. The notice
-is deduplicated by (search, listing), so editing a live listing or restoring
-it again does not repeat a match.
+is deduplicated by (search, listing) under a partial unique constraint, so
+editing a live listing or restoring it again does not repeat a match, even
+when two requests race.
 
 Browse renders a **Save this search** button above the results whenever a
 signed-in visitor has at least one filter active; it posts the current
@@ -1155,13 +1164,16 @@ is reached from the Sales button on `/listings/mine/`.
 `GET` only, staff-gated, 50 entries a page newest first. Filters are `action`
 (one of `AuditEntry.Action`), `actor` (a user id) and an inclusive `from`/`to`
 date range; invalid values are ignored and a backwards range is swapped. Each
-row shows when, the actor's public name ("System" after the account is gone),
-the action's display label, the snapshotted target label and the detail line.
+row shows when, the snapshotted `actor_label` ("System" when it is blank, e.g.
+rows migrated from the old table), the action's display label, the snapshotted
+subject label and the detail line.
 The monitor links to it as **Audit log**.
 
 Entries are written by staff mutations only, through
-`staffpanel.audit.record_staff_action`; the model refuses changes and deletes,
-and the admin is read-only. They are kept forever.
+`staffpanel.audit.record_staff_action`; the model refuses changes, deletes,
+queryset updates and bulk updates, and the admin is read-only. They are kept
+forever. The move from `staffpanel` to `auditlog` copies existing rows before
+it drops the old table, so a deployment keeps its earlier history.
 
 ### Per-admin commodity report — `/staff/reports/per-admin/`
 
@@ -1177,8 +1189,8 @@ flag's outcome. Deleted accounts keep their entries with a null actor.
 
 ### Staff monitor — `/staff/monitor/`
 
-Staff only; `staff_member_required` sends an anonymous or non-staff visitor to
-the admin login. Context: `farmer_count`, `buyer_count`, `active_count`,
+Staff only; an anonymous visitor goes to the admin login, while a signed-in
+buyer or farmer gets 403. Context: `farmer_count`, `buyer_count`, `active_count`,
 `sold_out_count`, `order_count`, `week_order_count`, `gross`, `recent_listings`
 (20), `recent_orders` (20), `outliers`, `medians`, `median_ratio`, `min_sample`.
 
@@ -1194,7 +1206,8 @@ still happens in the admin.
 
 #### Market prices — `/staff/prices/`
 
-Read-only, behind `manage_market_data`; a buyer is sent to the admin login.
+Read-only, behind `manage_market_data`; a signed-in buyer gets 403 and an
+anonymous visitor goes to the admin login.
 For each commodity with a reference snapshot the page shows the marketplace's
 median beside the newest imported `ExternalPrice` on or before that day, with
 the percent difference. A commodity with nothing published is listed as
@@ -1678,7 +1691,9 @@ other users' rows are untouched.
 
 `python manage.py notify_price_changes` (run after
 `snapshot_reference_prices` for the same trading day) compares each
-commodity/unit row with the previous trading day. When the median moved, every
+commodity/unit row with the immediately preceding trading day. If that day's
+snapshot is missing, no notice is sent: comparing against an older row would
+announce a false move. When the median moved, every
 farmer with an **active, paid** listing in that commodity and unit gets one
 in-app notice and one queued email; a free-only farmer has no price to watch
 and is skipped, as is an inactive account. The notice names the old and new

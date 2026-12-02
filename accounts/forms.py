@@ -142,16 +142,22 @@ class LoginForm(AllauthLoginForm):
                 .first()
             )
             if user is not None and user.profile.is_locked:
+                # Spend the same password-hash work as a normal attempt before
+                # refusing, so response timing does not confirm the lock.
+                password = self.data.get("password")
+                if password:
+                    user.check_password(password)
                 raise forms.ValidationError(lockout.LOCKED_MESSAGE)
         try:
             cleaned = super().clean()
         except forms.ValidationError:
             # Counted here rather than in the login-failed signal: that
             # signal also fires in tests and other callers that must not
-            # touch the database.
+            # touch the database. Every failure gets the same message, so
+            # the form cannot be used to discover which addresses exist.
             if login:
                 lockout.register_failure(login)
-            raise
+            raise forms.ValidationError(lockout.LOCKED_MESSAGE)
         return cleaned
 
 

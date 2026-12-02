@@ -244,3 +244,48 @@ msgstr "Araw ng kalakalan"
 
 msgid "Unit price"
 msgstr "Presyo kada yunit"
+
+msgid "Deal states"
+msgstr "Mga estado ng kasunduan"
+
+msgid "Deals"
+msgstr "Mga kasunduan"
+
+msgid "Farmer report"
+msgstr "Ulat ng magsasaka"
+
+msgid "Figures are a snapshot taken when Generate is pressed; later edits never restate"
+msgstr "Ang mga numero ay larawan sa sandaling pindutin ang Generate; hindi na ito mababago ng mga susunod na edit"
+
+msgid "From"
+msgstr "Mula"
+
+msgid "Generate report"
+msgstr "Gumawa ng ulat"
+
+msgid "Generated"
+msgstr "Nagawa"
+
+msgid "Gross"
+msgstr "Kabuuang halaga"
+
+msgid "Listings"
+msgstr "Mga listing"
+
+msgid "No reports for this farmer yet."
+msgstr "Wala pang ulat para sa magsasakang ito."
+
+msgid "Open flags / reports"
+msgstr "Mga bukas na flag / ulat"
+
+msgid "Recorded"
+msgstr "Naitala"
+
+msgid "Reviews"
+msgstr "Mga review"
+
+msgid "Source"
+msgstr "Pinagmulan"
+
+msgid "To"
+msgstr "Hanggang"

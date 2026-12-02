@@ -33,7 +33,9 @@ the rules the implementation holds to.
 ### A moved market price reaches the farmers selling it
 
 After the daily snapshot, `notify_price_changes` compares each commodity/unit
-row with the previous trading day. A moved median creates one notification for
+row with the immediately preceding trading day. A missing previous day sends
+nothing rather than comparing against an older row. A moved median creates one
+notification for
 each farmer with an active, paid listing in that commodity and unit:
 
 - the title names the commodity;
@@ -45,7 +47,8 @@ each farmer with an active, paid listing in that commodity and unit:
 - email respects the profile toggle, and the queued delivery uses a
   per-farmer, per-commodity, per-day dedupe key.
 
-An unchanged median, or a first day with nothing to compare, writes nothing.
+An unchanged median, a first day with nothing to compare, or a missing
+previous trading day writes nothing.
 The command supports `--date` and `--dry-run` and runs after
 `snapshot_reference_prices` for the same day.
 
@@ -59,7 +62,10 @@ one criterion is required, so an empty save cannot notify on everything.
 When a listing becomes live (created active, edited to active, or restored),
 each saved search that matches it produces one in-app notice and one queued
 email for its owner. The listing's own farmer is skipped, as is an inactive
-account, and a match is never repeated for the same search and listing. The
+account, and a match is never repeated for the same search and listing; a
+partial unique constraint makes that hold under concurrent requests. The page
+is paginated 24 rows at a time, and one account may keep at most 50 searches,
+so a publish cannot scan an unbounded list. The
 criteria are evaluated with the same database rules browse uses, so the alert
 and the search page agree. Saved searches are listed, created and removed on
 their own page; the profile toggle still governs the email.
@@ -92,8 +98,10 @@ kept forever. Only staff actions are in scope; ordinary buyer and farmer
 activity is not copied into it. The crossed-out clause in the SRS is ignored.
 
 **Retention: forever.** There is no purge command, no TTL and no scheduled
-deletion. The model refuses `save()` on an existing row and both `delete()`
-and queryset deletes, and the Django admin is read-only. Keeping the log is a
+deletion. The model refuses `save()` on an existing row, `delete()`, queryset
+deletes, queryset updates and bulk updates, and the Django admin is read-only.
+The migration that moves the log into `auditlog` copies the old rows before
+dropping the old table. Keeping the log is a
 product rule, not a job that has to be scheduled.
 
 ## SRS 7 — Performance, security, and language
@@ -101,12 +109,17 @@ product rule, not a job that has to be scheduled.
 ### Sign-in lockout
 
 Five failed sign-ins lock the account for 15 minutes. The counters live on
-`Profile` (`failed_login_count`, `locked_until`), and the sign-in form refuses
-a locked account before checking the password and counts a failed password
-there. The lock ends three ways, as the SRS asks: it times out, the person
-completes a password reset (the reset form clears it), or staff press Unlock
-sign-in on the staff users page, which is recorded in the audit log. A
-successful sign-in clears the count. An unknown address is not counted.
+`Profile` (`failed_login_count`, `locked_until`), and every sign-in entry point
+refuses a locked account before checking the password: the allauth form, the
+Django admin form and social login. The admin form also counts failures, so
+`/control-panel/login/` cannot bypass the limit. Every failure gets the same
+message, whether the address exists, is locked, or the password is wrong. The
+lock ends three ways, as the SRS asks: it times out, the person completes a
+password reset (the reset form clears it), or staff press Unlock sign-in on
+the staff users page, which is recorded in the audit log. A successful sign-in
+clears the count. An expired lock resets its counter so one new failure starts
+a fresh window, and the profile row is locked while the counter changes. An
+unknown address is not counted.
 
 ### Performance
 
@@ -157,7 +170,8 @@ pin the SRS's TLS clause can have here.
 `/staff/users/<id>/report/` snapshots a farmer's listings and deals for the
 chosen range when Generate is pressed: counts, gross, deal states, reviews,
 open price flags and open reports. The row is append-only, so a later price
-edit or deal cannot restate it, and a backwards range is swapped. The link
+edit or deal cannot restate it; save, delete, queryset update and bulk update
+are refused, and a backwards range is swapped. The link
 sits on farmer rows only; a buyer target is 403 and generating is audited.
 
 ## The audit app
@@ -167,8 +181,9 @@ without depending on the staff panel: `AuditEntry` snapshots the actor's label
 and the subject's label, names the action, the source panel and the target
 user/listing, and `auditlog.record.record` is the one writer. `staffpanel.audit`
 maps each action to its source panel and keeps the old call sites unchanged.
-Save, delete and a bulk delete are refused, the admin is read-only, and the
-page stays at `/staff/audit/`.
+Save, delete, a bulk delete, a queryset update and a bulk update are refused,
+the admin is read-only, and the page stays at `/staff/audit/`. The migration
+from `staffpanel` copies existing rows before deleting the old table.
 
 ## Saved searches: kept by decision
 

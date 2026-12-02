@@ -4414,6 +4414,33 @@ class SavedSearchTests(TestCase):
         self.assertEqual(response.status_code, 404)
         self.assertTrue(SavedSearch.objects.filter(pk=saved.pk).exists())
 
+    def test_the_cap_refuses_another_search(self):
+        for index in range(SavedSearch.MAX_PER_USER):
+            self.make_search(query=f"tomato-{index}")
+        self.client.force_login(self.buyer)
+
+        response = self.client.post(
+            reverse("saved_search_create"),
+            {"query": "one-more"},
+            follow=True,
+        )
+
+        self.assertContains(response, "at most")
+        self.assertEqual(
+            SavedSearch.objects.filter(user=self.buyer).count(),
+            SavedSearch.MAX_PER_USER,
+        )
+
+    def test_the_page_is_paginated(self):
+        for index in range(25):
+            self.make_search(query=f"tomato-{index}")
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("saved_searches"))
+
+        self.assertEqual(len(response.context["saved_searches"]), 24)
+        self.assertEqual(response.context["page_obj"].paginator.count, 25)
+
     def test_browse_offers_the_save_button_only_with_filters(self):
         self.client.force_login(self.buyer)
 

@@ -12,7 +12,7 @@ from datetime import timedelta
 from django.conf import settings
 from django.contrib.sites.models import Site
 from django.core.mail import EmailMultiAlternatives
-from django.db import connections, transaction
+from django.db import IntegrityError, connections, transaction
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone, translation
@@ -310,7 +310,14 @@ def price_movement(category_id, unit, trading_date):
         .order_by("-trading_date", "-id")
         .first()
     )
-    if previous is None or previous.median == latest.median:
+    # Compare the immediately preceding trading day only. A gap means the
+    # previous snapshot was not written; announcing a move against a week-old
+    # row would be a false notice, so it is reported as no movement instead.
+    if (
+        previous is None
+        or previous.trading_date != latest.trading_date - timedelta(days=1)
+        or previous.median == latest.median
+    ):
         return None
     return latest, previous
 
@@ -363,20 +370,16 @@ def notify_price_change(category_id, unit, trading_date):
     created = []
     for farmer_id in farmers:
         with transaction.atomic():
-            already = Notification.objects.filter(
+            # get_or_create plus the partial unique constraint closes the
+            # check-then-create race between two command runs.
+            notification, was_created = Notification.objects.get_or_create(
                 recipient_id=farmer_id,
                 kind=Notification.Kind.PRICE_CHANGE,
                 url=url,
-            ).exists()
-            if already:
-                continue
-            notification = Notification.objects.create(
-                recipient_id=farmer_id,
-                kind=Notification.Kind.PRICE_CHANGE,
-                title=title,
-                body=body,
-                url=url,
+                defaults={"title": title, "body": body},
             )
+            if not was_created:
+                continue
             queue_email(
                 notification,
                 f"price:{farmer_id}:{category_id}:{unit}:{day}",
@@ -417,28 +420,26 @@ def notify_saved_search_matches(listing_id):
     for saved in searches:
         if not saved.matches(listing):
             continue
+        title = f"“{saved.label}” has a new match"
+        title = title[: Notification._meta.get_field("title").max_length]
+        body = f"{listing.title} · {listing.category.name} · {price}"
+        body = body[: Notification._meta.get_field("body").max_length]
         with transaction.atomic():
-            already = Notification.objects.filter(
+            notification, was_created = Notification.objects.get_or_create(
                 recipient_id=saved.user_id,
                 kind=Notification.Kind.SAVED_SEARCH,
                 saved_search=saved,
                 listing=listing,
-            ).exists()
-            if already:
-                continue
-            title = f"“{saved.label}” has a new match"
-            title = title[: Notification._meta.get_field("title").max_length]
-            body = f"{listing.title} · {listing.category.name} · {price}"
-            body = body[: Notification._meta.get_field("body").max_length]
-            notification = Notification.objects.create(
-                recipient_id=saved.user_id,
-                kind=Notification.Kind.SAVED_SEARCH,
-                listing=listing,
-                saved_search=saved,
-                title=title,
-                body=body,
-                url=reverse("listing_detail", args=[listing.public_id]),
+                defaults={
+                    "title": title,
+                    "body": body,
+                    "url": reverse(
+                        "listing_detail", args=[listing.public_id]
+                    ),
+                },
             )
+            if not was_created:
+                continue
             queue_email(
                 notification,
                 f"saved-search:{saved.pk}:{listing.pk}",
@@ -502,11 +503,15 @@ def queue_email(notification, dedupe_key):
         return None
     if email_is_recent(dedupe_key):
         return None
-    return NotificationDelivery.objects.create(
-        notification=notification,
-        channel=NotificationDelivery.Channel.EMAIL,
-        dedupe_key=dedupe_key,
-    )
+    try:
+        return NotificationDelivery.objects.create(
+            notification=notification,
+            channel=NotificationDelivery.Channel.EMAIL,
+            dedupe_key=dedupe_key,
+        )
+    except IntegrityError:
+        # Another worker queued the same logical email first.
+        return None
 
 
 def send_email(delivery):

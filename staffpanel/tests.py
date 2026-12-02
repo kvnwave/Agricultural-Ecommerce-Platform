@@ -1160,6 +1160,7 @@ class AuditPageTests(TestCase):
             actor=self.other,
             action=AuditEntry.Action.ACCOUNT_SUSPENDED,
             subject_label="Suspended account",
+            created_at=timezone.now() - timedelta(days=10),
         )
 
     def test_staff_can_read_the_log(self):
@@ -1201,9 +1202,6 @@ class AuditPageTests(TestCase):
         self.assertContains(response, "Suspended account")
 
     def test_a_date_range_leaves_out_older_entries(self):
-        AuditEntry.objects.filter(pk=self.theirs.pk).update(
-            created_at=timezone.now() - timedelta(days=10)
-        )
         self.client.force_login(self.staff)
 
         response = self.client.get(
@@ -1221,8 +1219,37 @@ class AuditPageTests(TestCase):
 
         self.assertEqual(
             list(response.context["entries"]),
-            [self.theirs, self.mine],
+            [self.mine, self.theirs],
         )
+
+    def test_bulk_mutations_are_refused_too(self):
+        with self.assertRaises(ValidationError):
+            AuditEntry.objects.filter(pk=self.mine.pk).update(detail="rewritten")
+        with self.assertRaises(ValidationError):
+            AuditEntry.objects.bulk_update([self.mine], ["detail"])
+
+    def test_the_snapshot_actor_label_is_used_on_the_page(self):
+        entry = AuditEntry.objects.create(
+            actor=self.staff,
+            actor_label="Snapshot Name",
+            action=AuditEntry.Action.ACCOUNT_UNLOCKED,
+            subject_label="Unlocked",
+        )
+        self.client.force_login(self.staff)
+
+        response = self.client.get(reverse("staff_audit"))
+
+        self.assertContains(response, "Snapshot Name")
+        self.assertNotContains(response, f"{entry.actor.profile.public_name}</td>")
+
+    def test_a_huge_actor_filter_does_not_crash(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(
+            reverse("staff_audit"), {"actor": "1" * 5000}
+        )
+
+        self.assertEqual(response.status_code, 200)
 
 
 @override_settings(STAFF_MFA_REQUIRED=False)
@@ -1421,6 +1448,10 @@ class FarmerReportTests(TestCase):
             report.delete()
         with self.assertRaises(ValidationError):
             FarmerReport.objects.all().delete()
+        with self.assertRaises(ValidationError):
+            FarmerReport.objects.filter(pk=report.pk).update(open_flags=99)
+        with self.assertRaises(ValidationError):
+            FarmerReport.objects.bulk_update([report], ["open_flags"])
 
 
 @override_settings(STAFF_MFA_REQUIRED=False)

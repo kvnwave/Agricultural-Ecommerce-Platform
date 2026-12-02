@@ -17,5 +17,10 @@ def set_language(request):
     response = django_set_language(request)
     language = request.POST.get("language")
     if request.user.is_authenticated and language in dict(settings.LANGUAGES):
-        Profile.objects.filter(user=request.user).update(language=language)
+        # Save through the model so ``updated_at`` moves with the choice; a
+        # queryset update would leave the profile timestamp stale.
+        profile = request.user.profile
+        if profile.language != language:
+            profile.language = language
+            profile.save(update_fields=["language", "updated_at"])
     return response

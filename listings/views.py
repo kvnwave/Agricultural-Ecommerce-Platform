@@ -1101,17 +1101,30 @@ def listing_status(request, public_id):
 
 
 @login_required
-def saved_searches(request):
-    """The signed-in visitor's alerts, with the form for adding another."""
+def _saved_search_page(request, form=None):
+    """The page's list, paginated, with the create form."""
 
     searches = request.user.saved_searches.select_related(
         "category"
     ).order_by("-created_at", "-id")
+    page_obj = Paginator(searches, LISTINGS_PER_PAGE).get_page(
+        request.GET.get("page")
+    )
     return render(
         request,
         "listings/saved_searches.html",
-        {"saved_searches": searches, "form": SavedSearchForm()},
+        {
+            "saved_searches": page_obj.object_list,
+            "page_obj": page_obj,
+            "form": form or SavedSearchForm(),
+        },
     )
+
+
+def saved_searches(request):
+    """The signed-in visitor's alerts, with the form for adding another."""
+
+    return _saved_search_page(request)
 
 
 @login_required
@@ -1121,14 +1134,7 @@ def saved_search_create(request):
 
     form = SavedSearchForm(request.POST)
     if not form.is_valid():
-        searches = request.user.saved_searches.select_related(
-            "category"
-        ).order_by("-created_at", "-id")
-        return render(
-            request,
-            "listings/saved_searches.html",
-            {"saved_searches": searches, "form": form},
-        )
+        return _saved_search_page(request, form=form)
 
     cleaned = form.cleaned_data
     duplicate = request.user.saved_searches.filter(
@@ -1142,6 +1148,13 @@ def saved_search_create(request):
     ).exists()
     if duplicate:
         messages.info(request, "That search is already saved.")
+    elif request.user.saved_searches.count() >= SavedSearch.MAX_PER_USER:
+        messages.error(
+            request,
+            f"You can keep at most {SavedSearch.MAX_PER_USER} saved searches. "
+            "Remove one before adding another.",
+        )
+        return redirect("saved_searches")
     else:
         search = form.save(commit=False)
         search.user = request.user

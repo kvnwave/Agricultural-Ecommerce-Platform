@@ -600,6 +600,17 @@ class PriceChangeNotificationTests(TestCase):
         self.assertEqual(created, [])
         self.assertFalse(Notification.objects.exists())
 
+    def test_a_gap_in_the_history_is_not_treated_as_yesterday(self):
+        self.snapshot_day(self.today - timedelta(days=3), Decimal("100.00"))
+        self.snapshot_day(self.today, Decimal("120.00"))
+
+        created = notify_price_change(
+            self.category.pk, Listing.Unit.KILOGRAM, self.today
+        )
+
+        self.assertEqual(created, [])
+        self.assertFalse(Notification.objects.exists())
+
     def test_a_free_only_farmer_gets_no_notice(self):
         free_farmer = create_user("free-price-farmer", Profile.Role.FARMER)
         Listing.objects.create(

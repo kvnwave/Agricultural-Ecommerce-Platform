@@ -3036,6 +3036,91 @@ class LoginLockoutTests(TestCase):
         self.assertFalse(self.user.profile.is_locked)
         self.assertEqual(self.user.profile.failed_login_count, 0)
 
+    def test_a_failure_after_timeout_starts_a_new_count(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from accounts import lockout
+
+        profile = self.user.profile
+        profile.failed_login_count = 5
+        profile.locked_until = timezone.now() - timedelta(minutes=1)
+        profile.save(update_fields=["failed_login_count", "locked_until"])
+
+        lockout.register_failure(self.user.email)
+
+        profile.refresh_from_db()
+        self.assertEqual(profile.failed_login_count, 1)
+        self.assertFalse(profile.is_locked)
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class AdminLoginLockoutTests(TestCase):
+    def setUp(self):
+        self.staff = User.objects.create_user(
+            "admin-locked",
+            email="admin-locked@example.com",
+            password="correct-pass-1",
+            is_staff=True,
+        )
+
+    def lock(self):
+        profile = self.staff.profile
+        profile.failed_login_count = 5
+        profile.locked_until = timezone.now() + timedelta(minutes=10)
+        profile.save(update_fields=["failed_login_count", "locked_until"])
+
+    def test_a_locked_staff_account_cannot_use_the_admin_login(self):
+        self.lock()
+
+        response = self.client.post(
+            reverse("admin:login"),
+            {"username": self.staff.email, "password": "correct-pass-1"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Too many failed sign-ins")
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_admin_failures_are_counted(self):
+        for _ in range(5):
+            self.client.post(
+                reverse("admin:login"),
+                {"username": self.staff.email, "password": "wrong-pass"},
+            )
+
+        self.staff.profile.refresh_from_db()
+        self.assertTrue(self.staff.profile.is_locked)
+        self.assertEqual(self.staff.profile.failed_login_count, 5)
+
+    def test_a_successful_admin_login_clears_the_count(self):
+        profile = self.staff.profile
+        profile.failed_login_count = 4
+        profile.save(update_fields=["failed_login_count"])
+
+        response = self.client.post(
+            reverse("admin:login"),
+            {"username": self.staff.email, "password": "correct-pass-1"},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        profile.refresh_from_db()
+        self.assertEqual(profile.failed_login_count, 0)
+
+    def test_social_login_refuses_a_locked_account(self):
+        from allauth.core.exceptions import ImmediateHttpResponse
+
+        from .adapters import SocialAccountAdapter
+
+        self.lock()
+        sociallogin = SimpleNamespace(user=self.staff)
+
+        with self.assertRaises(ImmediateHttpResponse):
+            SocialAccountAdapter().pre_social_login(
+                RequestFactory().get("/"), sociallogin
+            )
+
 
 class AuthLoggingTests(TestCase):
     def setUp(self):

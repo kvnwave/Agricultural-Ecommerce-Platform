@@ -526,6 +526,17 @@ class ImmutableHistoryTests(TestCase):
 
         self.assertTrue(ReferencePrice.objects.filter(pk=self.row.pk).exists())
 
+    def test_a_bulk_update_cannot_rewrite_the_day(self):
+        with self.assertRaises(ValidationError):
+            ReferencePrice.objects.filter(pk=self.row.pk).update(
+                median=Decimal("1.00")
+            )
+        with self.assertRaises(ValidationError):
+            ReferencePrice.objects.bulk_update([self.row], ["median"])
+
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.median, Decimal("100.00"))
+
     def test_the_category_cannot_be_deleted(self):
         with self.assertRaises(ProtectedError):
             self.category.delete()

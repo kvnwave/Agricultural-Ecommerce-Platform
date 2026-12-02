@@ -18,11 +18,38 @@ HEADER = (
 )
 
 
+_ESCAPES = {
+    "n": "\n",
+    "t": "\t",
+    "r": "\r",
+    '"': '"',
+    "\\": "\\",
+}
+
+
 def unquote(value):
+    """Undo the PO string escapes without corrupting UTF-8 text.
+
+    The previous implementation decoded the whole value with
+    ``unicode_escape``, which treated the UTF-8 bytes of a character such as
+    an em dash as Latin-1 and produced a msgid no lookup could ever match.
+    """
+
     value = value.strip()
-    if value.startswith('"') and value.endswith('"'):
-        return value[1:-1].encode().decode("unicode_escape")
-    return value
+    if not (value.startswith('"') and value.endswith('"')):
+        return value
+    value = value[1:-1]
+    out = []
+    index = 0
+    while index < len(value):
+        char = value[index]
+        if char == "\\" and index + 1 < len(value):
+            out.append(_ESCAPES.get(value[index + 1], value[index + 1]))
+            index += 2
+        else:
+            out.append(char)
+            index += 1
+    return "".join(out)
 
 
 def parse_po(path):

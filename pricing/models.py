@@ -10,10 +10,22 @@ from listings.models import Category, Listing
 
 
 class ReferencePriceQuerySet(models.QuerySet):
-    """Bulk deletes are refused too, not just a row's own ``delete()``."""
+    """Bulk mutations are refused too, not just a row's own methods."""
 
     def delete(self):
         raise ValidationError("A stored reference price cannot be deleted.")
+
+    def update(self, **kwargs):
+        raise ValidationError(
+            "A stored reference price cannot be changed; write a newer "
+            "trading day instead."
+        )
+
+    def bulk_update(self, objs, fields, **kwargs):
+        raise ValidationError(
+            "A stored reference price cannot be changed; write a newer "
+            "trading day instead."
+        )
 
 
 class ReferencePriceManager(

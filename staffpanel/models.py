@@ -223,10 +223,22 @@ class Report(models.Model):
 
 
 class FarmerReportQuerySet(models.QuerySet):
-    """A generated report is evidence, so a bulk delete is refused too."""
+    """A generated report is evidence, so bulk mutations are refused too."""
 
     def delete(self):
         raise ValidationError("A generated farmer report cannot be deleted.")
+
+    def update(self, **kwargs):
+        raise ValidationError(
+            "A generated farmer report cannot be changed; generate a new "
+            "one instead."
+        )
+
+    def bulk_update(self, objs, fields, **kwargs):
+        raise ValidationError(
+            "A generated farmer report cannot be changed; generate a new "
+            "one instead."
+        )
 
 
 class FarmerReport(models.Model):

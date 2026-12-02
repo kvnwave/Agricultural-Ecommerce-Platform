@@ -189,7 +189,10 @@ def _audit_filters(request):
     if action not in AuditEntry.Action.values:
         action = ""
     actor = (request.GET.get("actor") or "").strip()
-    if not actor.isdigit():
+    # Python 3.11+ refuses int() on strings longer than ~4300 digits; a huge
+    # filter would otherwise turn the audit page into a 500. User IDs fit 19
+    # digits, so anything longer is not an ID.
+    if not actor.isdigit() or len(actor) > 19:
         actor = ""
 
     start = parse_date((request.GET.get("from") or "").strip())
@@ -857,7 +860,7 @@ def admin_commodity_report(request):
 
     start, end = _report_range(request)
     actor = (request.GET.get("actor") or "").strip()
-    if not actor.isdigit():
+    if not actor.isdigit() or len(actor) > 19:
         actor = ""
 
     raised = PriceFlag.objects.filter(
