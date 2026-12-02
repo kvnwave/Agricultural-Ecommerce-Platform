@@ -169,3 +169,13 @@ user/listing, and `auditlog.record.record` is the one writer. `staffpanel.audit`
 maps each action to its source panel and keeps the old call sites unchanged.
 Save, delete and a bulk delete are refused, the admin is read-only, and the
 page stays at `/staff/audit/`.
+
+## Saved searches: kept by decision
+
+SRS 5's saved-search notice was struck in the plan (no model, no page). The
+product decision was to keep the feature, so the branch ships `SavedSearch`,
+`/listings/saved-searches/`, `notify_saved_search_matches` and its email. A
+reviewer should read the struck clause as superseded, not as missing work: the
+matching rule compares a saved search's category, unit and price range with a
+new listing, one notification per (saved search, listing), and skips the
+owner's own listings.
