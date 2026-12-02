@@ -139,33 +139,65 @@
         </div>
 
         <h2 class="mt-6 text-h5 font-semibold text-ink">Getting your order</h2>
-        <ul class="mt-2 space-y-2 text-sm text-ink/70">
-          <li>
-            <span class="font-medium text-ink">Pickup</span>{% if listing.meetup_location %} — {{ listing.meetup_location }}{% else %} — <span class="text-mute/60 italic">Location not set</span>{% endif %}
-            {% if listing.meetup_notes %}
-              <span class="mt-0.5 block text-xs text-mute">{{ listing.meetup_notes }}</span>
-            {% endif %}
-            {% if not listing.direct_to_market and not listing.delivery %}
-              <span class="mt-0.5 block text-xs text-mute">Contact the farmer to arrange pickup.</span>
-            {% endif %}
+        {# Three levels per method: the name, then where or how, then the note. #}
+        <ul class="mt-3 space-y-2 text-sm">
+          <li class="flex gap-3 rounded-xl border border-mist bg-paper p-3">
+            <span class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-leaf/10 text-leaf-deep" aria-hidden="true">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/>
+                <circle cx="12" cy="10" r="3"/>
+              </svg>
+            </span>
+            <div class="min-w-0">
+              <p class="font-semibold text-ink">Pickup</p>
+              <p class="mt-0.5 text-ink/70">
+                {% if listing.meetup_location %}{{ listing.meetup_location }}{% else %}<span class="text-mute/60 italic">Location not set</span>{% endif %}
+              </p>
+              {% if listing.meetup_notes %}
+                <p class="mt-1 text-xs text-mute">{{ listing.meetup_notes }}</p>
+              {% endif %}
+              {% if not listing.direct_to_market and not listing.delivery %}
+                <p class="mt-1 text-xs text-mute">Contact the farmer to arrange pickup.</p>
+              {% endif %}
+            </div>
           </li>
           {% if listing.direct_to_market %}
-            <li>
-              <span class="font-medium text-ink">Direct to market</span>
-              {% with markets=listing.markets.all %}
-                {% if markets %}
-                  <ul class="mt-1.5 flex flex-wrap gap-1.5">
-                    {% for market in markets %}
-                      <li class="rounded-full border border-mist bg-mist px-2.5 py-0.5 text-[11px] font-medium text-mute">{{ market.name }}</li>
-                    {% endfor %}
-                  </ul>
-                {% endif %}
-              {% endwith %}
+            <li class="flex gap-3 rounded-xl border border-mist bg-paper p-3">
+              <span class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-leaf/10 text-leaf-deep" aria-hidden="true">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 10 4.8 5h14.4L21 10"/>
+                  <path d="M4 10v9h16v-9"/>
+                  <path d="M9.5 19v-5h5v5"/>
+                </svg>
+              </span>
+              <div class="min-w-0">
+                <p class="font-semibold text-ink">Direct to market</p>
+                {% with markets=listing.markets.all %}
+                  {% if markets %}
+                    <ul class="mt-1.5 flex flex-wrap gap-1.5">
+                      {% for market in markets %}
+                        <li class="rounded-full border border-mist bg-mist px-2.5 py-0.5 text-xs font-medium text-mute">{{ market.name }}</li>
+                      {% endfor %}
+                    </ul>
+                  {% endif %}
+                {% endwith %}
+              </div>
             </li>
           {% endif %}
           {% if listing.delivery %}
-            <li>
-              <span class="font-medium text-ink">Delivery</span> — arrange the drop-off with the farmer in chat once you agree.
+            <li class="flex gap-3 rounded-xl border border-mist bg-paper p-3">
+              <span class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-leaf/10 text-leaf-deep" aria-hidden="true">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 6h11v10H3z"/>
+                  <path d="M14 10h4l3 3v3h-7"/>
+                  <circle cx="7" cy="18" r="1.6"/>
+                  <circle cx="17.5" cy="18" r="1.6"/>
+                </svg>
+              </span>
+              <div class="min-w-0">
+                <p class="font-semibold text-ink">Delivery</p>
+                <p class="mt-0.5 text-ink/70">You arrange the drop-off with the farmer in chat once you agree.</p>
+              </div>
             </li>
           {% endif %}
         </ul>

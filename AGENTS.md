@@ -224,7 +224,7 @@ must live under `templates/` and extend `base.html`.
 | `listings/category_detail.html` | `category_detail` | Shared category page: breadcrumb, title, product count, listing grid |
 | `listings/_listing_card.html` | Included by browse and saved pages | Expects `listing`; see "Browse and saved listing card" |
 | `listings/_card_menu.html` | Both listing cards | More options disclosure: Save/Remove save, Copy link, Report listing (red) |
-| `listings/listing_detail.html` | `listing_detail` | Detail, photos, like button |
+| `listings/listing_detail.html` | `listing_detail` | Detail, photos, one action row (message, offer, save), seller footer |
 | `listings/_like_button.html` | htmx response from `listing_like_toggle` | Expects `listing`, `is_liked`; `compact=True` renders the round card heart |
 | `listings/liked_listings.html` | `liked_listings` | Saved page shell; the grid lives in `_saved_results.html` |
 | `listings/_saved_results.html` | `liked_listings` and its fragment response | Saved grid, pagination and empty state; swapped in by `static/js/listing-likes.js` |
@@ -1010,8 +1010,21 @@ Photos:
 {% endfor %}
 ```
 
-A signed-in non-owner sees "Report this listing" under the chat buttons, linking
-to `report_create?listing=<uuid>`.
+The panel closes with one action row (`flex flex-wrap items-center gap-2`):
+Message seller, Make an offer, and the Save pill side by side, so no action sits
+on a line of its own. Anonymous visitors get the three matching login links in
+the same row. An owner has neither chat nor save, so the row is not rendered.
+
+Below the two-column grid, a page footer carries the seller: the avatar, the
+public name and `@username` as one link to `farmer_profile`, with
+"Report this listing" (red) beside it for a signed-in non-owner, linking to
+`report_create?listing=<uuid>`. The report action is not in the panel.
+
+"Getting your order" is one bordered row per method (pin, storefront, truck
+icon tile), each with three levels: the method name (`font-semibold text-ink`),
+the place or instruction (`text-ink/70`), then the note (`text-xs text-mute`).
+The method name and its sentence stay in separate elements, because a test
+asserts that `Direct to market —` never appears as one string.
 
 Anonymous login link:
 
