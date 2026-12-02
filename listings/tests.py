@@ -29,6 +29,7 @@ from PIL import Image
 from accounts.models import Profile, User
 from chat.models import Conversation, Offer
 from config.tests import flash_stack_state
+from notifications.models import Notification
 
 from .category_data import iter_categories
 from .forms import ListingForm
@@ -4083,6 +4084,50 @@ class ExpireListingsCommandTests(TestCase):
         listing.refresh_from_db()
         self.assertEqual(listing.status, Listing.Status.EXPIRED)
         self.assertIn("0 listing(s) expired", output)
+
+    def test_a_listing_near_expiry_queues_a_reminder(self):
+        listing = self.make_listing("Nearly idle lettuce")
+        self.age(listing, settings.LISTING_EXPIRY_DAYS - 1)
+
+        output = self.call()
+
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.Status.ACTIVE)
+        self.assertTrue(
+            Notification.objects.filter(
+                listing=listing,
+                kind=Notification.Kind.LISTING_EXPIRY,
+            ).exists()
+        )
+        self.assertIn("1 reminder(s) sent", output)
+        self.assertIn("0 listing(s) expired", output)
+
+    def test_a_dry_run_sends_no_reminder(self):
+        listing = self.make_listing("Nearly idle chard")
+        self.age(listing, settings.LISTING_EXPIRY_DAYS - 1)
+
+        output = self.call("--dry-run")
+
+        self.assertFalse(
+            Notification.objects.filter(
+                kind=Notification.Kind.LISTING_EXPIRY
+            ).exists()
+        )
+        self.assertIn("1 reminder(s) would go out", output)
+
+    def test_the_expiry_run_sends_no_late_reminder(self):
+        listing = self.make_listing("Overdue chard")
+        self.age(listing, settings.LISTING_EXPIRY_DAYS + 1)
+
+        self.call()
+
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.Status.EXPIRED)
+        self.assertFalse(
+            Notification.objects.filter(
+                kind=Notification.Kind.LISTING_EXPIRY
+            ).exists()
+        )
 
     def test_the_days_option_overrides_the_window(self):
         listing = self.make_listing("Ten day old beans")

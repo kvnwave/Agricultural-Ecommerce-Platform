@@ -1,0 +1,7 @@
+{{ notification.title }}
+
+{% if notification.body %}{{ notification.body }}
+{% endif %}Open your dashboard to edit or restore the listing: {{ url }}
+
+You are receiving this because a listing on the marketplace is expiring.
+Turn these emails off in your profile: {{ profile_url }}

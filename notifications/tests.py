@@ -15,7 +15,11 @@ from chat.models import Conversation, Message, Offer
 from listings.models import Category, Listing
 
 from .models import Notification, NotificationDelivery
-from .services import notify_new_message, notify_new_offer
+from .services import (
+    notify_listing_expiring,
+    notify_new_message,
+    notify_new_offer,
+)
 
 
 def create_user(username, role=Profile.Role.BUYER):
@@ -331,6 +335,65 @@ class OfferNotificationTests(TestCase):
         call_command("send_notification_emails", stdout=StringIO())
 
         self.assertIn("sent you a message", mail.outbox[0].body)
+
+
+class ListingExpiryNotificationTests(TestCase):
+    def setUp(self):
+        self.farmer, self.buyer, self.listing, self.conversation = (
+            create_conversation()
+        )
+
+    def test_the_reminder_points_the_farmer_at_their_listings(self):
+        notification = notify_listing_expiring(self.listing.pk)
+
+        self.assertEqual(notification.recipient, self.farmer)
+        self.assertEqual(
+            notification.kind, Notification.Kind.LISTING_EXPIRY
+        )
+        self.assertIn(self.listing.title, notification.title)
+        self.assertIn("will leave the market on", notification.body)
+        self.assertEqual(notification.url, reverse("my_listings"))
+        delivery = NotificationDelivery.objects.get()
+        self.assertTrue(
+            delivery.dedupe_key.startswith(
+                f"listing-expiry:{self.listing.pk}:"
+            )
+        )
+
+    def test_a_second_run_does_not_repeat_the_reminder(self):
+        notify_listing_expiring(self.listing.pk)
+
+        self.assertIsNone(notify_listing_expiring(self.listing.pk))
+        self.assertEqual(Notification.objects.count(), 1)
+
+    def test_saving_the_listing_starts_a_new_warning(self):
+        notify_listing_expiring(self.listing.pk)
+        # The owner saved (or restored) the listing after the reminder.
+        Listing.objects.filter(pk=self.listing.pk).update(
+            updated_at=timezone.now() + timedelta(minutes=1)
+        )
+
+        reminder = notify_listing_expiring(self.listing.pk)
+
+        self.assertIsNotNone(reminder)
+        self.assertEqual(Notification.objects.count(), 2)
+
+    def test_an_inactive_farmer_gets_no_reminder(self):
+        User.objects.filter(pk=self.farmer.pk).update(is_active=False)
+
+        self.assertIsNone(notify_listing_expiring(self.listing.pk))
+        self.assertFalse(Notification.objects.exists())
+
+    def test_the_expiry_email_uses_the_expiry_template(self):
+        notify_listing_expiring(self.listing.pk)
+
+        call_command("send_notification_emails", stdout=StringIO())
+
+        email = mail.outbox[0]
+        self.assertEqual(email.to, [self.farmer.email])
+        self.assertIn("expires soon", email.subject)
+        self.assertIn("Turn these emails off", email.body)
+        self.assertIn(reverse("my_listings"), email.body)
 
 
 class NotificationsViewTests(TestCase):

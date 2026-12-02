@@ -13,6 +13,7 @@ class Notification(models.Model):
     class Kind(models.TextChoices):
         MESSAGE = "message", "New message"
         OFFER = "offer", "New offer"
+        LISTING_EXPIRY = "listing_expiry", "Listing expiring"
 
     recipient = models.ForeignKey(
         settings.AUTH_USER_MODEL,

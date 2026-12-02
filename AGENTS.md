@@ -175,7 +175,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `listings/management/commands/seed_demo_listings.py` | Demo farmer (`demo-farmer@example.com`) with eight sample listings and real produce photos; `--drawn-photos` draws them instead; `delete_demo_listings` removes them |
 | `listings/management/commands/seed_simulation.py` | 50 simulated farms (`@sim.example.com`) with one listing each, Filipino display names, randomuser.me portraits and a real produce photo per listing; `--count`, `--keep`, `--no-avatars`, `--drawn-photos` |
 | `listings/management/commands/delete_simulation_data.py` | Deletes only the `@sim.example.com` accounts and their listings, photos and profiles; `--dry-run` reports first |
-| `listings/management/commands/expire_listings.py` | Marks listings idle past `LISTING_EXPIRY_DAYS` as expired; skips a listing with a pending or accepted offer; `--days`, `--dry-run` |
+| `listings/management/commands/expire_listings.py` | Warns the owner `LISTING_EXPIRY_WARNING_DAYS` before a listing expires, then marks it expired; skips a listing with a pending or accepted offer; `--days`, `--dry-run` |
 | `listings/demo_photos.py` | Product photo for a seed listing: the lead image of the produce's Wikipedia article, its licence recorded, with a drawn card as the fallback |
 | `listings/data/demo_photo_credits.json` | Attribution for every Commons file the seed commands stored (author, licence, file page) |
 | `chat/` | Conversations, messages, WebSocket consumer, inbox and thread views |
@@ -258,6 +258,7 @@ must live under `templates/` and extend `base.html`.
 | `notifications/notifications.html` | `notifications_view` | Paginated list; opening marks items read |
 | `notifications/email/new_message.txt` / `.html` | Delivery command | New-message email; text part plus HTML alternative |
 | `notifications/email/new_offer.txt` / `.html` | Delivery command | New-offer email; text part plus HTML alternative |
+| `notifications/email/listing_expiring.txt` / `.html` | Delivery command | Listing-expiry reminder email; text part plus HTML alternative |
 | `email/base_email.html` | Every email with an HTML part | Shared shell: brand bar, card, blocks `headline`, `lead`, `cta`, `fallback`, `footer` |
 | `email/_button.html` | Emails with a call to action | Green pill button; expects `url` and `label` |
 | `account/email/<name>_subject.txt`, `<name>_message.txt` / `.html` | allauth | Subjects and bodies for the six account emails |
@@ -334,7 +335,10 @@ must live under `templates/` and extend `base.html`.
   `expire_listings` runs daily: it marks `active` and `sold_out` rows whose
   `updated_at` is older than `LISTING_EXPIRY_DAYS` (30) days as `expired`,
   skipping a listing with a pending or accepted offer, and reports through
-  `--dry-run` / `--days`. The form never offers the state: the status select
+  `--dry-run` / `--days`. The same run sends one reminder per idle stretch
+  `LISTING_EXPIRY_WARNING_DAYS` (3) before the listing expires; saving the
+  listing (or restoring it) starts a new warning. The form never offers the
+  state: the status select
   omits it, and an expired listing opens as `active` so saving puts it back on
   the market. The dashboard's Restore button does the same.
 - `active` requires stock greater than zero.
