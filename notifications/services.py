@@ -195,8 +195,8 @@ def notify_new_offer(offer_id):
     if offer.is_low_offer:
         body = (
             f"{body} — {offer.price_percent}% of your "
-            f"₱{offer.listing_price:.2f} asking price; "
-            "unusually low offers are often a scam."
+            f"₱{offer.listing_price:.2f} asking price. "
+            "Offered price extremely low, kindly consider your next action."
         )
     body = body[: Notification._meta.get_field("body").max_length]
 

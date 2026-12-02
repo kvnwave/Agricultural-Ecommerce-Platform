@@ -384,6 +384,10 @@ category median reads the same `median_price` helper through
   row's `delete()` and a bulk queryset delete are refused, the category is
   `PROTECT`, and the admin page has no add, change or delete — not even for a
   superuser. A day is only ever superseded by a newer day.
+- A low offer — more than 30% below the listing's asking price — uses the
+  SRS wording: "Offered price extremely low, kindly consider your next
+  action." It appears in the thread, the farmer's notification and the queued
+  email, always compared with the asking price the offer was made against.
 - `ExternalPrice` is the outside half of the comparison: `source`, commodity,
   `price_date` and `price`, written only by `import_external_prices`. A
   re-import replaces the same source, commodity and day; an unknown category
@@ -1007,6 +1011,15 @@ median, furthest first, capped at the feed size. Free listings have no price
 and are left out of both sides. This is a read-only view: the flagging
 workflow, reports and role management build on top of it, and editing a row
 still happens in the admin.
+
+#### Market prices — `/staff/prices/`
+
+Read-only, behind `manage_market_data`; a buyer is sent to the admin login.
+For each commodity with a reference snapshot the page shows the marketplace's
+median beside the newest imported `ExternalPrice` on or before that day, with
+the percent difference. A commodity with nothing published is listed as
+"No published price" instead of being dropped, and `covered_count` /
+`missing_count` summarise the page. The monitor links to it.
 
 #### Pricing queue — `/staff/flags/`
 

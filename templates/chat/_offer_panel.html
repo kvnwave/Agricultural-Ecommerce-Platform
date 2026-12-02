@@ -45,11 +45,11 @@
         {% if latest_offer.is_low_offer %}
           {% if user.pk == conversation.farmer_id %}
             <p class="mt-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-              Caution: ₱{{ latest_offer.unit_price|floatformat:2 }} is {{ latest_offer.price_percent }}% of your ₱{{ latest_offer.listing_price|floatformat:2 }} asking price. Confirm details before accepting.
+              Caution: ₱{{ latest_offer.unit_price|floatformat:2 }} is {{ latest_offer.price_percent }}% of your ₱{{ latest_offer.listing_price|floatformat:2 }} asking price. Offered price extremely low, kindly consider your next action.
             </p>
           {% else %}
             <p class="mt-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-              Your offer is {{ latest_offer.price_percent }}% of the asking price. Very low offers are flagged to the seller.
+              Your offer is {{ latest_offer.price_percent }}% of the asking price. Offered price extremely low, kindly consider your next action.
             </p>
           {% endif %}
         {% endif %}
@@ -126,7 +126,7 @@
         </p>
         {% if latest_offer.is_low_offer and user.pk == conversation.buyer_id %}
           <p class="mt-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
-            That offer was {{ latest_offer.price_percent }}% of the asking price. Very low offers are flagged to the seller.
+            That offer was {{ latest_offer.price_percent }}% of the asking price. Offered price extremely low, kindly consider your next action.
           </p>
         {% endif %}
       {% endif %}
@@ -167,7 +167,7 @@
         {% endif %}
         <p class="mt-1.5 text-xs text-mute">
           {% if conversation.listing %}Give the amount and the price per {{ conversation.listing.unit }}.{% endif %}
-          Offers below {{ offer_low_threshold }}% of the asking price are flagged to the seller as unusually low.
+          Offers below {{ offer_low_threshold }}% of the asking price are flagged to the seller. Offered price extremely low, kindly consider your next action.
         </p>
       </form>
     {% elif not latest_offer %}
