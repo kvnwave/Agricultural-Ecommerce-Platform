@@ -22,7 +22,7 @@
   <button
     type="submit"
     aria-pressed="{{ is_liked|yesno:'true,false' }}"
-    class="{% if compact %}inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-black/30 text-white backdrop-blur-sm transition hover:bg-black/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white{% else %}inline-flex items-center gap-1 rounded-full border border-leaf/60 bg-paper px-2.5 py-1 text-xs font-medium text-ink transition hover:bg-leaf/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf sm:gap-2 sm:px-4 sm:py-1.5 sm:text-sm{% endif %}"
+    class="{% if compact %}inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-black/30 text-white backdrop-blur-sm transition hover:bg-black/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white{% else %}inline-flex items-center gap-1.5 rounded-full border border-leaf/60 bg-paper px-4 py-2 text-sm font-medium text-ink transition hover:bg-leaf/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf{% endif %}"
   >
     {% if compact %}
       <span class="sr-only">{% if is_liked %}♥ Saved{% else %}♡ Save{% endif %}</span>

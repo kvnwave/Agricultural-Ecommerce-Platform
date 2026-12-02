@@ -172,27 +172,33 @@
 
         <div class="mt-6 border-t border-mist pt-4 text-sm text-ink/70">
           {% if user.is_authenticated %}
-            {% if can_message %}
-              <div class="mt-3 flex flex-wrap gap-2">
-                <form method="post" action="{% url 'chat_start' listing.public_id %}">
-                  {% csrf_token %}
-                  <button type="submit"
-                          class="rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep">
-                    Message seller
-                  </button>
-                </form>
-                <form method="post" action="{% url 'chat_start' listing.public_id %}">
-                  {% csrf_token %}
-                  <input type="hidden" name="intent" value="offer">
-                  <button type="submit"
-                          class="rounded-xl border border-leaf bg-paper px-4 py-2 text-sm font-semibold text-leaf-deep transition hover:bg-leaf/10">
-                    Make an offer
-                  </button>
-                </form>
+            {# Message, offer and save share one row: they are the three things a buyer does here. #}
+            {% if can_message or can_like %}
+              <div class="flex flex-wrap items-center gap-2">
+                {% if can_message %}
+                  <form method="post" action="{% url 'chat_start' listing.public_id %}">
+                    {% csrf_token %}
+                    <button type="submit"
+                            class="rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep">
+                      Message seller
+                    </button>
+                  </form>
+                  <form method="post" action="{% url 'chat_start' listing.public_id %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="intent" value="offer">
+                    <button type="submit"
+                            class="rounded-xl border border-leaf bg-paper px-4 py-2 text-sm font-semibold text-leaf-deep transition hover:bg-leaf/10">
+                      Make an offer
+                    </button>
+                  </form>
+                {% endif %}
+                {% if can_like %}
+                  {% include 'listings/_like_button.html' %}
+                {% endif %}
               </div>
             {% endif %}
           {% else %}
-            <div class="mt-3 flex flex-wrap gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               <a href="{% url 'account_login' %}?next={{ request.path|urlencode }}"
                  class="rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep">
                 Log in to message the seller
@@ -201,20 +207,12 @@
                  class="rounded-xl border border-leaf bg-paper px-4 py-2 text-sm font-semibold text-leaf-deep transition hover:bg-leaf/10">
                 Log in to make an offer
               </a>
-            </div>
-          {% endif %}
-          <div class="mt-3">
-            {% if user.is_authenticated %}
-              {% if can_like %}
-                {% include 'listings/_like_button.html' %}
-              {% endif %}
-            {% else %}
               <a href="{% url 'account_login' %}?next={{ request.path|urlencode }}"
-                 class="inline-flex min-h-8 items-center rounded-xl border border-mist bg-paper px-4 py-2 text-sm font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
+                 class="inline-flex items-center rounded-xl border border-mist bg-paper px-4 py-2 text-sm font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
                 Log in to save this listing
               </a>
-            {% endif %}
-          </div>
+            </div>
+          {% endif %}
           {% if is_owner %}
             <div class="mt-4 flex flex-wrap items-center gap-3">
               <a href="{% url 'listing_update' listing.public_id %}"
