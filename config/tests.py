@@ -777,6 +777,14 @@ class ProductionSettingsTests(SimpleTestCase):
         self.assertTrue(base_settings.CSRF_COOKIE_SECURE)
         self.assertGreater(base_settings.SECURE_HSTS_SECONDS, 0)
 
+    def test_the_proxy_header_is_trusted_for_https(self):
+        # TLS ends at the proxy, which forwards X-Forwarded-Proto: without
+        # this header Django would redirect forever in production.
+        self.assertEqual(
+            base_settings.SECURE_PROXY_SSL_HEADER,
+            ("HTTP_X_FORWARDED_PROTO", "https"),
+        )
+
     def test_request_cap_sits_above_the_action_limits(self):
         # A busy account must meet the per-action limits, never the global cap.
         self.assertGreater(
@@ -1107,3 +1115,56 @@ class LanguageSwitchTests(TestCase):
 
         user.profile.refresh_from_db()
         self.assertEqual(user.profile.language, "en")
+
+
+class BrowseAndPostStepsTests(TestCase):
+    def make_farmer(self):
+        from accounts.models import Profile, User
+
+        farmer = User.objects.create_user(
+            "steps-farmer",
+            email="steps-farmer@example.com",
+            password="temporary-pass-1",
+        )
+        farmer.profile.role = Profile.Role.FARMER
+        farmer.profile.save(update_fields=["role"])
+        return farmer
+
+    def test_the_header_links_land_on_the_grid_and_the_create_form(self):
+        from django.urls import reverse
+
+        self.client.force_login(self.make_farmer())
+
+        grid = self.client.get(reverse("listings"))
+        form = self.client.get(reverse("listing_create"))
+
+        self.assertContains(grid, f'href="{reverse("listings")}"')
+        self.assertTemplateUsed(form, "listings/listing_form.html")
+
+    def test_a_card_opens_the_detail_in_one_step(self):
+        from decimal import Decimal
+
+        from django.urls import reverse
+        from listings.models import Category, Listing
+
+        farmer = self.make_farmer()
+        category = Category.objects.create(name="Steps Produce")
+        listing = Listing.objects.create(
+            available_on="2026-12-01",
+            farmer=farmer,
+            category=category,
+            title="Steps listing",
+            description="Fresh from the farm.",
+            price=Decimal("100.00"),
+            unit=Listing.Unit.KILOGRAM,
+            stock_quantity=Decimal("5"),
+            meetup_location="Public market",
+            status=Listing.Status.ACTIVE,
+        )
+        detail_url = reverse("listing_detail", args=[listing.public_id])
+
+        grid = self.client.get(reverse("listings"))
+        detail = self.client.get(detail_url)
+
+        self.assertContains(grid, detail_url)
+        self.assertEqual(detail.status_code, 200)

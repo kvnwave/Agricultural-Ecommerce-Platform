@@ -86,6 +86,9 @@ TRUST_X_FORWARDED_PROTO = env_bool("TRUST_X_FORWARDED_PROTO")
 
 if not DEBUG:
     SECURE_SSL_REDIRECT = True
+    # TLS ends at the proxy, which forwards the scheme: without this header
+    # Django would redirect forever in production.
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     if TRUST_X_FORWARDED_PROTO:
         SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SESSION_COOKIE_SECURE = True

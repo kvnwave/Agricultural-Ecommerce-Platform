@@ -143,3 +143,11 @@ reference panel show the sample size, the trading date and "from the
 marketplace"; the history page names the source in its introduction and dates
 every row; the staff price page names each external source and its date. No
 screen that does not show a reference price gains a source line.
+
+## Transport security
+
+TLS 1.2+ ends at the proxy; Django trusts `X-Forwarded-Proto` through
+`SECURE_PROXY_SSL_HEADER`, redirects plain HTTP, and marks the session and
+CSRF cookies secure with HSTS. Postgres uses `sslmode=require`. The app never
+terminates TLS itself, so `test_the_proxy_header_is_trusted_for_https` is the
+pin the SRS's TLS clause can have here.
