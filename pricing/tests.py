@@ -2,9 +2,12 @@ from datetime import timedelta
 from decimal import Decimal
 from io import StringIO
 
+from django.contrib import admin as django_admin
+from django.core.exceptions import ValidationError
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import IntegrityError
+from django.db.models import ProtectedError
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -12,6 +15,7 @@ from django.utils import timezone
 from accounts.models import Profile, User
 from listings.models import Category, Listing
 
+from .admin import ReferencePriceAdmin
 from .models import ReferencePrice
 from .services import MIN_SAMPLE, SAMPLE_DAYS, category_medians, snapshot
 
@@ -462,3 +466,45 @@ class HistoryTests(TestCase):
         self.assertEqual(first_page.context["page_obj"].paginator.count, 25)
         self.assertEqual(len(first_page.context["page_obj"]), 24)
         self.assertEqual(len(second_page.context["page_obj"]), 1)
+
+
+class ImmutableHistoryTests(TestCase):
+    def setUp(self):
+        self.farmer = make_farmer("immutable-farmer")
+        self.category = Category.objects.create(name="Immutable Produce")
+        for _ in range(MIN_SAMPLE):
+            make_listing(self.farmer, self.category)
+        snapshot()
+        self.row = ReferencePrice.objects.get()
+
+    def test_a_stored_row_cannot_be_changed(self):
+        self.row.median = Decimal("1.00")
+
+        with self.assertRaises(ValidationError):
+            self.row.save()
+
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.median, Decimal("100.00"))
+
+    def test_a_stored_row_cannot_be_deleted(self):
+        with self.assertRaises(ValidationError):
+            self.row.delete()
+
+        self.assertTrue(ReferencePrice.objects.filter(pk=self.row.pk).exists())
+
+    def test_a_queryset_delete_cannot_remove_the_log(self):
+        with self.assertRaises(ValidationError):
+            ReferencePrice.objects.all().delete()
+
+        self.assertTrue(ReferencePrice.objects.filter(pk=self.row.pk).exists())
+
+    def test_the_category_cannot_be_deleted(self):
+        with self.assertRaises(ProtectedError):
+            self.category.delete()
+
+    def test_the_admin_offers_no_way_to_write_a_day(self):
+        model_admin = ReferencePriceAdmin(ReferencePrice, django_admin.site)
+
+        self.assertFalse(model_admin.has_add_permission(None))
+        self.assertFalse(model_admin.has_change_permission(None))
+        self.assertFalse(model_admin.has_delete_permission(None))

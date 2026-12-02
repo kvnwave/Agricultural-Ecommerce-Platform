@@ -1,9 +1,23 @@
 """Market prices worked out from the marketplace, kept apart from listings."""
 
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
 from listings.models import Category, Listing
+
+
+class ReferencePriceQuerySet(models.QuerySet):
+    """Bulk deletes are refused too, not just a row's own ``delete()``."""
+
+    def delete(self):
+        raise ValidationError("A stored reference price cannot be deleted.")
+
+
+class ReferencePriceManager(
+    models.Manager.from_queryset(ReferencePriceQuerySet)
+):
+    pass
 
 
 class ReferencePrice(models.Model):
@@ -32,6 +46,8 @@ class ReferencePrice(models.Model):
     high = models.DecimalField(max_digits=10, decimal_places=2)
     computed_at = models.DateTimeField(auto_now_add=True)
 
+    objects = ReferencePriceManager()
+
     class Meta:
         ordering = ["-trading_date", "category__name", "unit"]
         constraints = [
@@ -54,6 +70,21 @@ class ReferencePrice(models.Model):
                 name="pricing_reference_range_order",
             ),
         ]
+
+    def save(self, *args, **kwargs):
+        """Only ever insert: a stored day is the record of that market."""
+
+        if not self._state.adding:
+            raise ValidationError(
+                "A stored reference price cannot be changed; write a newer "
+                "trading day instead."
+            )
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        """Refuse: the history is permanent, so nothing may remove a day."""
+
+        raise ValidationError("A stored reference price cannot be deleted.")
 
     def __str__(self):
         return f"{self.category} / {self.unit} on {self.trading_date}"

@@ -378,6 +378,10 @@ category median reads the same `median_price` helper through
   the history never changes after the day closes.
 - `ReferencePrice` rows are queried through `pricing.services.latest_reference`
   and `pricing.services.history`; nothing else writes them.
+- A stored row is **append-only**. `save()` raises on an existing row, a
+  row's `delete()` and a bulk queryset delete are refused, the category is
+  `PROTECT`, and the admin page has no add, change or delete — not even for a
+  superuser. A day is only ever superseded by a newer day.
 - The listing form fetches `pricing/_reference_panel.html` from
   `/prices/lookup/` when the category or unit changes. It shows the range,
   sample size and date, or says there are fewer than `MIN_SAMPLE` rows; it
