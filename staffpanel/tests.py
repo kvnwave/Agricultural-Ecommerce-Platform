@@ -1466,3 +1466,69 @@ class StaffRouteGuardTests(TestCase):
 
         for url in self.routes:
             self.assertEqual(self.client.get(url).status_code, 403, url)
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class CapabilityMatrixTests(TestCase):
+    market_pages = ("staff_prices", "staff_flags", "staff_analytics")
+    staff_pages = (
+        "staff_users",
+        "staff_monitor",
+        "staff_reports",
+        "staff_audit",
+    )
+
+    def setUp(self):
+        self.officer = make_user("matrix-officer", Profile.Role.MARKET_OFFICER)
+        self.staff = make_user("matrix-staff", staff=True)
+        self.buyer = make_user("matrix-buyer")
+
+    def test_the_officer_holds_only_the_market_pages(self):
+        self.client.force_login(self.officer)
+
+        for name in self.market_pages:
+            self.assertEqual(
+                self.client.get(reverse(name)).status_code, 200, name
+            )
+        for name in self.staff_pages:
+            self.assertEqual(
+                self.client.get(reverse(name)).status_code, 403, name
+            )
+
+    def test_staff_holds_every_page(self):
+        self.client.force_login(self.staff)
+
+        for name in (*self.market_pages, *self.staff_pages):
+            self.assertEqual(
+                self.client.get(reverse(name)).status_code, 200, name
+            )
+
+    def test_a_buyer_holds_no_page(self):
+        self.client.force_login(self.buyer)
+
+        for name in (*self.market_pages, *self.staff_pages):
+            self.assertEqual(
+                self.client.get(reverse(name)).status_code, 403, name
+            )
+
+    def test_a_suspended_price_officer_loses_the_market_pages(self):
+        self.officer.profile.pricing_suspended_at = timezone.now()
+        self.officer.profile.save(update_fields=["pricing_suspended_at"])
+        self.client.force_login(self.officer)
+
+        for name in self.market_pages:
+            self.assertEqual(
+                self.client.get(reverse(name)).status_code, 403, name
+            )
+
+    def test_plain_staff_is_refused_the_superuser_actions(self):
+        self.client.force_login(self.staff)
+
+        for name in ("staff_user_create", "staff_user_pricing"):
+            self.assertEqual(
+                self.client.post(
+                    reverse(name, args=[] if name == "staff_user_create" else [self.buyer.pk])
+                ).status_code,
+                403,
+                name,
+            )
