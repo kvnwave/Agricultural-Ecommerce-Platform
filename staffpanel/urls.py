@@ -7,12 +7,23 @@ urlpatterns = [
     path("prices/", views.prices, name="staff_prices"),
     path("flags/", views.flags, name="staff_flags"),
     path("analytics/", views.analytics, name="staff_analytics"),
+    path("audit/", views.audit_log, name="staff_audit"),
     path("users/", views.users, name="staff_users"),
     path("users/create/", views.user_create, name="staff_user_create"),
     path(
         "users/<int:user_id>/status/",
         views.user_status,
         name="staff_user_status",
+    ),
+    path(
+        "users/<int:user_id>/report/",
+        views.user_report,
+        name="staff_user_report",
+    ),
+    path(
+        "users/<int:user_id>/unlock/",
+        views.user_unlock,
+        name="staff_user_unlock",
     ),
     path(
         "users/<int:user_id>/role/",
@@ -25,6 +36,11 @@ urlpatterns = [
         name="staff_user_pricing",
     ),
     path("reports/", views.reports, name="staff_reports"),
+    path(
+        "reports/per-admin/",
+        views.admin_commodity_report,
+        name="staff_admin_report",
+    ),
     path(
         "reports/<int:report_id>/resolve/",
         views.report_resolve,

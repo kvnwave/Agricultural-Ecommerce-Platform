@@ -11,8 +11,10 @@ from django.db.models import Count, Q, Sum
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_POST
 
+from accounts import lockout
 from accounts.models import Profile, User
 from accounts.usernames import generate_username
 from chat.models import ContactEvent
@@ -28,8 +30,11 @@ from notifications.services import notify_report_filed
 from orders.models import Order
 from pricing.services import category_medians, comparisons
 
+from .audit import record_staff_action
 from .forms import ReportForm, StaffAccountForm
-from .models import PriceFlag, Report
+from auditlog.models import AuditEntry
+
+from .models import FarmerReport, PriceFlag, Report
 
 # Each feed is a sample: the panel is for spotting something odd today, and the
 # admin remains the place to edit a row.
@@ -164,11 +169,73 @@ def flag_price(request, public_id):
         ratio=ratio,
         flagged_by=request.user,
     )
+    record_staff_action(
+        request.user,
+        AuditEntry.Action.PRICE_FLAGGED,
+        listing.title,
+        f"{listing.category.name}: ₱{listing.price} / {listing.unit}",
+    )
     messages.success(
         request,
         "“%s” is in the pricing queue." % listing.title,
     )
     return redirect("staff_monitor")
+
+
+def _audit_filters(request):
+    """Validated action, actor and date-range filters for the audit page."""
+
+    action = (request.GET.get("action") or "").strip()
+    if action not in AuditEntry.Action.values:
+        action = ""
+    actor = (request.GET.get("actor") or "").strip()
+    # Python 3.11+ refuses int() on strings longer than ~4300 digits; a huge
+    # filter would otherwise turn the audit page into a 500. User IDs fit 19
+    # digits, so anything longer is not an ID.
+    if not actor.isdigit() or len(actor) > 19:
+        actor = ""
+
+    start = parse_date((request.GET.get("from") or "").strip())
+    end = parse_date((request.GET.get("to") or "").strip())
+    if start and end and start > end:
+        start, end = end, start
+    return action, actor, start, end
+
+
+@capability_required(MODERATE_LISTINGS)
+def audit_log(request):
+    """The staff action log, newest first, filterable to a slice."""
+
+    action, actor, start, end = _audit_filters(request)
+    entries = AuditEntry.objects.select_related("actor__profile")
+    if action:
+        entries = entries.filter(action=action)
+    if actor:
+        entries = entries.filter(actor_id=int(actor))
+    if start:
+        entries = entries.filter(created_at__date__gte=start)
+    if end:
+        entries = entries.filter(created_at__date__lte=end)
+
+    page_obj = Paginator(entries, 50).get_page(request.GET.get("page"))
+    return render(
+        request,
+        "staffpanel/audit.html",
+        {
+            "page_obj": page_obj,
+            "entries": page_obj.object_list,
+            "actions": AuditEntry.Action.choices,
+            "actors": (
+                User.objects.filter(audit_entries__isnull=False)
+                .distinct()
+                .order_by("email")
+            ),
+            "selected_action": action,
+            "selected_actor": actor,
+            "from_date": start.isoformat() if start else "",
+            "to_date": end.isoformat() if end else "",
+        },
+    )
 
 
 @capability_required(MANAGE_MARKET_DATA)
@@ -217,6 +284,14 @@ def flag_resolve(request, flag_id):
     flag.resolved_at = timezone.now()
     flag.save(
         update_fields=["status", "note", "resolved_by", "resolved_at"]
+    )
+    record_staff_action(
+        request.user,
+        AuditEntry.Action.PRICE_FLAG_CLEARED
+        if outcome == PriceFlag.Status.CLEARED
+        else AuditEntry.Action.PRICE_FLAG_ACTIONED,
+        flag.listing_title,
+        flag.note,
     )
     messages.success(
         request,
@@ -434,6 +509,14 @@ def report_resolve(request, report_id):
     report.save(
         update_fields=["status", "resolution", "resolved_by", "resolved_at"]
     )
+    record_staff_action(
+        request.user,
+        AuditEntry.Action.REPORT_RESOLVED
+        if outcome == Report.Status.RESOLVED
+        else AuditEntry.Action.REPORT_DISMISSED,
+        report.subject_label,
+        report.resolution,
+    )
     messages.success(
         request,
         "“%s” is marked %s."
@@ -483,6 +566,12 @@ def report_suspend(request, report_id):
     report.suspended_user = account
     report.suspended_at = timezone.now()
     report.save(update_fields=["suspended_user", "suspended_at"])
+    record_staff_action(
+        request.user,
+        AuditEntry.Action.ACCOUNT_SUSPENDED,
+        account.profile.public_name,
+        f"From report: {report.subject_label}",
+    )
     messages.success(
         request,
         "%s is suspended pending investigation."
@@ -562,10 +651,35 @@ def user_create(request):
     account.is_staff = True
     account.save(update_fields=["is_staff"])
     account.profile.set_role(form.cleaned_data["role"])
+    record_staff_action(
+        request.user,
+        AuditEntry.Action.STAFF_CREATED,
+        email,
+        f"Role: {account.profile.get_role_display()}",
+    )
     messages.success(
         request,
         "%s now has a staff account with no password. Send them a password "
         "reset link so they can set one." % email,
+    )
+    return redirect("staff_users")
+
+
+@capability_required(MODERATE_LISTINGS)
+@require_POST
+def user_unlock(request, user_id):
+    """Clear a sign-in lockout for the account with this id."""
+
+    account = get_object_or_404(User, pk=user_id)
+    lockout.clear(account)
+    record_staff_action(
+        request.user,
+        AuditEntry.Action.ACCOUNT_UNLOCKED,
+        account.profile.public_name,
+    )
+    messages.success(
+        request,
+        "%s can sign in again." % account.profile.public_name,
     )
     return redirect("staff_users")
 
@@ -590,6 +704,13 @@ def user_status(request, user_id):
 
     account.is_active = not account.is_active
     account.save(update_fields=["is_active"])
+    record_staff_action(
+        request.user,
+        AuditEntry.Action.ACCOUNT_RESTORED
+        if account.is_active
+        else AuditEntry.Action.ACCOUNT_SUSPENDED,
+        account.profile.public_name,
+    )
     messages.success(
         request,
         "%s is now %s."
@@ -630,7 +751,20 @@ def user_role(request, user_id):
         return redirect("staff_users")
 
     profile = account.profile
+    previous_role = profile.role
     profile.set_role(role)
+    if role == Profile.Role.MARKET_OFFICER:
+        action = AuditEntry.Action.OFFICER_GRANTED
+    elif previous_role == Profile.Role.MARKET_OFFICER:
+        action = AuditEntry.Action.OFFICER_REVOKED
+    else:
+        action = AuditEntry.Action.ROLE_CHANGED
+    record_staff_action(
+        request.user,
+        action,
+        profile.public_name,
+        f"{previous_role} -> {role}",
+    )
     messages.success(
         request,
         "%s is now a %s." % (profile.public_name, profile.get_role_display().lower()),
@@ -668,6 +802,11 @@ def user_pricing(request, user_id):
         profile.pricing_suspended_by = None
         profile.pricing_suspension_note = ""
         profile.save(update_fields=fields)
+        record_staff_action(
+            request.user,
+            AuditEntry.Action.PRICE_ACCESS_RESTORED,
+            profile.public_name,
+        )
         messages.success(
             request,
             "%s can use the market price pages again." % profile.public_name,
@@ -679,12 +818,136 @@ def user_pricing(request, user_id):
             request.POST.get("note") or ""
         ).strip()[:200]
         profile.save(update_fields=fields)
+        record_staff_action(
+            request.user,
+            AuditEntry.Action.PRICE_ACCESS_SUSPENDED,
+            profile.public_name,
+            profile.pricing_suspension_note,
+        )
         messages.success(
             request,
             "%s is suspended from market price access pending investigation."
             % profile.public_name,
         )
     return redirect("staff_users")
+
+
+def _report_range(request):
+    """An inclusive date range for a staff report, defaulting to 30 days."""
+
+    end = parse_date((request.GET.get("to") or "").strip())
+    start = parse_date((request.GET.get("from") or "").strip())
+    if end is None:
+        end = timezone.localdate()
+    if start is None:
+        start = end - timedelta(days=29)
+    if start > end:
+        start, end = end, start
+    # One request never walks more than a year of history.
+    if (end - start).days > 365:
+        start = end - timedelta(days=365)
+    return start, end
+
+
+@capability_required(MODERATE_LISTINGS)
+def admin_commodity_report(request):
+    """Commodity price entries per staff member over a date range.
+
+    A "commodity entry" is a PriceFlag: it names the commodity, the asking
+    price and unit, and the staff member who raised or settled it. Counting
+    those rows answers who entered what, per admin, without a second table.
+    """
+
+    start, end = _report_range(request)
+    actor = (request.GET.get("actor") or "").strip()
+    if not actor.isdigit() or len(actor) > 19:
+        actor = ""
+
+    raised = PriceFlag.objects.filter(
+        created_at__date__range=(start, end)
+    ).select_related("flagged_by__profile", "listing")
+    settled = PriceFlag.objects.filter(
+        resolved_at__date__range=(start, end)
+    ).select_related("resolved_by__profile", "listing")
+    if actor:
+        raised = raised.filter(flagged_by_id=int(actor))
+        settled = settled.filter(resolved_by_id=int(actor))
+
+    summary = {}
+
+    def add(user, kind, flag):
+        if user is None:
+            return
+        row = summary.setdefault(
+            user.pk,
+            {
+                "admin": user,
+                "raised": 0,
+                "settled": 0,
+                "commodities": {},
+            },
+        )
+        row[kind] += 1
+        name = flag.category_name
+        row["commodities"][name] = row["commodities"].get(name, 0) + 1
+
+    for flag in raised:
+        add(flag.flagged_by, "raised", flag)
+    for flag in settled:
+        add(flag.resolved_by, "settled", flag)
+
+    rows = []
+    for flag in raised:
+        rows.append(
+            {
+                "when": flag.created_at,
+                "admin": flag.flagged_by,
+                "action": "Raised",
+                "commodity": flag.category_name,
+                "price": flag.price,
+                "unit": flag.unit,
+                "listing": flag.listing,
+                "listing_title": flag.listing_title,
+                "outcome": flag.get_status_display(),
+            }
+        )
+    for flag in settled:
+        rows.append(
+            {
+                "when": flag.resolved_at,
+                "admin": flag.resolved_by,
+                "action": "Settled",
+                "commodity": flag.category_name,
+                "price": flag.price,
+                "unit": flag.unit,
+                "listing": flag.listing,
+                "listing_title": flag.listing_title,
+                "outcome": flag.get_status_display(),
+            }
+        )
+    rows.sort(key=lambda row: row["when"], reverse=True)
+
+    page_obj = Paginator(rows, 50).get_page(request.GET.get("page"))
+    return render(
+        request,
+        "staffpanel/admin_report.html",
+        {
+            "page_obj": page_obj,
+            "rows": page_obj.object_list,
+            "summary": sorted(
+                summary.values(), key=lambda row: row["admin"].email
+            ),
+            "admins": (
+                User.objects.filter(is_staff=True)
+                .select_related("profile")
+                .order_by("email")
+            ),
+            "selected_actor": actor,
+            "from_date": start.isoformat(),
+            "to_date": end.isoformat(),
+            "entry_count": len(rows),
+        },
+    )
 
 
 @capability_required(MANAGE_MARKET_DATA)
@@ -808,5 +1071,95 @@ def analytics(request):
             "open_reports": Report.objects.filter(
                 status=Report.Status.OPEN
             ).count(),
+        },
+    )
+
+
+@capability_required(MODERATE_LISTINGS)
+def user_report(request, user_id):
+    """Generate, or list, one farmer's activity snapshot.
+
+    Every figure is written when Generate is pressed and never recomputed, so
+    a later price edit, a new deal or a settled complaint cannot restate an
+    earlier report. The range is swapped if backwards, like the history page.
+    """
+
+    from django.core.exceptions import PermissionDenied
+
+    from orders.models import Order
+    from reviews.models import Review
+
+    account = get_object_or_404(User, pk=user_id)
+    if account.profile.role != Profile.Role.FARMER:
+        raise PermissionDenied("Only a farmer has a report.")
+
+    today = timezone.localdate()
+    default_from = today - timedelta(days=29)
+
+    if request.method == "POST":
+        date_from = parse_date(request.POST.get("from") or "") or default_from
+        date_to = parse_date(request.POST.get("to") or "") or today
+        if date_from > date_to:
+            date_from, date_to = date_to, date_from
+        window = (date_from, date_to)
+
+        listings = Listing.objects.filter(
+            farmer=account, created_at__date__range=window
+        )
+        orders = list(
+            Order.objects.filter(
+                farmer=account, created_at__date__range=window
+            )
+        )
+        statuses = [order.status for order in orders]
+        report = FarmerReport.objects.create(
+            farmer=account,
+            date_from=date_from,
+            date_to=date_to,
+            generated_by=request.user,
+            generated_by_label=request.user.profile.public_name,
+            listings_count=listings.count(),
+            active_listings=listings.filter(
+                status=Listing.Status.ACTIVE
+            ).count(),
+            deals_count=len(orders),
+            gross=sum((order.total for order in orders), Decimal("0")),
+            agreed_deals=statuses.count(Order.Status.AGREED),
+            completed_deals=statuses.count(Order.Status.COMPLETED),
+            semi_completed_deals=statuses.count(
+                Order.Status.SEMI_COMPLETED
+            ),
+            reviews_count=Review.objects.filter(
+                reviewee=account, created_at__date__range=window
+            ).count(),
+            open_flags=PriceFlag.objects.filter(
+                farmer=account, status=PriceFlag.Status.OPEN
+            ).count(),
+            open_reports=Report.objects.filter(
+                status=Report.Status.OPEN,
+            ).filter(
+                Q(reported_user=account)
+                | Q(listing__farmer=account)
+                | Q(order__farmer=account)
+            ).distinct().count(),
+        )
+        record_staff_action(
+            request.user,
+            AuditEntry.Action.FARMER_REPORT_GENERATED,
+            report.farmer.profile.public_name,
+        )
+        messages.success(
+            request, "Generated a report for %s." % report.farmer.profile.public_name
+        )
+        return redirect("staff_user_report", user_id=account.pk)
+
+    return render(
+        request,
+        "staffpanel/farmer_report.html",
+        {
+            "account": account,
+            "reports": FarmerReport.objects.filter(farmer=account),
+            "default_from": default_from,
+            "default_to": today,
         },
     )

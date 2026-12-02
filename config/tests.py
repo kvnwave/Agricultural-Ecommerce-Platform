@@ -777,6 +777,14 @@ class ProductionSettingsTests(SimpleTestCase):
         self.assertTrue(base_settings.CSRF_COOKIE_SECURE)
         self.assertGreater(base_settings.SECURE_HSTS_SECONDS, 0)
 
+    def test_the_proxy_header_is_trusted_for_https(self):
+        # TLS ends at the proxy, which forwards X-Forwarded-Proto: without
+        # this header Django would redirect forever in production.
+        self.assertEqual(
+            base_settings.SECURE_PROXY_SSL_HEADER,
+            ("HTTP_X_FORWARDED_PROTO", "https"),
+        )
+
     def test_request_cap_sits_above_the_action_limits(self):
         # A busy account must meet the per-action limits, never the global cap.
         self.assertGreater(
@@ -1019,10 +1027,10 @@ class CapabilityTests(TestCase):
         response = self.client.get(reverse("staff_monitor"))
         self.assertEqual(response.status_code, 302)
 
-    def test_a_staff_page_keeps_its_redirect_for_a_buyer(self):
+    def test_a_staff_page_refuses_a_buyer(self):
         self.client.force_login(self.buyer)
         response = self.client.get(reverse("staff_monitor"))
-        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.status_code, 403)
 
     def test_a_staff_page_answers_a_staff_account(self):
         self.client.force_login(self.staff)
@@ -1038,3 +1046,152 @@ class CapabilityTests(TestCase):
         )
         self.assertEqual(template.render(Context({"user": self.staff})), "yes")
         self.assertEqual(template.render(Context({"user": self.buyer})), "no")
+
+
+class LanguageSwitchTests(TestCase):
+    def test_switching_to_filipino_translates_the_navigation(self):
+        from django.urls import reverse
+
+        response = self.client.post(
+            reverse("set_language"),
+            {"language": "fil", "next": reverse("listings")},
+            follow=True,
+        )
+
+        self.assertContains(response, "Mag-browse")
+        self.assertContains(response, "Lumaktaw sa nilalaman")
+        self.assertContains(response, 'lang="fil"')
+
+    def test_switching_to_english_restores_the_source_copy(self):
+        from django.urls import reverse
+
+        self.client.post(
+            reverse("set_language"),
+            {"language": "fil", "next": reverse("listings")},
+        )
+        response = self.client.post(
+            reverse("set_language"),
+            {"language": "en", "next": reverse("listings")},
+            follow=True,
+        )
+
+        self.assertContains(response, "Browse")
+        self.assertContains(response, 'lang="en"')
+
+    def test_the_choice_is_saved_on_a_signed_in_profile(self):
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        user = get_user_model().objects.create_user(
+            "language-user",
+            email="language-user@example.com",
+            password="temporary-pass-1",
+        )
+        self.client.force_login(user)
+
+        self.client.post(
+            reverse("set_language"),
+            {"language": "fil", "next": reverse("listings")},
+        )
+
+        user.profile.refresh_from_db()
+        self.assertEqual(user.profile.language, "fil")
+
+    def test_an_unknown_language_is_ignored(self):
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        user = get_user_model().objects.create_user(
+            "language-bad",
+            email="language-bad@example.com",
+            password="temporary-pass-1",
+        )
+        self.client.force_login(user)
+
+        self.client.post(
+            reverse("set_language"),
+            {"language": "xx", "next": reverse("listings")},
+        )
+
+        user.profile.refresh_from_db()
+        self.assertEqual(user.profile.language, "en")
+
+
+class BrowseAndPostStepsTests(TestCase):
+    def make_farmer(self):
+        from accounts.models import Profile, User
+
+        farmer = User.objects.create_user(
+            "steps-farmer",
+            email="steps-farmer@example.com",
+            password="temporary-pass-1",
+        )
+        farmer.profile.role = Profile.Role.FARMER
+        farmer.profile.save(update_fields=["role"])
+        return farmer
+
+    def test_the_header_links_land_on_the_grid_and_the_create_form(self):
+        from django.urls import reverse
+
+        self.client.force_login(self.make_farmer())
+
+        grid = self.client.get(reverse("listings"))
+        form = self.client.get(reverse("listing_create"))
+
+        self.assertContains(grid, f'href="{reverse("listings")}"')
+        self.assertTemplateUsed(form, "listings/listing_form.html")
+
+    def test_a_card_opens_the_detail_in_one_step(self):
+        from decimal import Decimal
+
+        from django.urls import reverse
+        from listings.models import Category, Listing
+
+        farmer = self.make_farmer()
+        category = Category.objects.create(name="Steps Produce")
+        listing = Listing.objects.create(
+            available_on="2026-12-01",
+            farmer=farmer,
+            category=category,
+            title="Steps listing",
+            description="Fresh from the farm.",
+            price=Decimal("100.00"),
+            unit=Listing.Unit.KILOGRAM,
+            stock_quantity=Decimal("5"),
+            meetup_location="Public market",
+            status=Listing.Status.ACTIVE,
+        )
+        detail_url = reverse("listing_detail", args=[listing.public_id])
+
+        grid = self.client.get(reverse("listings"))
+        detail = self.client.get(detail_url)
+
+        self.assertContains(grid, detail_url)
+        self.assertEqual(detail.status_code, 200)
+
+
+class FilipinoCatalogTests(TestCase):
+    """The committed catalog must survive the dependency-free compiler."""
+
+    def test_non_ascii_entries_are_translated(self):
+        from django.utils import translation
+
+        with translation.override("fil"):
+            self.assertEqual(
+                translation.gettext(
+                    "AgriCommerce — fresh produce from local farms"
+                ),
+                "AgriCommerce — sariwang ani mula sa mga lokal na bukid",
+            )
+            self.assertEqual(translation.gettext("Report · Staff"), "Ulat · Staff")
+
+    def test_the_farmer_report_and_history_headings_are_present(self):
+        from django.utils import translation
+
+        with translation.override("fil"):
+            self.assertEqual(translation.gettext("Gross"), "Kabuuang halaga")
+            self.assertEqual(translation.gettext("Source"), "Pinagmulan")
+            self.assertEqual(
+                translation.gettext("No reports for this farmer yet."),
+                "Wala pang ulat para sa magsasakang ito.",
+            )

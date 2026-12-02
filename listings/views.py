@@ -31,12 +31,19 @@ from django.views.decorators.http import require_http_methods, require_POST
 from accounts.locations import capture_barangay
 from accounts.models import Follow, Profile, User
 from config.throttling import allow as allow_request, client_address
+from notifications.services import notify_saved_search_matches
 from pricing.services import latest_reference
 
 from . import locations as places
 from . import search as fuzzy
-from .forms import ListingForm, photo_total_error
-from .models import Category, Listing, ListingLike, PublicMarket
+from .forms import ListingForm, SavedSearchForm, photo_total_error
+from .models import (
+    Category,
+    Listing,
+    ListingLike,
+    PublicMarket,
+    SavedSearch,
+)
 
 PUBLIC_LISTING_STATUSES = (Listing.Status.ACTIVE, Listing.Status.SOLD_OUT)
 LISTINGS_PER_PAGE = 24
@@ -359,8 +366,25 @@ def listings_view(request):
             "selected_condition": condition,
             "selected_pricing": pricing,
             "selected_location": location_query,
+            "selected_category_pk": next(
+                (
+                    category.pk
+                    for category in categories
+                    if category.slug == category_slug
+                ),
+                None,
+            ),
             "min_price": min_price,
             "max_price": max_price,
+            "has_filters": bool(
+                query
+                or category_slug
+                or condition
+                or pricing
+                or location_query
+                or min_price is not None
+                or max_price is not None
+            ),
             "category_banners": search_banners(tokens, categories),
             "fuzzy_applied": fuzzy_applied,
         },
@@ -933,6 +957,7 @@ def listing_create(request):
                 form.instance.farmer = request.user
                 form.save()
                 capture_barangay(request.user.profile, form.instance)
+            notify_saved_search_matches(form.instance.pk)
             # The tag tells the dashboard to forget the on-device draft: the
             # only path that clears it is a create that actually succeeded.
             messages.success(
@@ -986,6 +1011,7 @@ def listing_update(request, public_id):
                     saved = True
 
         if saved:
+            notify_saved_search_matches(listing.pk)
             messages.success(request, "Your listing has been updated.")
             return redirect("my_listings")
 
@@ -1056,6 +1082,7 @@ def listing_status(request, public_id):
         # reopened listing never trips the active-needs-stock constraint.
         Listing.objects.filter(pk=listing.pk).mark_active()
         listing.refresh_from_db(fields=["stock_quantity"])
+        notify_saved_search_matches(listing.pk)
         stock = listing.stock_quantity.normalize()
         messages.success(
             request,
@@ -1071,6 +1098,81 @@ def listing_status(request, public_id):
         )
 
     return redirect("my_listings")
+
+
+@login_required
+def _saved_search_page(request, form=None):
+    """The page's list, paginated, with the create form."""
+
+    searches = request.user.saved_searches.select_related(
+        "category"
+    ).order_by("-created_at", "-id")
+    page_obj = Paginator(searches, LISTINGS_PER_PAGE).get_page(
+        request.GET.get("page")
+    )
+    return render(
+        request,
+        "listings/saved_searches.html",
+        {
+            "saved_searches": page_obj.object_list,
+            "page_obj": page_obj,
+            "form": form or SavedSearchForm(),
+        },
+    )
+
+
+def saved_searches(request):
+    """The signed-in visitor's alerts, with the form for adding another."""
+
+    return _saved_search_page(request)
+
+
+@login_required
+@require_POST
+def saved_search_create(request):
+    """Store a filter set, or say it is already saved."""
+
+    form = SavedSearchForm(request.POST)
+    if not form.is_valid():
+        return _saved_search_page(request, form=form)
+
+    cleaned = form.cleaned_data
+    duplicate = request.user.saved_searches.filter(
+        query=cleaned["query"],
+        category=cleaned["category"],
+        condition=cleaned["condition"],
+        pricing=cleaned["pricing"],
+        location=cleaned["location"],
+        min_price=cleaned["min_price"],
+        max_price=cleaned["max_price"],
+    ).exists()
+    if duplicate:
+        messages.info(request, "That search is already saved.")
+    elif request.user.saved_searches.count() >= SavedSearch.MAX_PER_USER:
+        messages.error(
+            request,
+            f"You can keep at most {SavedSearch.MAX_PER_USER} saved searches. "
+            "Remove one before adding another.",
+        )
+        return redirect("saved_searches")
+    else:
+        search = form.save(commit=False)
+        search.user = request.user
+        search.save()
+        messages.success(
+            request,
+            "Search saved. We will tell you when a new listing matches it.",
+        )
+    return redirect("saved_searches")
+
+
+@login_required
+@require_POST
+def saved_search_delete(request, pk):
+    search = get_object_or_404(SavedSearch, pk=pk, user=request.user)
+    search.delete()
+    messages.success(request, "Saved search removed.")
+    return redirect("saved_searches")
 
 
 @farmer_required

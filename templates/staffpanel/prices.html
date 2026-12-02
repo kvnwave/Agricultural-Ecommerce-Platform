@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
-
-{% block title %}Market prices{% endblock %}
+{% load i18n %}
+{% block title %}{% translate "Market prices" %}{% endblock %}
 
 {% block content %}
   <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 py-8">
@@ -23,10 +23,10 @@
         <table class="w-full text-left text-sm">
           <thead class="border-b border-mist text-xs uppercase tracking-wide text-mute">
             <tr>
-              <th class="px-4 py-2.5 font-medium">Commodity</th>
-              <th class="px-4 py-2.5 font-medium">Marketplace</th>
-              <th class="px-4 py-2.5 font-medium">Published</th>
-              <th class="px-4 py-2.5 font-medium">Difference</th>
+              <th class="px-4 py-2.5 font-medium">{% translate "Commodity" %}</th>
+              <th class="px-4 py-2.5 font-medium">{% translate "Marketplace" %}</th>
+              <th class="px-4 py-2.5 font-medium">{% translate "Published" %}</th>
+              <th class="px-4 py-2.5 font-medium">{% translate "Difference" %}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-mist">
@@ -36,7 +36,7 @@
                   {{ row.reference.category.name }}
                   <span class="text-mute">/ {{ row.reference.unit }}</span>
                   <span class="mt-0.5 block text-xs text-mute">
-                    {{ row.reference.sample_size }} listings · {{ row.reference.trading_date|date:"M j, Y" }}
+                    {{ row.reference.sample_size }} listings · Source: active paid listings on this marketplace · recorded {{ row.reference.computed_at|date:"M j, Y H:i" }} · {{ row.reference.trading_date|date:"M j, Y" }}
                     {% if row.reference.is_outdated %}· outdated{% endif %}
                   </span>
                 </td>

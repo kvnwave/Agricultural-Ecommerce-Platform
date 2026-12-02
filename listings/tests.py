@@ -1,6 +1,7 @@
 import io
 import shutil
 import tempfile
+import time
 import uuid
 import warnings
 from datetime import timedelta
@@ -12,6 +13,7 @@ from urllib.parse import urlencode
 
 from allauth.mfa.totp.internal.auth import TOTP
 from django.conf import settings
+from django.core import mail
 from django.core.exceptions import ValidationError
 from django.core.files.storage import storages
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -29,10 +31,12 @@ from PIL import Image
 from accounts.models import Profile, User
 from chat.models import Conversation, Offer
 from config.tests import flash_stack_state
-from notifications.models import Notification
+from notifications.models import Notification, NotificationDelivery
+from notifications.services import notify_saved_search_matches
+from pricing.services import snapshot
 
 from .category_data import iter_categories
-from .forms import ListingForm
+from .forms import ListingForm, SavedSearchForm
 from .management.commands import import_public_markets as import_markets
 from .models import (
     Category,
@@ -42,6 +46,7 @@ from .models import (
     ListingLike,
     PhilippinePlace,
     PublicMarket,
+    SavedSearch,
 )
 from .templatetags.listing_filters import age_since
 from .views import LISTINGS_PER_PAGE, SEARCH_QUERY_MAX_LENGTH
@@ -4225,3 +4230,419 @@ class MultipleBatchesTests(TestCase):
         response = self.client.get(reverse("listing_create"))
 
         self.assertRedirects(response, reverse("my_listings"))
+
+
+class SavedSearchTests(TestCase):
+    def setUp(self):
+        self.farmer = User.objects.create_user(
+            "saved-search-farmer",
+            email="saved-search-farmer@example.com",
+            password="temporary-pass-1",
+        )
+        self.farmer.profile.role = Profile.Role.FARMER
+        self.farmer.profile.save(update_fields=["role"])
+        self.buyer = User.objects.create_user(
+            "saved-search-buyer",
+            email="saved-search-buyer@example.com",
+            password="temporary-pass-1",
+        )
+        self.category, _ = Category.objects.get_or_create(name="Tomato")
+        self.listing = Listing.objects.create(
+            available_on="2026-12-01",
+            farmer=self.farmer,
+            category=self.category,
+            title="Fresh tomatoes",
+            description="Picked this morning.",
+            price=Decimal("120.00"),
+            unit=Listing.Unit.KILOGRAM,
+            stock_quantity=Decimal("25"),
+            status=Listing.Status.ACTIVE,
+            meetup_location="Quezon City",
+        )
+
+    def make_search(self, user=None, **overrides):
+        values = {"user": user or self.buyer}
+        values.update(overrides)
+        return SavedSearch.objects.create(**values)
+
+    def test_matches_the_saved_words(self):
+        self.assertTrue(
+            self.make_search(query="fresh tomato").matches(self.listing)
+        )
+        self.assertFalse(self.make_search(query="mango").matches(self.listing))
+
+    def test_matches_category_condition_and_location(self):
+        search = self.make_search(
+            category=self.category,
+            condition=Listing.Condition.FRESH,
+            location="Quezon",
+        )
+
+        self.assertTrue(search.matches(self.listing))
+        self.assertFalse(
+            self.make_search(condition=Listing.Condition.RIPE).matches(
+                self.listing
+            )
+        )
+        self.assertFalse(
+            self.make_search(location="Cebu").matches(self.listing)
+        )
+
+    def test_matches_pricing_and_price_range(self):
+        self.assertTrue(
+            self.make_search(pricing=SavedSearch.Pricing.PAID).matches(
+                self.listing
+            )
+        )
+        self.assertFalse(
+            self.make_search(pricing=SavedSearch.Pricing.FREE).matches(
+                self.listing
+            )
+        )
+        self.assertTrue(self.make_search(min_price="100").matches(self.listing))
+        self.assertFalse(
+            self.make_search(min_price="200").matches(self.listing)
+        )
+        self.assertTrue(self.make_search(max_price="150").matches(self.listing))
+
+        free = Listing.objects.create(
+            available_on="2026-12-01",
+            farmer=self.farmer,
+            category=self.category,
+            title="Free tomatoes",
+            description="Take them.",
+            is_free=True,
+            price=None,
+            unit=Listing.Unit.KILOGRAM,
+            stock_quantity=Decimal("2"),
+            status=Listing.Status.ACTIVE,
+        )
+        self.assertTrue(
+            self.make_search(pricing=SavedSearch.Pricing.FREE).matches(free)
+        )
+        # A price range never matches a free listing, whose price is NULL.
+        self.assertFalse(self.make_search(max_price="150").matches(free))
+
+    def test_label_and_criteria_describe_the_filters(self):
+        search = self.make_search(
+            category=self.category,
+            condition=Listing.Condition.FRESH,
+            location="Quezon City",
+            max_price=Decimal("150.00"),
+        )
+
+        self.assertEqual(search.label, "Tomato")
+        self.assertEqual(
+            search.criteria,
+            ["Tomato", "Fresh Harvest", "Quezon City", "up to ₱150.00"],
+        )
+        self.assertEqual(self.make_search(query="tomato").label, "tomato")
+
+    def test_form_needs_at_least_one_filter(self):
+        form = SavedSearchForm(data={})
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("Choose at least one filter to save.", form.non_field_errors())
+
+    def test_form_rejects_a_reversed_price_range(self):
+        form = SavedSearchForm(
+            data={"min_price": "200.00", "max_price": "100.00"}
+        )
+
+        self.assertFalse(form.is_valid())
+        self.assertIn("max_price", form.errors)
+
+    def test_saving_a_search_from_the_page(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.post(
+            reverse("saved_search_create"),
+            {"query": "tomato", "location": "Quezon City"},
+            follow=True,
+        )
+
+        self.assertEqual(response.redirect_chain, [(reverse("saved_searches"), 302)])
+        self.assertContains(response, "Search saved.")
+        saved = SavedSearch.objects.get(user=self.buyer)
+        self.assertEqual(saved.query, "tomato")
+        self.assertEqual(saved.location, "Quezon City")
+
+    def test_saving_the_same_search_twice_keeps_one(self):
+        self.client.force_login(self.buyer)
+        self.client.post(reverse("saved_search_create"), {"query": "tomato"})
+
+        response = self.client.post(
+            reverse("saved_search_create"),
+            {"query": "tomato"},
+            follow=True,
+        )
+
+        self.assertContains(response, "already saved")
+        self.assertEqual(SavedSearch.objects.filter(user=self.buyer).count(), 1)
+
+    def test_saved_searches_page_lists_only_yours(self):
+        other = User.objects.create_user(
+            "other-saver",
+            email="other-saver@example.com",
+            password="temporary-pass-1",
+        )
+        self.make_search(query="mine")
+        self.make_search(user=other, query="theirs")
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("saved_searches"))
+
+        self.assertContains(response, "mine")
+        self.assertNotContains(response, "theirs")
+
+    def test_removing_a_saved_search(self):
+        saved = self.make_search(query="tomato")
+        self.client.force_login(self.buyer)
+
+        self.client.post(reverse("saved_search_delete", args=[saved.pk]))
+
+        self.assertFalse(SavedSearch.objects.filter(pk=saved.pk).exists())
+
+    def test_removing_someone_elses_search_is_a_404(self):
+        saved = self.make_search(query="tomato")
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(
+            reverse("saved_search_delete", args=[saved.pk])
+        )
+
+        self.assertEqual(response.status_code, 404)
+        self.assertTrue(SavedSearch.objects.filter(pk=saved.pk).exists())
+
+    def test_the_cap_refuses_another_search(self):
+        for index in range(SavedSearch.MAX_PER_USER):
+            self.make_search(query=f"tomato-{index}")
+        self.client.force_login(self.buyer)
+
+        response = self.client.post(
+            reverse("saved_search_create"),
+            {"query": "one-more"},
+            follow=True,
+        )
+
+        self.assertContains(response, "at most")
+        self.assertEqual(
+            SavedSearch.objects.filter(user=self.buyer).count(),
+            SavedSearch.MAX_PER_USER,
+        )
+
+    def test_the_page_is_paginated(self):
+        for index in range(25):
+            self.make_search(query=f"tomato-{index}")
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("saved_searches"))
+
+        self.assertEqual(len(response.context["saved_searches"]), 24)
+        self.assertEqual(response.context["page_obj"].paginator.count, 25)
+
+    def test_browse_offers_the_save_button_only_with_filters(self):
+        self.client.force_login(self.buyer)
+
+        plain = self.client.get(reverse("listings"))
+        filtered = self.client.get(reverse("listings"), {"q": "tomato"})
+
+        self.assertNotContains(plain, "Save this search")
+        self.assertContains(filtered, "Save this search")
+        self.assertContains(filtered, 'name="query" value="tomato"')
+
+    def test_a_new_matching_listing_notifies_the_buyer(self):
+        saved = self.make_search(query="tomato")
+
+        created = notify_saved_search_matches(self.listing.pk)
+
+        self.assertEqual(len(created), 1)
+        notification = Notification.objects.get()
+        self.assertEqual(notification.recipient, self.buyer)
+        self.assertEqual(notification.kind, Notification.Kind.SAVED_SEARCH)
+        self.assertEqual(notification.saved_search, saved)
+        self.assertEqual(notification.listing, self.listing)
+        self.assertEqual(
+            notification.url,
+            reverse("listing_detail", args=[self.listing.public_id]),
+        )
+        self.assertIn("tomato", notification.title)
+        self.assertIn(self.listing.title, notification.body)
+        self.assertEqual(
+            NotificationDelivery.objects.get().dedupe_key,
+            f"saved-search:{saved.pk}:{self.listing.pk}",
+        )
+
+    def test_a_listing_that_does_not_match_notifies_nobody(self):
+        self.make_search(query="mango")
+
+        self.assertEqual(notify_saved_search_matches(self.listing.pk), [])
+        self.assertFalse(Notification.objects.exists())
+
+    def test_the_farmer_who_listed_it_is_not_notified(self):
+        self.make_search(user=self.farmer, query="tomato")
+
+        self.assertEqual(notify_saved_search_matches(self.listing.pk), [])
+        self.assertFalse(Notification.objects.exists())
+
+    def test_a_second_run_does_not_repeat(self):
+        self.make_search(query="tomato")
+        notify_saved_search_matches(self.listing.pk)
+
+        self.assertEqual(notify_saved_search_matches(self.listing.pk), [])
+        self.assertEqual(Notification.objects.count(), 1)
+
+    def test_an_inactive_buyer_is_skipped(self):
+        saved = self.make_search(query="tomato")
+        User.objects.filter(pk=self.buyer.pk).update(is_active=False)
+
+        self.assertEqual(notify_saved_search_matches(self.listing.pk), [])
+        self.assertFalse(
+            Notification.objects.filter(recipient_id=saved.user_id).exists()
+        )
+
+    def test_the_match_email_uses_its_template(self):
+        self.make_search(query="tomato")
+        notify_saved_search_matches(self.listing.pk)
+
+        call_command("send_notification_emails", stdout=StringIO())
+
+        email = mail.outbox[0]
+        self.assertEqual(email.to, [self.buyer.email])
+        self.assertIn("has a new match", email.subject)
+        self.assertIn("View the listing", email.body)
+        self.assertIn("saved a search", email.body)
+
+    def test_creating_a_listing_through_the_view_notifies(self):
+        self.make_search(query="tomato")
+        self.client.force_login(self.farmer)
+
+        self.client.post(
+            reverse("listing_create"),
+            {
+                "title": "Fresh tomatoes",
+                "category": self.category.pk,
+                "condition": Listing.Condition.FRESH,
+                "description": "Picked this morning.",
+                "price": "120.00",
+                "unit": Listing.Unit.KILOGRAM,
+                "stock_quantity": "25",
+                "status": Listing.Status.ACTIVE,
+                "available_on": "2026-12-01",
+                "meetup_location": "Quezon City",
+                "images": uploaded_image("cover.png"),
+            },
+        )
+
+        self.assertTrue(
+            Notification.objects.filter(
+                recipient=self.buyer,
+                kind=Notification.Kind.SAVED_SEARCH,
+            ).exists()
+        )
+
+    def test_restoring_a_sold_out_listing_notifies(self):
+        self.make_search(query="tomato")
+        Listing.objects.filter(pk=self.listing.pk).mark_sold_out()
+        self.client.force_login(self.farmer)
+
+        self.client.post(
+            reverse("listing_status", args=[self.listing.public_id])
+        )
+
+        self.assertTrue(
+            Notification.objects.filter(
+                recipient=self.buyer,
+                kind=Notification.Kind.SAVED_SEARCH,
+            ).exists()
+        )
+
+
+class PerformanceBudgetTests(TestCase):
+    """The SRS budgets: 10 s for the reference price, 3 s per action.
+
+    These are single-request bounds on a seeded catalogue, not a 500-user load
+    test; the query counts keep a page from growing with the number of rows.
+    """
+
+    def setUp(self):
+        self.farmer = User.objects.create_user(
+            "perf-farmer",
+            email="perf-farmer@example.com",
+            password="temporary-pass-1",
+        )
+        self.farmer.profile.role = Profile.Role.FARMER
+        self.farmer.profile.save(update_fields=["role"])
+        self.category, _ = Category.objects.get_or_create(name="Tomato")
+        Listing.objects.bulk_create(
+            [
+                Listing(
+                    farmer=self.farmer,
+                    category=self.category,
+                    title=f"Tomato batch {index}",
+                    description="Fresh tomatoes from the farm.",
+                    price=Decimal("100.00"),
+                    unit=Listing.Unit.KILOGRAM,
+                    stock_quantity=Decimal("25"),
+                    status=Listing.Status.ACTIVE,
+                    available_on="2026-12-01",
+                    meetup_location="Quezon City",
+                )
+                for index in range(300)
+            ]
+        )
+        self.listings = list(
+            Listing.objects.filter(farmer=self.farmer).order_by("pk")
+        )
+        snapshot()
+
+    def test_browse_search_and_filter_budget(self):
+        start = time.perf_counter()
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(
+                reverse("listings"),
+                {
+                    "q": "tomato",
+                    "pricing": "paid",
+                    "condition": Listing.Condition.FRESH,
+                    "min_price": "50",
+                    "max_price": "150",
+                },
+            )
+        elapsed = time.perf_counter() - start
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["page_obj"].paginator.count, 300)
+        self.assertLessEqual(len(queries), 12)
+        self.assertLess(elapsed, 3)
+
+    def test_listing_detail_with_a_reference_price_budget(self):
+        listing = self.listings[0]
+
+        start = time.perf_counter()
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(
+                reverse("listing_detail", args=[listing.public_id])
+            )
+        elapsed = time.perf_counter() - start
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Market reference")
+        self.assertLessEqual(len(queries), 20)
+        self.assertLess(elapsed, 10)
+
+    def test_price_history_budget(self):
+        start = time.perf_counter()
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(
+                reverse("reference_history"),
+                {
+                    "category": self.category.slug,
+                    "unit": Listing.Unit.KILOGRAM,
+                },
+            )
+        elapsed = time.perf_counter() - start
+
+        self.assertEqual(response.status_code, 200)
+        self.assertLessEqual(len(queries), 12)
+        self.assertLess(elapsed, 3)

@@ -1,0 +1,80 @@
+{% extends 'base.html' %}
+{% load i18n %}
+{% block title %}{% translate "Staff audit log" %}{% endblock %}
+
+{% block content %}
+  <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 py-8">
+    <a href="{% url 'staff_monitor' %}" class="text-sm text-leaf-deep underline hover:text-leaf">← Monitor</a>
+
+    <h1 class="mt-4 text-h3 font-semibold text-ink">Staff audit log</h1>
+    <p class="mt-1 text-sm text-mute">
+      Who did what, kept forever. Only staff actions are recorded here.
+    </p>
+
+    <form method="get" class="mt-6 flex flex-wrap items-end gap-3 rounded-2xl border border-mist bg-paper p-4 shadow-sm">
+      <div>
+        <label for="audit-action" class="block text-xs font-medium text-mute">Action</label>
+        <select id="audit-action" name="action" class="mt-1 rounded-xl border border-mist bg-white px-3 py-2 text-sm text-ink">
+          <option value="">All actions</option>
+          {% for value, label in actions %}
+            <option value="{{ value }}"{% if value == selected_action %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="audit-actor" class="block text-xs font-medium text-mute">Staff member</label>
+        <select id="audit-actor" name="actor" class="mt-1 rounded-xl border border-mist bg-white px-3 py-2 text-sm text-ink">
+          <option value="">Anyone</option>
+          {% for person in actors %}
+            <option value="{{ person.pk }}"{% if person.pk|stringformat:"s" == selected_actor %} selected{% endif %}>{{ person.email }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="audit-from" class="block text-xs font-medium text-mute">From</label>
+        <input id="audit-from" type="date" name="from" value="{{ from_date }}" class="mt-1 rounded-xl border border-mist bg-white px-3 py-2 text-sm text-ink">
+      </div>
+      <div>
+        <label for="audit-to" class="block text-xs font-medium text-mute">To</label>
+        <input id="audit-to" type="date" name="to" value="{{ to_date }}" class="mt-1 rounded-xl border border-mist bg-white px-3 py-2 text-sm text-ink">
+      </div>
+      <button type="submit" class="rounded-xl bg-ink px-4 py-2 text-sm font-semibold text-white transition hover:bg-ink/80">
+        Filter
+      </button>
+      <a href="{% url 'staff_audit' %}" class="text-sm text-leaf-deep underline hover:text-leaf">Clear</a>
+    </form>
+
+    {% if entries %}
+      <div class="mt-6 overflow-x-auto rounded-2xl border border-mist bg-paper shadow-sm">
+        <table class="min-w-full text-sm">
+          <thead class="bg-mist/60 text-left text-xs uppercase tracking-wide text-mute">
+            <tr>
+              <th class="px-4 py-3 font-semibold">When</th>
+              <th class="px-4 py-3 font-semibold">Who</th>
+              <th class="px-4 py-3 font-semibold">{% translate "Action" %}</th>
+              <th class="px-4 py-3 font-semibold">{% translate "Target" %}</th>
+              <th class="px-4 py-3 font-semibold">{% translate "Detail" %}</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-mist">
+            {% for entry in entries %}
+              <tr>
+                <td class="whitespace-nowrap px-4 py-3 text-mute">{{ entry.created_at|date:"M j, Y, g:i A" }}</td>
+                <td class="px-4 py-3">{{ entry.actor_label|default:"System" }}</td>
+                <td class="px-4 py-3 font-medium text-ink">{{ entry.get_action_display }}</td>
+                <td class="px-4 py-3">{{ entry.subject_label }}</td>
+                <td class="px-4 py-3 text-mute">{{ entry.detail }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      {% include 'partials/pagination.html' %}
+    {% else %}
+      <p class="mt-6 rounded-2xl border border-dashed border-mist bg-paper px-4 py-8 text-center text-sm text-mute">
+        No audit entries match these filters.
+      </p>
+    {% endif %}
+  </main>
+{% endblock %}

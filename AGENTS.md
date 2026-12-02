@@ -47,7 +47,7 @@ buyers browse and save them.
 | Reviews (accepted-offer ratings) and farmer follows | Done |
 | Marketplace frontend templates | Present and passing |
 | Buyer/farmer chat (Channels WebSocket) | Done |
-| Notifications (in-app + email outbox) | Backend done; SMS deferred |
+| Notifications (in-app + email outbox) | Done, including market-price notices; SMS deferred |
 
 ### Stack
 
@@ -104,6 +104,16 @@ python manage.py runserver
 
 Open `http://127.0.0.1:8000/`. Admin is at `/control-panel/` by default; the
 path is configurable with `DJANGO_ADMIN_PATH`.
+
+### Compile translations
+
+The development machines do not ship gettext. Edit the catalog, then build it:
+
+```bash
+.venv/bin/python scripts/compile_po.py locale/fil/LC_MESSAGES/django.po locale/fil/LC_MESSAGES/django.mo
+```
+
+Commit both the `.po` and the `.mo`.
 
 ### Test and check
 
@@ -179,12 +189,14 @@ Use `python manage.py createsuperuser` for staff access.
 | `listings/demo_photos.py` | Product photo for a seed listing: the lead image of the produce's Wikipedia article, its licence recorded, with a drawn card as the fallback |
 | `listings/data/demo_photo_credits.json` | Attribution for every Commons file the seed commands stored (author, licence, file page) |
 | `chat/` | Conversations, messages, the contact log, WebSocket consumer, inbox and thread views |
-| `notifications/` | In-app notifications, email outbox, and delivery command |
+| `notifications/` | In-app notifications, email outbox, delivery command, and the market-price notice command |
 | `orders/` | The deal recorded when a farmer accepts an offer: snapshot of amount, unit, parties and listing title |
 | `pricing/` | The marketplace's own reference price per commodity: one daily snapshot of the median asking price and its middle half |
 | `pricing/management/commands/snapshot_reference_prices.py` | Writes one reference price row per commodity per trading day; idempotent, and `--date` backfills a missed day |
+| `notifications/management/commands/notify_price_changes.py` | After the snapshot, tells farmers with an active paid listing that their commodity's median moved; `--date`, `--dry-run` |
 | `pricing/management/commands/import_external_prices.py` | Imports an outside price file (`category,unit,date,price`); a re-import corrects the same source, commodity and day |
-| `staffpanel/` | Staff-only monitoring of listings, prices and deals, plus the `PriceFlag` pricing queue and the `Report` complaint queue |
+| `staffpanel/` | Staff-only monitoring of listings, prices and deals, plus the `PriceFlag` pricing queue, the `Report` complaint queue, and the append-only staff audit log |
+| `auditlog/` | The append-only staff `AuditEntry`: actor and subject snapshot labels, action, source panel, and the read-only admin; written by `staffpanel.audit.record_staff_action` |
 | `reviews/` | Ratings tied to an accepted offer; `Follow` itself lives in `accounts/` |
 | `templates/` | Base shell, marketplace pages, account pages, allauth shells |
 | `assets/css/input.css` | Tailwind source and theme tokens |
@@ -222,7 +234,10 @@ must live under `templates/` and extend `base.html`.
 | `staffpanel/reports.html` | `staff_reports` | Complaint queue: open reports with Resolved/Dismissed, then recently settled |
 | `staffpanel/report_detail.html` | `staff_report_detail` | One report with its deal, listing, contact log, offers and messages |
 | `staffpanel/users.html` | `staff_users` | Accounts: search and role/status filters, role switch and suspend/reinstate |
+| `staffpanel/farmer_report.html` | `staff_user_report` | One farmer's generate form and earlier activity snapshots; a farmer row links to it |
 | `staffpanel/analytics.html` | `staff_analytics` | System report: users, products, prices and transactions over 7/30/90 days |
+| `staffpanel/audit.html` | `staff_audit` | Staff action log, newest first, filtered by action, staff member and date range |
+| `staffpanel/admin_report.html` | `staff_admin_report` | Commodity price entries per admin over a date range, with a summary and detail rows |
 | `staffpanel/report_form.html` | `report_create` | Reporter-facing form: subject summary plus one message box |
 | `listings/_owner_listing_card.html` | `my_listings`, profile listings panel | Owner card: status banner, stock/saves pills, Edit/Delete footer |
 | `listings/listing_form.html` | `listing_create`, `listing_update` | Create/edit form; the price section fetches the reference panel |
@@ -260,6 +275,11 @@ must live under `templates/` and extend `base.html`.
 | `notifications/email/new_message.txt` / `.html` | Delivery command | New-message email; text part plus HTML alternative |
 | `notifications/email/new_offer.txt` / `.html` | Delivery command | New-offer email; text part plus HTML alternative |
 | `notifications/email/listing_expiring.txt` / `.html` | Delivery command | Listing-expiry reminder email; text part plus HTML alternative |
+| `notifications/email/price_change.txt` / `.html` | Delivery command | Market-price-change email to a farmer with a paid listing |
+| `notifications/email/saved_search.txt` / `.html` | Delivery command | Saved-search match email to the visitor who saved it |
+| `partials/language_switch.html` | Both shells | One POST button offering the other language |
+| `locale/fil/LC_MESSAGES/django.po` / `.mo` | `compile_po.py` | Filipino catalog; edit the `.po`, then compile it |
+| `listings/saved_searches.html` | `saved_searches` | Create form plus the signed-in visitor's alerts and remove buttons |
 | `email/base_email.html` | Every email with an HTML part | Shared shell: brand bar, card, blocks `headline`, `lead`, `cta`, `fallback`, `footer` |
 | `email/_button.html` | Emails with a call to action | Green pill button; expects `url` and `label` |
 | `account/email/<name>_subject.txt`, `<name>_message.txt` / `.html` | allauth | Subjects and bodies for the six account emails |
@@ -333,6 +353,36 @@ must live under `templates/` and extend `base.html`.
 - The first change is immediate. Later changes have a 7-day cooldown.
 - Staff bypass the cooldown.
 - Every change is recorded in `UsernameHistory`.
+
+### One farmer's report
+
+`staff_user_report` (GET form, POST generate) snapshots one farmer's
+listings and deals for a date range: listing count and active count, deal
+count and gross, agreed/completed/semi-completed deals, reviews in range,
+open price flags and open reports. The figures are written when Generate is
+pressed and never recomputed, so a later price edit, deal or settlement
+cannot restate them; `FarmerReport.save/delete`, a bulk delete, a queryset
+update and a bulk update are refused, and the actor label survives their
+deletion. A backwards range is
+swapped. The link appears on farmer rows only; a buyer target is 403.
+Generating is recorded in the staff audit log.
+
+### Sign-in lockout
+
+Five failed sign-ins lock the account for 15 minutes
+(`accounts/lockout.py`, counters on `Profile`). Every entry point enforces it:
+the allauth form, Django admin's login form (`MarketplaceAdminAuthenticationForm`)
+and social login. A locked account is refused before the password is checked.
+Every failed attempt gets the same message, whether the address exists, is
+locked, or the password is wrong; the message still names the three ways out:
+the lock times out, the person completes a password reset
+(`ResetPasswordKeyForm.save` clears it), or staff press Unlock sign-in on the
+staff users page (`staff_user_unlock`, recorded in the audit log). A
+successful sign-in clears the count. When a lock has expired its counter is
+reset, so the next failure starts a fresh five rather than immediately
+re-locking. An unknown email is not counted, so attempts against an address
+that does not exist cannot lock someone else's account. The counter update
+locks the profile row so concurrent attempts cannot lose a failure.
 
 ### Listings
 
@@ -412,9 +462,10 @@ category median reads the same `median_price` helper through
 - `ReferencePrice` rows are queried through `pricing.services.latest_reference`
   and `pricing.services.history`; nothing else writes them.
 - A stored row is **append-only**. `save()` raises on an existing row, a
-  row's `delete()` and a bulk queryset delete are refused, the category is
-  `PROTECT`, and the admin page has no add, change or delete — not even for a
-  superuser. A day is only ever superseded by a newer day.
+  row's `delete()`, a bulk queryset delete, a queryset update and a bulk
+  update are refused, the category is `PROTECT`, and the admin page has no
+  add, change or delete — not even for a superuser. A day is only ever
+  superseded by a newer day.
 - A low offer — more than 30% below the listing's asking price — uses the
   SRS wording: "Offered price extremely low, kindly consider your next
   action." It appears in the thread, the farmer's notification and the queued
@@ -436,6 +487,14 @@ category median reads the same `median_price` helper through
   last 30 days, a backwards range is swapped, and a longer range is cut to
   366 days so one request cannot walk the whole log. Both reference panels
   link to it for the commodity they show.
+- A moved daily median is pushed, not just displayed: `notify_price_changes`
+  tells each farmer with an active paid listing in that commodity and unit
+  once per day (see Notifications below).
+- Every screen that shows a reference price also names its source and its
+  trading day: the listing panel and the reference panel say how many listings
+  the row was measured from, the trading date and "from the marketplace"; the
+  history page says the source in its introduction and dates every row; the
+  staff price page adds each external row's source and date.
 
 ### Reviews and follows
 
@@ -463,6 +522,25 @@ category median reads the same `median_price` helper through
 - `likes_total` is annotated by the browse, detail, saved, and farmer dashboard
   views. It does not exist on listings fetched any other way.
 - Saved listings include `sold_out` listings, newest save first.
+
+### Performance budgets
+
+The SRS budgets are single-request bounds: the reference price must appear
+within 10 seconds, and any marketplace action within 3 seconds. The
+`PerformanceBudgetTests` seed 300 listings and assert both the wall-clock bound
+and a constant query budget for browse search/filters, listing detail with its
+reference panel, and price history. On the development machine that dataset
+measured roughly 70 ms (5 queries) for browse, 28 ms (4) for a listing detail,
+and 29 ms (4) for history; those numbers are a baseline, not a 500-user load
+test. Keeping the query count flat is what makes the page cost independent of
+catalogue size.
+
+Search and filter speed has no separate fixed figure: the achievable behaviour
+is the query budget above, plus the `Listing` indexes on (category, status,
+created), (status, created) and (farmer, created), and the price-flag indexes
+on (flagged_by, created) and (resolved_by, resolved_at) used by the per-admin
+report. Growing beyond that needs full-text/trigram indexing, not a bigger
+Python scan.
 
 ### Search, filters, and pagination
 
@@ -615,11 +693,15 @@ one-off notice.
 | `/staff/prices/` | `staff_prices` | GET | Market data | `staffpanel/prices.html` |
 | `/staff/flags/` | `staff_flags` | GET | Staff | `staffpanel/flags.html` |
 | `/staff/analytics/` | `staff_analytics` | GET | Staff | `staffpanel/analytics.html` |
+| `/staff/audit/` | `staff_audit` | GET | Staff | `staffpanel/audit.html` |
+| `/staff/reports/per-admin/` | `staff_admin_report` | GET | Staff | `staffpanel/admin_report.html` |
 | `/staff/users/` | `staff_users` | GET | Staff | `staffpanel/users.html` |
 | `/staff/users/create/` | `staff_user_create` | POST | Superuser | Redirects to `staff_users` |
 | `/staff/users/<int:user_id>/status/` | `staff_user_status` | POST | Staff | Redirects to `staff_users` |
 | `/staff/users/<int:user_id>/role/` | `staff_user_role` | POST | Staff | Redirects to `staff_users` |
 | `/staff/users/<int:user_id>/pricing/` | `staff_user_pricing` | POST | Superuser | Redirects to `staff_users` |
+| `/staff/users/<int:user_id>/unlock/` | `staff_user_unlock` | POST | Staff | Redirects to `staff_users` |
+| `/staff/users/<int:user_id>/report/` | `staff_user_report` | GET, POST | Staff | `staffpanel/farmer_report.html` |
 | `/staff/reports/` | `staff_reports` | GET | Staff | `staffpanel/reports.html` |
 | `/staff/reports/<int:report_id>/` | `staff_report_detail` | GET | Staff | `staffpanel/report_detail.html` |
 | `/staff/reports/<int:report_id>/suspend/` | `staff_report_suspend` | POST | Staff | Redirects to `staff_report_detail` |
@@ -652,11 +734,32 @@ one-off notice.
 | `/chat/<uuid>/offer/` | `chat_offer_create` | POST | Buyer participant | Redirects to `chat_thread` |
 | `/chat/<uuid>/offer/<offer-uuid>/respond/` | `chat_offer_respond` | POST | Farmer participant | Redirects to `chat_thread` |
 | `/notifications/` | `notifications` | GET | Signed in | `notifications/notifications.html` |
+| `/i18n/setlang/` | `set_language` | POST | Public | Redirects to `next` (or back) after setting the language |
+| `/listings/saved-searches/` | `saved_searches` | GET | Signed in | `listings/saved_searches.html` |
+| `/listings/saved-searches/new/` | `saved_search_create` | POST | Signed in | Redirects to `saved_searches`; invalid input re-renders the page |
+| `/listings/saved-searches/<int:pk>/delete/` | `saved_search_delete` | POST | Signed in, owner | Redirects to `saved_searches` |
 | `/reviews/<offer-uuid>/new/` | `review_create` | GET, POST | Participant of an accepted offer | `reviews/review_form.html` |
 | `/control-panel/` | `admin:index` | GET | Staff | Django admin; path configurable |
 
 allauth owns login, signup, logout, email verification, password reset, email
 management, and social login under `/accounts/`.
+
+### Language — `/i18n/setlang/`
+
+`LANGUAGES` is English (source) and Filipino, `LocaleMiddleware` reads the
+session/cookie, and `config.language.set_language` wraps Django's view: it
+sets the language as usual and, for a signed-in visitor, stores the choice on
+`Profile.language` so it follows them and so queued notification email can be
+rendered in it. An unknown language is ignored. Both shells show a single
+button for the other language (`partials/language_switch.html`).
+
+The catalog is `locale/fil/LC_MESSAGES/django.po`; development machines have
+no gettext, so `python scripts/compile_po.py <in.po> <out.mo>` builds the
+`.mo` with a small dependency-free writer. Commit both files. English copy
+lives in the templates; wrap it in `{% translate %}` (templates) or
+`gettext` (Python) before adding a catalog entry. Queued notification email
+renders in the recipient's `Profile.language` (the delivery command wraps the
+render in `translation.override`); an account with no choice gets English.
 
 ### Access behavior
 
@@ -976,6 +1079,33 @@ tab, so membership, pagination and the empty state always come from the
 server. The saved page wraps it in `#saved-results` with `tabindex="-1"` so
 focus returns to the grid when the card that held it was replaced.
 
+### Saved searches — `/listings/saved-searches/`
+
+`GET` lists the signed-in visitor's `SavedSearch` rows newest first, 24 a page,
+and shows the create form; one account may keep at most 50 rows, because each
+publish scans every saved search. `POST /listings/saved-searches/new/` stores one and
+`POST /listings/saved-searches/<pk>/delete/` removes an owned row (404 for
+anybody else's). A search needs at least one criterion, so an empty save
+cannot turn every new listing into a notice, and a reversed price range is
+rejected. Saving the exact same criteria twice keeps the first and says so.
+
+`SavedSearch.matches` asks the same database questions browse asks, so the
+criteria cannot drift from the page: every word must appear in a searchable
+column, category and condition are exact, `pricing` is free or paid, location
+is a case-insensitive substring, and the price range never matches a free
+listing. When a listing becomes live (created, edited to active, or restored
+from sold out), `notify_saved_search_matches` creates one
+`Notification` (kind `saved_search`) per matching search, skipping the
+listing's own farmer and inactive accounts, and queues one email. The notice
+is deduplicated by (search, listing) under a partial unique constraint, so
+editing a live listing or restoring it again does not repeat a match, even
+when two requests race.
+
+Browse renders a **Save this search** button above the results whenever a
+signed-in visitor has at least one filter active; it posts the current
+filters to the create route. The nav links signed-in visitors to the page as
+"Saved searches".
+
 ### Farmer dashboard — `/listings/mine/`
 
 Context: `page_obj`, `listings`. Includes every status, newest first. Each
@@ -1029,10 +1159,38 @@ annotates `reviews_count` so a page of deals costs one query, and totals are
 summed in Python — revisit if a seller ever holds thousands of deals. The page
 is reached from the Sales button on `/listings/mine/`.
 
+### Staff audit log — `/staff/audit/`
+
+`GET` only, staff-gated, 50 entries a page newest first. Filters are `action`
+(one of `AuditEntry.Action`), `actor` (a user id) and an inclusive `from`/`to`
+date range; invalid values are ignored and a backwards range is swapped. Each
+row shows when, the snapshotted `actor_label` ("System" when it is blank, e.g.
+rows migrated from the old table), the action's display label, the snapshotted
+subject label and the detail line.
+The monitor links to it as **Audit log**.
+
+Entries are written by staff mutations only, through
+`staffpanel.audit.record_staff_action`; the model refuses changes, deletes,
+queryset updates and bulk updates, and the admin is read-only. They are kept
+forever. The move from `staffpanel` to `auditlog` copies existing rows before
+it drops the old table, so a deployment keeps its earlier history.
+
+### Per-admin commodity report — `/staff/reports/per-admin/`
+
+`GET` only, staff-gated, defaulting to the last 30 days. `from` and `to` are
+inclusive dates (a backwards range is swapped, a range longer than 366 days is
+cut to a year), and `actor` narrows to one staff account.
+
+An entry is a `PriceFlag`: it snapshots the commodity, price and unit at the
+moment it was raised. The summary counts, per admin, the flags they raised and
+those they settled, plus the commodities involved; the detail table combines
+both kinds of entry newest first, 50 a page, with the listing link and the
+flag's outcome. Deleted accounts keep their entries with a null actor.
+
 ### Staff monitor — `/staff/monitor/`
 
-Staff only; `staff_member_required` sends an anonymous or non-staff visitor to
-the admin login. Context: `farmer_count`, `buyer_count`, `active_count`,
+Staff only; an anonymous visitor goes to the admin login, while a signed-in
+buyer or farmer gets 403. Context: `farmer_count`, `buyer_count`, `active_count`,
 `sold_out_count`, `order_count`, `week_order_count`, `gross`, `recent_listings`
 (20), `recent_orders` (20), `outliers`, `medians`, `median_ratio`, `min_sample`.
 
@@ -1048,7 +1206,8 @@ still happens in the admin.
 
 #### Market prices — `/staff/prices/`
 
-Read-only, behind `manage_market_data`; a buyer is sent to the admin login.
+Read-only, behind `manage_market_data`; a signed-in buyer gets 403 and an
+anonymous visitor goes to the admin login.
 For each commodity with a reference snapshot the page shows the marketplace's
 median beside the newest imported `ExternalPrice` on or before that day, with
 the percent difference. A commodity with nothing published is listed as
@@ -1528,9 +1687,27 @@ Opening the page marks the notifications it shows read in one `update()`,
 matching the chat thread's "opening marks read" behavior. Other pages and
 other users' rows are untouched.
 
+### Market-price change notices
+
+`python manage.py notify_price_changes` (run after
+`snapshot_reference_prices` for the same trading day) compares each
+commodity/unit row with the immediately preceding trading day. If that day's
+snapshot is missing, no notice is sent: comparing against an older row would
+announce a false move. When the median moved, every
+farmer with an **active, paid** listing in that commodity and unit gets one
+in-app notice and one queued email; a free-only farmer has no price to watch
+and is skipped, as is an inactive account. The notice names the old and new
+median, the unit and the direction, and links to the history filtered to that
+day, which is also what makes a repeat run (or a backfill of a day already
+announced) idempotent. An unchanged median writes nothing. `--date` selects
+the trading day; `--dry-run` reports the moved commodities without writing.
+
 New messages create one `Notification` per message for the recipient (never
 the sender), plus at most one queued email per conversation per 10 minutes;
-new offers do the same with `dedupe_key="offer:<conversation_id>"`. The email
+new offers do the same with `dedupe_key="offer:<conversation_id>"`. A saved
+search that a newly live listing matches sends its own `saved_search` notice
+with `dedupe_key="saved-search:<search_id>:<listing_id>"` (see Saved searches).
+The email
 is rendered from `notifications/email/new_message.txt` or
 `notifications/email/new_offer.txt`, each with an `.html` sibling attached as
 the HTML alternative, and sent by
@@ -1826,6 +2003,15 @@ such as `chat:<conversation_id>`, `attempts`, `next_attempt_at`, `sent_at`,
 and `last_error`. The delivery command claims a due row with a conditional
 update, sends it, and records the outcome; three failed attempts mark it
 `failed`.
+
+## Diagnosing a reported defect
+
+Read the logs before touching a row: `security` holds the sign-in and throttle
+lines (address and user id, never a password or an email), `accounts.mail`
+holds delivery failures, and `django.request` holds the 500s. A staff-action
+question is answered from the `auditlog` rows and their source panel. These
+logs and rows are what a defect is traced from before anyone reaches for
+production data.
 
 ## Styling and accessibility
 

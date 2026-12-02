@@ -5,11 +5,13 @@ import logging
 from allauth.account.adapter import DefaultAccountAdapter
 from allauth.account.models import EmailAddress
 from allauth.core import context as allauth_context
+from allauth.core.exceptions import ImmediateHttpResponse
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.shortcuts import redirect
 
-from . import usernames
+from . import lockout, usernames
 
 logger = logging.getLogger("accounts.mail")
 
@@ -70,6 +72,21 @@ class AccountAdapter(DefaultAccountAdapter):
 
 class SocialAccountAdapter(DefaultSocialAccountAdapter):
     """Do not carry provider names or email addresses into the username."""
+
+    def pre_social_login(self, request, sociallogin):
+        """Refuse a locked account before allauth signs it in.
+
+        Social login never goes through ``LoginForm``, so without this check
+        a locked account could still enter with its linked Google account.
+        """
+
+        super().pre_social_login(request, sociallogin)
+        user = sociallogin.user
+        if user is None or not user.pk:
+            return
+        profile = getattr(user, "profile", None)
+        if profile is not None and profile.is_locked:
+            raise ImmediateHttpResponse(redirect("account_login"))
 
     def get_signup_form_initial_data(self, sociallogin):
         initial = super().get_signup_form_initial_data(sociallogin)

@@ -86,6 +86,9 @@ TRUST_X_FORWARDED_PROTO = env_bool("TRUST_X_FORWARDED_PROTO")
 
 if not DEBUG:
     SECURE_SSL_REDIRECT = True
+    # TLS ends at the proxy, which forwards the scheme: without this header
+    # Django would redirect forever in production.
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     if TRUST_X_FORWARDED_PROTO:
         SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
     SESSION_COOKIE_SECURE = True
@@ -133,6 +136,7 @@ INSTALLED_APPS = [
     # Staff-only monitoring of listings, prices and deals. It reads the other
     # apps' models and owns none of its own.
     'staffpanel',
+    "auditlog",
 ]
 
 # Django cannot change the user model after auth tables exist, so this must be
@@ -167,6 +171,10 @@ ACCOUNT_FORMS = {
 ACCOUNT_ADAPTER = 'accounts.adapters.AccountAdapter'
 # First change is immediate; later changes wait this many days.
 USERNAME_CHANGE_COOLDOWN_DAYS = 7
+# Five consecutive failed sign-ins lock the account for 15 minutes; the
+# timeout, a password reset, or staff unlock it.
+LOGIN_LOCKOUT_ATTEMPTS = 5
+LOGIN_LOCKOUT_COOLDOWN_MINUTES = 15
 # Email is the account identifier, so an unverified address cannot log in.
 ACCOUNT_EMAIL_VERIFICATION = 'mandatory'
 # Subjects are written in the templates, so allauth must not prefix them with
@@ -307,6 +315,9 @@ MIDDLEWARE = [
     'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.middleware.csp.ContentSecurityPolicyMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
+    # Reads the language cookie/session; must run after sessions and before
+    # anything that renders translated text.
+    'django.middleware.locale.LocaleMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
@@ -426,7 +437,16 @@ AUTH_PASSWORD_VALIDATORS = [
 # Internationalization
 # https://docs.djangoproject.com/en/6.1/topics/i18n/
 
-LANGUAGE_CODE = 'en-us'
+LANGUAGE_CODE = 'en'
+
+# The two languages the interface ships with. English is the source language;
+# Filipino is translated in locale/fil/LC_MESSAGES/django.po.
+LANGUAGES = [
+    ('en', 'English'),
+    ('fil', 'Filipino'),
+]
+
+LOCALE_PATHS = [BASE_DIR / 'locale']
 
 TIME_ZONE = 'Asia/Manila'
 

@@ -12,10 +12,10 @@ from datetime import timedelta
 from django.conf import settings
 from django.contrib.sites.models import Site
 from django.core.mail import EmailMultiAlternatives
-from django.db import connections, transaction
+from django.db import IntegrityError, connections, transaction
 from django.template.loader import render_to_string
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
 from django.utils.formats import date_format
 
 from .models import Notification, NotificationDelivery
@@ -29,6 +29,8 @@ MAX_DELIVERY_ATTEMPTS = 3
 EMAIL_TEMPLATE = "notifications/email/new_message.txt"
 OFFER_EMAIL_TEMPLATE = "notifications/email/new_offer.txt"
 EXPIRY_EMAIL_TEMPLATE = "notifications/email/listing_expiring.txt"
+PRICE_CHANGE_EMAIL_TEMPLATE = "notifications/email/price_change.txt"
+SAVED_SEARCH_EMAIL_TEMPLATE = "notifications/email/saved_search.txt"
 
 
 def send_mail(
@@ -278,6 +280,174 @@ def notify_listing_expiring(listing_id):
     return notification
 
 
+def price_movement(category_id, unit, trading_date):
+    """The day's row and the one before it, only when the median moved.
+
+    A commodity with no earlier day has nothing to compare against, and an
+    unchanged median is not a price change, so both return None. Imported here
+    so loading this module never forces the pricing app to load first.
+    """
+
+    from pricing.models import ReferencePrice
+
+    latest = (
+        ReferencePrice.objects.filter(
+            category_id=category_id,
+            unit=unit,
+            trading_date=trading_date,
+        )
+        .select_related("category")
+        .first()
+    )
+    if latest is None:
+        return None
+    previous = (
+        ReferencePrice.objects.filter(
+            category_id=category_id,
+            unit=unit,
+            trading_date__lt=latest.trading_date,
+        )
+        .order_by("-trading_date", "-id")
+        .first()
+    )
+    # Compare the immediately preceding trading day only. A gap means the
+    # previous snapshot was not written; announcing a move against a week-old
+    # row would be a false notice, so it is reported as no movement instead.
+    if (
+        previous is None
+        or previous.trading_date != latest.trading_date - timedelta(days=1)
+        or previous.median == latest.median
+    ):
+        return None
+    return latest, previous
+
+
+def notify_price_change(category_id, unit, trading_date):
+    """Tell every farmer selling that commodity that its median moved.
+
+    Only an active, paid listing is on the market, so a farmer with nothing
+    but free rows has no price to watch. One notice per farmer per commodity
+    per day: the URL names the trading day, so a second run, or a backfill of
+    a day already announced, finds the first row and writes nothing.
+    """
+
+    from listings.models import Listing
+
+    movement = price_movement(category_id, unit, trading_date)
+    if movement is None:
+        return []
+    latest, previous = movement
+
+    day = latest.trading_date.isoformat()
+    url = (
+        f"{reverse('reference_history')}"
+        f"?category={latest.category.slug}&unit={latest.unit}"
+        f"&from={day}&to={day}"
+    )
+    delta = latest.median - previous.median
+    arrow = "▲" if delta > 0 else "▼"
+    title = f"{latest.category.name} price moved"
+    title = title[: Notification._meta.get_field("title").max_length]
+    body = (
+        f"₱{previous.median:.2f} → ₱{latest.median:.2f} / {latest.unit} "
+        f"({arrow} ₱{abs(delta):.2f})"
+    )
+    body = body[: Notification._meta.get_field("body").max_length]
+
+    farmers = (
+        Listing.objects.filter(
+            category_id=category_id,
+            unit=unit,
+            status=Listing.Status.ACTIVE,
+            is_free=False,
+            price__isnull=False,
+            farmer__is_active=True,
+        )
+        .values_list("farmer_id", flat=True)
+        .distinct()
+    )
+
+    created = []
+    for farmer_id in farmers:
+        with transaction.atomic():
+            # get_or_create plus the partial unique constraint closes the
+            # check-then-create race between two command runs.
+            notification, was_created = Notification.objects.get_or_create(
+                recipient_id=farmer_id,
+                kind=Notification.Kind.PRICE_CHANGE,
+                url=url,
+                defaults={"title": title, "body": body},
+            )
+            if not was_created:
+                continue
+            queue_email(
+                notification,
+                f"price:{farmer_id}:{category_id}:{unit}:{day}",
+            )
+        created.append(notification)
+    return created
+
+
+def notify_saved_search_matches(listing_id):
+    """Tell each visitor whose saved search a newly live listing matches.
+
+    One notice per search per listing: a farmer editing a live listing, or
+    restoring a sold-out one, does not repeat a match that was already sent.
+    The listing's own farmer is skipped even if they saved the same search.
+    """
+
+    from listings.models import Listing, SavedSearch
+
+    try:
+        listing = Listing.objects.select_related("category", "farmer").get(
+            pk=listing_id
+        )
+    except Listing.DoesNotExist:
+        return []
+    if (
+        listing.status != Listing.Status.ACTIVE
+        or not listing.farmer.is_active
+    ):
+        return []
+
+    price = "Free" if listing.is_free else f"₱{listing.price:.2f} / {listing.unit}"
+    created = []
+    searches = (
+        SavedSearch.objects.filter(user__is_active=True)
+        .exclude(user_id=listing.farmer_id)
+        .select_related("user", "category")
+    )
+    for saved in searches:
+        if not saved.matches(listing):
+            continue
+        title = f"“{saved.label}” has a new match"
+        title = title[: Notification._meta.get_field("title").max_length]
+        body = f"{listing.title} · {listing.category.name} · {price}"
+        body = body[: Notification._meta.get_field("body").max_length]
+        with transaction.atomic():
+            notification, was_created = Notification.objects.get_or_create(
+                recipient_id=saved.user_id,
+                kind=Notification.Kind.SAVED_SEARCH,
+                saved_search=saved,
+                listing=listing,
+                defaults={
+                    "title": title,
+                    "body": body,
+                    "url": reverse(
+                        "listing_detail", args=[listing.public_id]
+                    ),
+                },
+            )
+            if not was_created:
+                continue
+            queue_email(
+                notification,
+                f"saved-search:{saved.pk}:{listing.pk}",
+            )
+        created.append(notification)
+    return created
+
+
 def notify_report_filed(report_id):
     """Escalate a fraud, pricing or abuse report to every active staff member.
 
@@ -333,11 +503,15 @@ def queue_email(notification, dedupe_key):
         return None
     if email_is_recent(dedupe_key):
         return None
-    return NotificationDelivery.objects.create(
-        notification=notification,
-        channel=NotificationDelivery.Channel.EMAIL,
-        dedupe_key=dedupe_key,
-    )
+    try:
+        return NotificationDelivery.objects.create(
+            notification=notification,
+            channel=NotificationDelivery.Channel.EMAIL,
+            dedupe_key=dedupe_key,
+        )
+    except IntegrityError:
+        # Another worker queued the same logical email first.
+        return None
 
 
 def send_email(delivery):
@@ -348,6 +522,8 @@ def send_email(delivery):
     templates = {
         Notification.Kind.OFFER: OFFER_EMAIL_TEMPLATE,
         Notification.Kind.LISTING_EXPIRY: EXPIRY_EMAIL_TEMPLATE,
+        Notification.Kind.PRICE_CHANGE: PRICE_CHANGE_EMAIL_TEMPLATE,
+        Notification.Kind.SAVED_SEARCH: SAVED_SEARCH_EMAIL_TEMPLATE,
     }
     template = templates.get(notification.kind, EMAIL_TEMPLATE)
     context = {
@@ -356,14 +532,21 @@ def send_email(delivery):
         "url": absolute_url(notification.url),
         "profile_url": absolute_url(reverse("profile")),
     }
-    send_mail(
-        subject=notification.title,
-        message=render_to_string(template, context),
-        html_message=render_to_string(template.replace(".txt", ".html"), context),
-        from_email=None,
-        recipient_list=[recipient.email],
-        fail_silently=False,
-    )
+    profile = getattr(recipient, "profile", None)
+    language = getattr(profile, "language", "") or settings.LANGUAGE_CODE
+    # The visitor chose the language on the site; the same catalog renders
+    # the queued email so the notice matches the pages they read.
+    with translation.override(language):
+        send_mail(
+            subject=notification.title,
+            message=render_to_string(template, context),
+            html_message=render_to_string(
+                template.replace(".txt", ".html"), context
+            ),
+            from_email=None,
+            recipient_list=[recipient.email],
+            fail_silently=False,
+        )
 
 
 def mark_sent(delivery):

@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
-
-{% block title %}Staff monitor{% endblock %}
+{% load i18n %}
+{% block title %}{% translate "Staff monitor" %}{% endblock %}
 
 {% block content %}
   <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 py-8">
@@ -25,6 +25,12 @@
       </a>
       <a href="{% url 'staff_analytics' %}" class="ml-2 rounded-xl border border-mist bg-paper px-3 py-1.5 font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
         System report
+      </a>
+      <a href="{% url 'staff_audit' %}" class="ml-2 rounded-xl border border-mist bg-paper px-3 py-1.5 font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
+        Audit log
+      </a>
+      <a href="{% url 'staff_admin_report' %}" class="ml-2 rounded-xl border border-mist bg-paper px-3 py-1.5 font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
+        Per-admin report
       </a>
     </p>
 
@@ -69,12 +75,12 @@
           <table class="w-full text-left text-sm">
             <thead class="border-b border-mist text-xs uppercase tracking-wide text-mute">
               <tr>
-                <th class="px-4 py-2.5 font-medium">Listing</th>
-                <th class="px-4 py-2.5 font-medium">Farmer</th>
-                <th class="px-4 py-2.5 font-medium">Price</th>
-                <th class="px-4 py-2.5 font-medium">Category median</th>
-                <th class="px-4 py-2.5 font-medium">Ratio</th>
-                <th class="px-4 py-2.5 font-medium">Review</th>
+                <th class="px-4 py-2.5 font-medium">{% translate "Listing" %}</th>
+                <th class="px-4 py-2.5 font-medium">{% translate "Farmer" %}</th>
+                <th class="px-4 py-2.5 font-medium">{% translate "Price" %}</th>
+                <th class="px-4 py-2.5 font-medium">{% translate "Category median" %}</th>
+                <th class="px-4 py-2.5 font-medium">{% translate "Ratio" %}</th>
+                <th class="px-4 py-2.5 font-medium">{% translate "Review" %}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-mist">
@@ -130,11 +136,11 @@
           <table class="w-full text-left text-sm">
             <thead class="border-b border-mist text-xs uppercase tracking-wide text-mute">
               <tr>
-                <th class="px-4 py-2.5 font-medium">Listing</th>
-                <th class="px-4 py-2.5 font-medium">Farmer</th>
-                <th class="px-4 py-2.5 font-medium">Price</th>
-                <th class="px-4 py-2.5 font-medium">Status</th>
-                <th class="px-4 py-2.5 font-medium">Posted</th>
+                <th class="px-4 py-2.5 font-medium">{% translate "Listing" %}</th>
+                <th class="px-4 py-2.5 font-medium">{% translate "Farmer" %}</th>
+                <th class="px-4 py-2.5 font-medium">{% translate "Price" %}</th>
+                <th class="px-4 py-2.5 font-medium">{% translate "Status" %}</th>
+                <th class="px-4 py-2.5 font-medium">{% translate "Posted" %}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-mist">
@@ -165,12 +171,12 @@
           <table class="w-full text-left text-sm">
             <thead class="border-b border-mist text-xs uppercase tracking-wide text-mute">
               <tr>
-                <th class="px-4 py-2.5 font-medium">Deal</th>
-                <th class="px-4 py-2.5 font-medium">Buyer</th>
-                <th class="px-4 py-2.5 font-medium">Farmer</th>
-                <th class="px-4 py-2.5 font-medium">Amount</th>
-                <th class="px-4 py-2.5 font-medium">Status</th>
-                <th class="px-4 py-2.5 font-medium">Agreed</th>
+                <th class="px-4 py-2.5 font-medium">{% translate "Deal" %}</th>
+                <th class="px-4 py-2.5 font-medium">{% translate "Buyer" %}</th>
+                <th class="px-4 py-2.5 font-medium">{% translate "Farmer" %}</th>
+                <th class="px-4 py-2.5 font-medium">{% translate "Amount" %}</th>
+                <th class="px-4 py-2.5 font-medium">{% translate "Status" %}</th>
+                <th class="px-4 py-2.5 font-medium">{% translate "Agreed" %}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-mist">

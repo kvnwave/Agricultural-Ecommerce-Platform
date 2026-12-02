@@ -2266,13 +2266,23 @@ class FollowTests(TestCase):
         self.assertContains(response, "0 followers")
 
     def test_the_button_sends_the_state_and_the_tab(self):
+        import re
+
         self.client.force_login(self.buyer)
 
         response = self.client.get(self.shopfront, {"tab": "reviews"})
 
-        self.assertContains(response, 'name="follow" value="1"')
-        self.assertContains(response, 'name="tab" value="reviews"')
-        self.assertNotContains(response, 'name="next"')
+        # The header's language form also carries a `next`; scope this to the
+        # follow form itself.
+        forms = re.findall(
+            r"<form\b.*?</form>", response.content.decode(), re.S
+        )
+        follow_form = next(
+            form for form in forms if 'name="follow"' in form
+        )
+        self.assertIn('name="follow" value="1"', follow_form)
+        self.assertIn('name="tab" value="reviews"', follow_form)
+        self.assertNotIn('name="next"', follow_form)
 
     def test_following_twice_leaves_one_follow(self):
         self.client.force_login(self.buyer)
@@ -2375,11 +2385,11 @@ class MarketOfficerTests(TestCase):
             with self.subTest(name=name):
                 self.assertEqual(self.client.get(reverse(name)).status_code, 403)
 
-    def test_a_farmer_is_sent_to_the_admin_login(self):
+    def test_a_farmer_is_refused_the_staff_pages(self):
         self.client.force_login(self.farmer)
 
         self.assertEqual(
-            self.client.get(reverse("staff_analytics")).status_code, 302
+            self.client.get(reverse("staff_analytics")).status_code, 403
         )
 
     def test_an_officer_cannot_become_a_farmer(self):
@@ -2920,3 +2930,220 @@ class DeleteAccountTests(TestCase):
 
         self.user.refresh_from_db()
         self.assertEqual(self.user.email, email)
+
+
+class LoginLockoutTests(TestCase):
+    def setUp(self):
+        from allauth.account.models import EmailAddress
+
+        from accounts.models import User
+
+        self.user = User.objects.create_user(
+            "locked-farmer",
+            email="locked-farmer@example.com",
+            password="correct-pass-1",
+        )
+        EmailAddress.objects.create(
+            user=self.user,
+            email=self.user.email,
+            verified=True,
+            primary=True,
+        )
+
+    def attempt(self, password):
+        from django.urls import reverse
+
+        return self.client.post(
+            reverse("account_login"),
+            {"login": self.user.email, "password": password},
+        )
+
+    def lock(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        profile = self.user.profile
+        profile.failed_login_count = 5
+        profile.locked_until = timezone.now() + timedelta(minutes=10)
+        profile.save(update_fields=["failed_login_count", "locked_until"])
+
+    def test_five_failures_lock_the_account(self):
+        for _ in range(5):
+            self.attempt("wrong-pass")
+
+        self.user.profile.refresh_from_db()
+        self.assertTrue(self.user.profile.is_locked)
+        response = self.attempt("correct-pass-1")
+        self.assertContains(response, "Too many failed sign-ins")
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_the_lock_times_out(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        profile = self.user.profile
+        profile.failed_login_count = 5
+        profile.locked_until = timezone.now() - timedelta(minutes=1)
+        profile.save(update_fields=["failed_login_count", "locked_until"])
+
+        response = self.attempt("correct-pass-1")
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("_auth_user_id", self.client.session)
+
+    @override_settings(STAFF_MFA_REQUIRED=False)
+    def test_staff_unlock_clears_the_lock(self):
+        from django.urls import reverse
+
+        from accounts.models import User
+
+        from allauth.account.models import EmailAddress
+
+        staff = User.objects.create_user(
+            "lockout-staff",
+            email="lockout-staff@example.com",
+            password="temporary-pass-1",
+            is_staff=True,
+        )
+        EmailAddress.objects.create(
+            user=staff,
+            email=staff.email,
+            verified=True,
+            primary=True,
+        )
+        self.lock()
+        self.client.force_login(staff)
+
+        response = self.client.post(
+            reverse("staff_user_unlock", args=[self.user.pk])
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.user.profile.refresh_from_db()
+        self.assertFalse(self.user.profile.is_locked)
+        self.assertEqual(self.user.profile.failed_login_count, 0)
+
+    def test_a_password_reset_clears_the_lock(self):
+        from accounts import lockout
+
+        self.lock()
+
+        lockout.clear(self.user)
+
+        self.user.profile.refresh_from_db()
+        self.assertFalse(self.user.profile.is_locked)
+        self.assertEqual(self.user.profile.failed_login_count, 0)
+
+    def test_a_failure_after_timeout_starts_a_new_count(self):
+        from datetime import timedelta
+
+        from django.utils import timezone
+
+        from accounts import lockout
+
+        profile = self.user.profile
+        profile.failed_login_count = 5
+        profile.locked_until = timezone.now() - timedelta(minutes=1)
+        profile.save(update_fields=["failed_login_count", "locked_until"])
+
+        lockout.register_failure(self.user.email)
+
+        profile.refresh_from_db()
+        self.assertEqual(profile.failed_login_count, 1)
+        self.assertFalse(profile.is_locked)
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class AdminLoginLockoutTests(TestCase):
+    def setUp(self):
+        self.staff = User.objects.create_user(
+            "admin-locked",
+            email="admin-locked@example.com",
+            password="correct-pass-1",
+            is_staff=True,
+        )
+
+    def lock(self):
+        profile = self.staff.profile
+        profile.failed_login_count = 5
+        profile.locked_until = timezone.now() + timedelta(minutes=10)
+        profile.save(update_fields=["failed_login_count", "locked_until"])
+
+    def test_a_locked_staff_account_cannot_use_the_admin_login(self):
+        self.lock()
+
+        response = self.client.post(
+            reverse("admin:login"),
+            {"username": self.staff.email, "password": "correct-pass-1"},
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Too many failed sign-ins")
+        self.assertNotIn("_auth_user_id", self.client.session)
+
+    def test_admin_failures_are_counted(self):
+        for _ in range(5):
+            self.client.post(
+                reverse("admin:login"),
+                {"username": self.staff.email, "password": "wrong-pass"},
+            )
+
+        self.staff.profile.refresh_from_db()
+        self.assertTrue(self.staff.profile.is_locked)
+        self.assertEqual(self.staff.profile.failed_login_count, 5)
+
+    def test_a_successful_admin_login_clears_the_count(self):
+        profile = self.staff.profile
+        profile.failed_login_count = 4
+        profile.save(update_fields=["failed_login_count"])
+
+        response = self.client.post(
+            reverse("admin:login"),
+            {"username": self.staff.email, "password": "correct-pass-1"},
+        )
+
+        self.assertEqual(response.status_code, 302)
+        profile.refresh_from_db()
+        self.assertEqual(profile.failed_login_count, 0)
+
+    def test_social_login_refuses_a_locked_account(self):
+        from allauth.core.exceptions import ImmediateHttpResponse
+
+        from .adapters import SocialAccountAdapter
+
+        self.lock()
+        sociallogin = SimpleNamespace(user=self.staff)
+
+        with self.assertRaises(ImmediateHttpResponse):
+            SocialAccountAdapter().pre_social_login(
+                RequestFactory().get("/"), sociallogin
+            )
+
+
+class AuthLoggingTests(TestCase):
+    def setUp(self):
+        from accounts.models import User
+
+        self.user = User.objects.create_user(
+            "auth-logged",
+            email="auth-logged@example.com",
+            password="temporary-pass-1",
+        )
+
+    def test_a_successful_sign_in_is_logged_without_credentials(self):
+        from django.contrib.auth.signals import user_logged_in
+        from django.test import RequestFactory
+
+        request = RequestFactory().post(
+            "/accounts/login/", REMOTE_ADDR="10.9.8.7"
+        )
+
+        with self.assertLogs("security", level="INFO") as logs:
+            user_logged_in.send(sender=None, request=request, user=self.user)
+
+        self.assertIn(f"user={self.user.pk}", logs.output[0])
+        self.assertIn("ip=10.9.8.7", logs.output[0])
+        self.assertNotIn(self.user.email, logs.output[0])
+        self.assertNotIn(self.user.username, logs.output[0])

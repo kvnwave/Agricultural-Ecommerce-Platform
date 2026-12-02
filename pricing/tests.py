@@ -297,7 +297,10 @@ class ReferenceLookupTests(TestCase):
         self.assertTemplateUsed(response, "pricing/_reference_panel.html")
         self.assertContains(response, "₱100.00")
         self.assertContains(response, "5 listings")
-        self.assertContains(response, "from the marketplace")
+        self.assertContains(
+            response, "Source: active paid listings on this marketplace"
+        )
+        self.assertContains(response, "recorded ")
 
     def test_an_unknown_category_asks_for_a_choice(self):
         response = self.lookup(category="not-a-category", unit="kg")
@@ -346,7 +349,10 @@ class ListingReferenceTests(TestCase):
         self.assertContains(response, "Market reference")
         self.assertContains(response, "₱100.00")
         self.assertContains(response, f"{row.sample_size} listings")
-        self.assertContains(response, "from the marketplace")
+        self.assertContains(
+            response, "Source: active paid listings on this marketplace"
+        )
+        self.assertContains(response, "recorded ")
 
     def test_an_anonymous_visitor_sees_the_same_reference(self):
         self.make_sample()
@@ -404,6 +410,17 @@ class HistoryTests(TestCase):
         rows = list(response.context["page_obj"].object_list)
         self.assertEqual(len(rows), 3)
         self.assertEqual(rows[0].trading_date, timezone.localdate())
+
+    def test_the_page_names_the_source_and_the_trading_day(self):
+        response = self.client.get(self.url, self.params)
+
+        self.assertContains(
+            response, "Source: active paid listings on this marketplace."
+        )
+        self.assertContains(response, "One row per trading")
+        self.assertContains(
+            response, timezone.localdate().strftime("%b %-d, %Y")
+        )
 
     def test_the_range_filters_the_rows(self):
         today = timezone.localdate()
@@ -509,6 +526,17 @@ class ImmutableHistoryTests(TestCase):
 
         self.assertTrue(ReferencePrice.objects.filter(pk=self.row.pk).exists())
 
+    def test_a_bulk_update_cannot_rewrite_the_day(self):
+        with self.assertRaises(ValidationError):
+            ReferencePrice.objects.filter(pk=self.row.pk).update(
+                median=Decimal("1.00")
+            )
+        with self.assertRaises(ValidationError):
+            ReferencePrice.objects.bulk_update([self.row], ["median"])
+
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.median, Decimal("100.00"))
+
     def test_the_category_cannot_be_deleted(self):
         with self.assertRaises(ProtectedError):
             self.category.delete()
@@ -519,6 +547,24 @@ class ImmutableHistoryTests(TestCase):
         self.assertFalse(model_admin.has_add_permission(None))
         self.assertFalse(model_admin.has_change_permission(None))
         self.assertFalse(model_admin.has_delete_permission(None))
+
+    def test_a_later_listing_edit_leaves_the_stored_day_alone(self):
+        listing = Listing.objects.filter(
+            category=self.category, status=Listing.Status.ACTIVE
+        ).first()
+        listing.price = Decimal("900.00")
+        listing.save(update_fields=["price"])
+
+        snapshot()
+
+        self.row.refresh_from_db()
+        self.assertEqual(self.row.median, Decimal("100.00"))
+        self.assertEqual(
+            ReferencePrice.objects.filter(
+                category=self.category, trading_date=self.row.trading_date
+            ).count(),
+            1,
+        )
 
 
 class ExternalPriceCommandTests(TestCase):
@@ -679,8 +725,7 @@ class StaffPriceComparisonTests(TestCase):
 
         response = self.client.get(self.url)
 
-        self.assertEqual(response.status_code, 302)
-        self.assertIn(reverse("admin:login"), response.url)
+        self.assertEqual(response.status_code, 403)
 
     def test_the_monitor_links_to_the_page(self):
         self.client.force_login(self.staff)
@@ -688,3 +733,90 @@ class StaffPriceComparisonTests(TestCase):
         response = self.client.get(reverse("staff_monitor"))
 
         self.assertContains(response, self.url)
+
+
+class ReferenceProvenanceTests(TestCase):
+    def setUp(self):
+        self.farmer = make_farmer("provenance-farmer")
+        self.category = Category.objects.create(name="Provenance Produce")
+        for _ in range(MIN_SAMPLE):
+            make_listing(self.farmer, self.category)
+        snapshot()
+        self.row = ReferencePrice.objects.get()
+
+    def test_the_lookup_names_the_source_and_recorded_time(self):
+        response = self.client.get(
+            reverse("reference_lookup"),
+            {"category": self.category.slug, "unit": self.row.unit},
+        )
+
+        self.assertContains(
+            response, "Source: active paid listings on this marketplace"
+        )
+        self.assertContains(response, "recorded ")
+
+    def test_the_history_row_has_a_source_and_recorded_time(self):
+        response = self.client.get(
+            reverse("reference_history"),
+            {"category": self.category.slug, "unit": self.row.unit},
+        )
+
+        self.assertContains(response, "Active paid listings")
+        self.assertContains(response, "Recorded")
+
+    def test_the_staff_comparison_names_the_marketplace_source(self):
+        self.client.force_login(make_officer("provenance-officer"))
+
+        response = self.client.get(reverse("staff_prices"))
+
+        self.assertContains(
+            response, "Source: active paid listings on this marketplace"
+        )
+
+    def test_the_detail_block_names_the_source_and_recorded_time(self):
+        listing = make_listing(self.farmer, self.category)
+
+        response = self.client.get(
+            reverse("listing_detail", args=[listing.public_id])
+        )
+
+        self.assertContains(
+            response, "Source: active paid listings on this marketplace"
+        )
+        self.assertContains(response, "recorded ")
+
+
+
+# The one place the query budgets are stated: a regression fails here.
+REFERENCE_LOOKUP_QUERIES = 2
+LISTING_DETAIL_QUERIES = 4
+BROWSE_PAGE_QUERIES = 4
+
+
+class QueryBudgetTests(TestCase):
+    def setUp(self):
+        farmers = [
+            make_farmer(f"budget-farmer-{index}") for index in range(30)
+        ]
+        self.category = Category.objects.create(name="Budget Produce")
+        for index in range(300):
+            make_listing(farmers[index % 30], self.category)
+        snapshot()
+        self.listing = Listing.objects.first()
+
+    def test_the_lookup_fragment_stays_flat(self):
+        with self.assertNumQueries(REFERENCE_LOOKUP_QUERIES):
+            self.client.get(
+                reverse("reference_lookup"),
+                {"category": self.category.slug, "unit": "kg"},
+            )
+
+    def test_a_listing_detail_stays_flat(self):
+        with self.assertNumQueries(LISTING_DETAIL_QUERIES):
+            self.client.get(
+                reverse("listing_detail", args=[self.listing.public_id])
+            )
+
+    def test_a_browse_page_stays_flat(self):
+        with self.assertNumQueries(BROWSE_PAGE_QUERIES):
+            self.client.get(reverse("listings"))

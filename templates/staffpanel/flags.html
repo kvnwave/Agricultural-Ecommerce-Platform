@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
-
-{% block title %}Pricing queue{% endblock %}
+{% load i18n %}
+{% block title %}{% translate "Pricing queue" %}{% endblock %}
 
 {% block content %}
   <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 py-8">
@@ -81,11 +81,11 @@
           <table class="w-full text-left text-sm">
             <thead class="border-b border-mist text-xs uppercase tracking-wide text-mute">
               <tr>
-                <th class="px-4 py-2.5 font-medium">Listing</th>
-                <th class="px-4 py-2.5 font-medium">Price</th>
-                <th class="px-4 py-2.5 font-medium">Outcome</th>
-                <th class="px-4 py-2.5 font-medium">Settled</th>
-                <th class="px-4 py-2.5 font-medium">Note</th>
+                <th class="px-4 py-2.5 font-medium">{% translate "Listing" %}</th>
+                <th class="px-4 py-2.5 font-medium">{% translate "Price" %}</th>
+                <th class="px-4 py-2.5 font-medium">{% translate "Outcome" %}</th>
+                <th class="px-4 py-2.5 font-medium">{% translate "Settled" %}</th>
+                <th class="px-4 py-2.5 font-medium">{% translate "Note" %}</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-mist">

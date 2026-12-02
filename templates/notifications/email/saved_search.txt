@@ -1,0 +1,8 @@
+{{ notification.title }}
+
+{{ notification.body }}
+
+View the listing: {{ url }}
+
+You saved a search and asked to be told about new matches.
+Turn these emails off in your profile: {{ profile_url }}

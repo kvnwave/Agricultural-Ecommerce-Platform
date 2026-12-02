@@ -1,0 +1,121 @@
+{% extends 'base.html' %}
+{% load i18n %}
+{% block title %}{% translate "Commodity entries per admin" %}{% endblock %}
+
+{% block content %}
+  <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 py-8">
+    <a href="{% url 'staff_monitor' %}" class="text-sm text-leaf-deep underline hover:text-leaf">← Monitor</a>
+
+    <h1 class="mt-4 text-h3 font-semibold text-ink">Commodity entries per admin</h1>
+    <p class="mt-1 text-sm text-mute">
+      Price entries raised and settled by each staff member, over an inclusive
+      date range. An entry is a pricing flag, which snapshots the commodity,
+      price and unit.
+    </p>
+
+    <form method="get" class="mt-6 flex flex-wrap items-end gap-3 rounded-2xl border border-mist bg-paper p-4 shadow-sm">
+      <div>
+        <label for="report-from" class="block text-xs font-medium text-mute">From</label>
+        <input id="report-from" type="date" name="from" value="{{ from_date }}" class="mt-1 rounded-xl border border-mist bg-white px-3 py-2 text-sm text-ink">
+      </div>
+      <div>
+        <label for="report-to" class="block text-xs font-medium text-mute">To</label>
+        <input id="report-to" type="date" name="to" value="{{ to_date }}" class="mt-1 rounded-xl border border-mist bg-white px-3 py-2 text-sm text-ink">
+      </div>
+      <div>
+        <label for="report-actor" class="block text-xs font-medium text-mute">Staff member</label>
+        <select id="report-actor" name="actor" class="mt-1 rounded-xl border border-mist bg-white px-3 py-2 text-sm text-ink">
+          <option value="">Anyone</option>
+          {% for person in admins %}
+            <option value="{{ person.pk }}"{% if person.pk|stringformat:"s" == selected_actor %} selected{% endif %}>{{ person.email }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <button type="submit" class="rounded-xl bg-ink px-4 py-2 text-sm font-semibold text-white transition hover:bg-ink/80">
+        Run report
+      </button>
+      <a href="{% url 'staff_admin_report' %}" class="text-sm text-leaf-deep underline hover:text-leaf">Reset</a>
+    </form>
+
+    <section class="mt-6">
+      <h2 class="text-h5 font-semibold text-ink">Summary</h2>
+      {% if summary %}
+        <div class="mt-3 overflow-x-auto rounded-2xl border border-mist bg-paper shadow-sm">
+          <table class="min-w-full text-sm">
+            <thead class="bg-mist/60 text-left text-xs uppercase tracking-wide text-mute">
+              <tr>
+                <th class="px-4 py-3 font-semibold">{% translate "Admin" %}</th>
+                <th class="px-4 py-3 font-semibold">{% translate "Raised" %}</th>
+                <th class="px-4 py-3 font-semibold">{% translate "Settled" %}</th>
+                <th class="px-4 py-3 font-semibold">{% translate "Commodities" %}</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-mist">
+              {% for row in summary %}
+                <tr>
+                  <td class="px-4 py-3 font-medium text-ink">{{ row.admin.profile.public_name|default:row.admin.email }}</td>
+                  <td class="px-4 py-3">{{ row.raised }}</td>
+                  <td class="px-4 py-3">{{ row.settled }}</td>
+                  <td class="px-4 py-3">
+                    <span class="flex flex-wrap gap-1.5">
+                      {% for name, count in row.commodities.items %}
+                        <span class="rounded-full bg-mist px-2 py-0.5 text-xs">{{ name }} × {{ count }}</span>
+                      {% endfor %}
+                    </span>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        <p class="mt-3 rounded-2xl border border-dashed border-mist bg-paper px-4 py-8 text-center text-sm text-mute">
+          No commodity entries by a staff member in this range.
+        </p>
+      {% endif %}
+    </section>
+
+    {% if rows %}
+      <section class="mt-8">
+        <h2 class="text-h5 font-semibold text-ink">
+          Entries <span class="text-sm font-normal text-mute">({{ entry_count }} in range)</span>
+        </h2>
+        <div class="mt-3 overflow-x-auto rounded-2xl border border-mist bg-paper shadow-sm">
+          <table class="min-w-full text-sm">
+            <thead class="bg-mist/60 text-left text-xs uppercase tracking-wide text-mute">
+              <tr>
+                <th class="px-4 py-3 font-semibold">When</th>
+                <th class="px-4 py-3 font-semibold">{% translate "Admin" %}</th>
+                <th class="px-4 py-3 font-semibold">{% translate "Action" %}</th>
+                <th class="px-4 py-3 font-semibold">{% translate "Commodity" %}</th>
+                <th class="px-4 py-3 font-semibold">{% translate "Price" %}</th>
+                <th class="px-4 py-3 font-semibold">{% translate "Listing" %}</th>
+                <th class="px-4 py-3 font-semibold">{% translate "Outcome" %}</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-mist">
+              {% for row in rows %}
+                <tr>
+                  <td class="whitespace-nowrap px-4 py-3 text-mute">{{ row.when|date:"M j, Y, g:i A" }}</td>
+                  <td class="px-4 py-3">{{ row.admin.profile.public_name|default:row.admin.email|default:"System" }}</td>
+                  <td class="px-4 py-3 font-medium text-ink">{{ row.action }}</td>
+                  <td class="px-4 py-3">{{ row.commodity }}</td>
+                  <td class="whitespace-nowrap px-4 py-3">₱{{ row.price|floatformat:2 }} / {{ row.unit }}</td>
+                  <td class="px-4 py-3">
+                    {% if row.listing %}
+                      <a href="{% url 'listing_detail' row.listing.public_id %}" class="text-leaf-deep underline hover:text-leaf">{{ row.listing_title }}</a>
+                    {% else %}
+                      {{ row.listing_title }}
+                    {% endif %}
+                  </td>
+                  <td class="px-4 py-3 text-mute">{{ row.outcome }}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% include 'partials/pagination.html' %}
+      </section>
+    {% endif %}
+  </main>
+{% endblock %}

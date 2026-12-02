@@ -14,6 +14,8 @@ class Notification(models.Model):
         MESSAGE = "message", "New message"
         OFFER = "offer", "New offer"
         LISTING_EXPIRY = "listing_expiry", "Listing expiring"
+        PRICE_CHANGE = "price_change", "Market price changed"
+        SAVED_SEARCH = "saved_search", "Saved search match"
         REPORT = "report", "New report"
 
     recipient = models.ForeignKey(
@@ -43,6 +45,13 @@ class Notification(models.Model):
         on_delete=models.SET_NULL,
         related_name="notifications",
     )
+    saved_search = models.ForeignKey(
+        "listings.SavedSearch",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="notifications",
+    )
     title = models.CharField(max_length=120)
     body = models.CharField(max_length=200, blank=True)
     url = models.CharField(max_length=255)
@@ -55,6 +64,23 @@ class Notification(models.Model):
             models.Index(
                 fields=["recipient", "read_at", "created_at"],
                 name="notif_recipient_read_idx",
+            ),
+        ]
+        constraints = [
+            # A concurrent publish must not create the same saved-search match
+            # twice. Only rows that belong to a saved search are constrained,
+            # because ordinary notifications may legitimately repeat a URL.
+            models.UniqueConstraint(
+                fields=["recipient", "kind", "saved_search", "listing"],
+                condition=models.Q(saved_search__isnull=False),
+                name="notification_unique_saved_search_match",
+            ),
+            # A price move is one notice per farmer, commodity and trading day;
+            # the URL carries all three.
+            models.UniqueConstraint(
+                fields=["recipient", "kind", "url"],
+                condition=models.Q(kind="price_change"),
+                name="notification_unique_price_change",
             ),
         ]
 

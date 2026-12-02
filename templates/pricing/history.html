@@ -1,6 +1,6 @@
 {% extends 'base.html' %}
-
-{% block title %}Reference price history{% endblock %}
+{% load i18n %}
+{% block title %}{% translate "Reference price history" %}{% endblock %}
 
 {% block content %}
   <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 py-8">
@@ -8,8 +8,8 @@
 
     <h1 class="mt-4 text-h3 font-semibold text-ink">Reference price history</h1>
     <p class="mt-1 text-sm text-mute">
-      One row per trading day, measured from the marketplace's own listings.
-      A day never changes after it closes.
+      Source: active paid listings on this marketplace. One row per trading
+      day; a day never changes after it closes.
     </p>
 
     <form method="get" class="mt-6 grid gap-3 rounded-2xl border border-mist bg-paper p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-5">
@@ -60,10 +60,12 @@
         <table class="w-full text-left text-sm">
           <thead class="border-b border-mist text-xs uppercase tracking-wide text-mute">
             <tr>
-              <th class="px-4 py-2.5 font-medium">Trading day</th>
-              <th class="px-4 py-2.5 font-medium">Range</th>
-              <th class="px-4 py-2.5 font-medium">Median</th>
-              <th class="px-4 py-2.5 font-medium">Sample</th>
+              <th class="px-4 py-2.5 font-medium">{% translate "Trading day" %}</th>
+              <th class="px-4 py-2.5 font-medium">{% translate "Range" %}</th>
+              <th class="px-4 py-2.5 font-medium">{% translate "Median" %}</th>
+              <th class="px-4 py-2.5 font-medium">{% translate "Sample" %}</th>
+              <th class="px-4 py-2.5 font-medium">{% translate "Source" %}</th>
+              <th class="px-4 py-2.5 font-medium">{% translate "Recorded" %}</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-mist">
@@ -73,6 +75,8 @@
                 <td class="px-4 py-2.5 text-ink/70">₱{{ row.low|floatformat:2 }}–₱{{ row.high|floatformat:2 }} / {{ row.unit }}</td>
                 <td class="px-4 py-2.5 font-medium text-ink">₱{{ row.median|floatformat:2 }}</td>
                 <td class="px-4 py-2.5 text-ink/70">{{ row.sample_size }}</td>
+                <td class="px-4 py-2.5 text-ink/70">Active paid listings</td>
+                <td class="px-4 py-2.5 text-ink/70">{{ row.computed_at|date:"M j, Y H:i" }}</td>
               </tr>
             {% endfor %}
           </tbody>

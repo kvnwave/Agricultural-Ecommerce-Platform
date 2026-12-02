@@ -7,18 +7,20 @@ from django.core import mail
 from django.core.management import call_command
 from django.test import TestCase
 from django.urls import reverse
-from django.utils import timezone
+from django.utils import timezone, translation
 
 from accounts.forms import ProfileForm
 from accounts.models import Profile, User
 from chat.models import Conversation, Message, Offer
 from listings.models import Category, Listing
+from pricing.services import snapshot
 
 from .models import Notification, NotificationDelivery
 from .services import (
     notify_listing_expiring,
     notify_new_message,
     notify_new_offer,
+    notify_price_change,
 )
 
 
@@ -503,3 +505,283 @@ class NotificationPreferenceFormTests(TestCase):
 
         self.assertIn("email_notifications", form.fields)
         self.assertTrue(form["email_notifications"].value())
+
+
+class PriceChangeNotificationTests(TestCase):
+    def setUp(self):
+        self.farmer = create_user("price-watch-farmer", Profile.Role.FARMER)
+        # The frozen taxonomy may already seed this commodity.
+        self.category, _ = Category.objects.get_or_create(name="Mango")
+        self.today = timezone.localdate()
+        self.yesterday = self.today - timedelta(days=1)
+        self.listings = [
+            Listing.objects.create(
+                available_on="2026-12-01",
+                farmer=self.farmer,
+                category=self.category,
+                title=f"Mango batch {index}",
+                description="Ripe mangoes.",
+                price=Decimal("100.00"),
+                unit=Listing.Unit.KILOGRAM,
+                stock_quantity=5,
+                status=Listing.Status.ACTIVE,
+            )
+            for index in range(5)
+        ]
+
+    def snapshot_day(self, day, price):
+        Listing.objects.filter(
+            pk__in=[listing.pk for listing in self.listings]
+        ).update(price=price)
+        snapshot(trading_date=day)
+
+    def move_the_price(self):
+        self.snapshot_day(self.yesterday, Decimal("100.00"))
+        self.snapshot_day(self.today, Decimal("120.00"))
+        return notify_price_change(
+            self.category.pk, Listing.Unit.KILOGRAM, self.today
+        )
+
+    def test_a_moved_price_notifies_the_farmer_with_its_history(self):
+        created = self.move_the_price()
+
+        self.assertEqual(len(created), 1)
+        notification = Notification.objects.get()
+        self.assertEqual(notification.recipient, self.farmer)
+        self.assertEqual(notification.kind, Notification.Kind.PRICE_CHANGE)
+        self.assertIn("Mango", notification.title)
+        self.assertIn("₱100.00 → ₱120.00", notification.body)
+        self.assertIn("▲", notification.body)
+        self.assertTrue(
+            notification.url.startswith(reverse("reference_history"))
+        )
+        self.assertIn(f"from={self.today.isoformat()}", notification.url)
+
+    def test_queues_one_email_delivery_for_the_farmer(self):
+        self.move_the_price()
+
+        delivery = NotificationDelivery.objects.get()
+        self.assertEqual(delivery.channel, NotificationDelivery.Channel.EMAIL)
+        self.assertEqual(delivery.status, NotificationDelivery.Status.PENDING)
+        self.assertTrue(
+            delivery.dedupe_key.startswith(f"price:{self.farmer.pk}:")
+        )
+        self.assertIn(self.today.isoformat(), delivery.dedupe_key)
+
+    def test_an_unchanged_median_sends_nothing(self):
+        self.snapshot_day(self.yesterday, Decimal("100.00"))
+        self.snapshot_day(self.today, Decimal("100.00"))
+
+        created = notify_price_change(
+            self.category.pk, Listing.Unit.KILOGRAM, self.today
+        )
+
+        self.assertEqual(created, [])
+        self.assertFalse(Notification.objects.exists())
+
+    def test_a_second_run_does_not_repeat_the_day(self):
+        self.move_the_price()
+
+        created = notify_price_change(
+            self.category.pk, Listing.Unit.KILOGRAM, self.today
+        )
+
+        self.assertEqual(created, [])
+        self.assertEqual(Notification.objects.count(), 1)
+        self.assertEqual(NotificationDelivery.objects.count(), 1)
+
+    def test_a_day_with_no_previous_snapshot_sends_nothing(self):
+        self.snapshot_day(self.today, Decimal("120.00"))
+
+        created = notify_price_change(
+            self.category.pk, Listing.Unit.KILOGRAM, self.today
+        )
+
+        self.assertEqual(created, [])
+        self.assertFalse(Notification.objects.exists())
+
+    def test_a_gap_in_the_history_is_not_treated_as_yesterday(self):
+        self.snapshot_day(self.today - timedelta(days=3), Decimal("100.00"))
+        self.snapshot_day(self.today, Decimal("120.00"))
+
+        created = notify_price_change(
+            self.category.pk, Listing.Unit.KILOGRAM, self.today
+        )
+
+        self.assertEqual(created, [])
+        self.assertFalse(Notification.objects.exists())
+
+    def test_a_free_only_farmer_gets_no_notice(self):
+        free_farmer = create_user("free-price-farmer", Profile.Role.FARMER)
+        Listing.objects.create(
+            available_on="2026-12-01",
+            farmer=free_farmer,
+            category=self.category,
+            title="Free mangoes",
+            description="Free to a good home.",
+            price=None,
+            is_free=True,
+            unit=Listing.Unit.KILOGRAM,
+            stock_quantity=5,
+            status=Listing.Status.ACTIVE,
+        )
+
+        self.move_the_price()
+
+        self.assertEqual(
+            list(Notification.objects.values_list("recipient_id", flat=True)),
+            [self.farmer.pk],
+        )
+
+    def test_an_inactive_farmer_gets_no_notice(self):
+        inactive = create_user("inactive-price-farmer", Profile.Role.FARMER)
+        Listing.objects.create(
+            available_on="2026-12-01",
+            farmer=inactive,
+            category=self.category,
+            title="Inactive mangoes",
+            description="Ripe mangoes.",
+            price=Decimal("100.00"),
+            unit=Listing.Unit.KILOGRAM,
+            stock_quantity=5,
+            status=Listing.Status.ACTIVE,
+        )
+        self.snapshot_day(self.yesterday, Decimal("100.00"))
+        User.objects.filter(pk=inactive.pk).update(is_active=False)
+        self.snapshot_day(self.today, Decimal("120.00"))
+
+        notify_price_change(
+            self.category.pk, Listing.Unit.KILOGRAM, self.today
+        )
+
+        self.assertEqual(
+            list(Notification.objects.values_list("recipient_id", flat=True)),
+            [self.farmer.pk],
+        )
+
+    def test_an_email_opt_out_keeps_the_in_app_notice(self):
+        self.farmer.profile.email_notifications = False
+        self.farmer.profile.save(update_fields=["email_notifications"])
+
+        self.move_the_price()
+
+        self.assertTrue(
+            Notification.objects.filter(recipient=self.farmer).exists()
+        )
+        self.assertFalse(NotificationDelivery.objects.exists())
+
+    def test_the_price_change_email_uses_its_template(self):
+        self.move_the_price()
+
+        call_command("send_notification_emails", stdout=StringIO())
+
+        email = mail.outbox[0]
+        self.assertEqual(email.to, [self.farmer.email])
+        self.assertIn("price moved", email.subject)
+        self.assertIn("₱100.00 → ₱120.00", email.body)
+        self.assertIn("See the logged prices for this commodity", email.body)
+
+
+class NotifyPriceChangesCommandTests(TestCase):
+    def setUp(self):
+        farmer = create_user("command-price-farmer", Profile.Role.FARMER)
+        category, _ = Category.objects.get_or_create(name="Papaya")
+        listings = [
+            Listing.objects.create(
+                available_on="2026-12-01",
+                farmer=farmer,
+                category=category,
+                title=f"Papaya batch {index}",
+                description="Sweet papaya.",
+                price=Decimal("50.00"),
+                unit=Listing.Unit.KILOGRAM,
+                stock_quantity=5,
+                status=Listing.Status.ACTIVE,
+            )
+            for index in range(5)
+        ]
+        self.category = category
+        self.listings = listings
+        today = timezone.localdate()
+        snapshot(trading_date=today - timedelta(days=1))
+        Listing.objects.filter(pk__in=[row.pk for row in listings]).update(
+            price=Decimal("70.00")
+        )
+        snapshot(trading_date=today)
+
+    def run_command(self, **options):
+        output = StringIO()
+        call_command("notify_price_changes", stdout=output, **options)
+        return output.getvalue()
+
+    def test_the_command_notifies_for_today(self):
+        self.run_command()
+
+        self.assertEqual(
+            Notification.objects.filter(
+                kind=Notification.Kind.PRICE_CHANGE
+            ).count(),
+            1,
+        )
+
+    def test_the_dry_run_reports_without_writing(self):
+        output = self.run_command(dry_run=True)
+
+        self.assertIn("[dry-run] Papaya / kg", output)
+        self.assertFalse(Notification.objects.exists())
+        self.assertFalse(NotificationDelivery.objects.exists())
+
+    def test_a_day_with_no_rows_reports_nothing(self):
+        output = self.run_command(
+            date=(timezone.localdate() - timedelta(days=7)).isoformat()
+        )
+
+        self.assertIn("Sent 0 price-change notification(s).", output)
+
+
+
+class EmailLanguageTests(TestCase):
+    def setUp(self):
+        self.farmer, self.buyer, self.listing, self.conversation = (
+            create_conversation()
+        )
+        message = Message.objects.create(
+            conversation=self.conversation,
+            sender=self.buyer,
+            body="Are the tomatoes ripe?",
+        )
+        notify_new_message(message.pk)
+        self.delivery = NotificationDelivery.objects.get()
+
+    def capture_language(self):
+        seen = {}
+
+        def capture(**kwargs):
+            seen["language"] = translation.get_language()
+
+        return seen, mock.patch(
+            "notifications.services.send_mail", side_effect=capture
+        )
+
+    def run_command(self):
+        call_command(
+            "send_notification_emails", stdout=StringIO(), stderr=StringIO()
+        )
+
+    def test_the_email_uses_the_recipients_chosen_language(self):
+        self.farmer.profile.language = "fil"
+        self.farmer.profile.save(update_fields=["language"])
+        seen, patcher = self.capture_language()
+
+        with patcher:
+            self.run_command()
+
+        self.assertEqual(seen["language"], "fil")
+
+    def test_the_email_falls_back_to_english(self):
+        seen, patcher = self.capture_language()
+
+        with patcher:
+            self.run_command()
+
+        self.assertEqual(seen["language"], "en")

@@ -1,5 +1,7 @@
+from datetime import timedelta
 from decimal import Decimal
 
+from django.core.exceptions import ValidationError
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -11,6 +13,8 @@ from notifications.models import Notification
 from orders.models import Order
 
 from . import views
+from auditlog.models import AuditEntry
+
 from .models import PriceFlag, Report
 
 
@@ -64,13 +68,12 @@ class MonitorAccessTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertIn(reverse("admin:login"), response.url)
 
-    def test_a_signed_in_non_staff_visitor_is_sent_to_the_admin_login(self):
+    def test_a_signed_in_non_staff_visitor_is_refused(self):
         self.client.force_login(self.buyer)
 
         response = self.client.get(self.url)
 
-        self.assertEqual(response.status_code, 302)
-        self.assertIn(reverse("admin:login"), response.url)
+        self.assertEqual(response.status_code, 403)
 
     def test_the_staff_link_shows_only_for_staff(self):
         self.client.force_login(self.buyer)
@@ -237,7 +240,7 @@ class PriceFlagTests(TestCase):
 
         response = self.client.post(self.flag_url)
 
-        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.status_code, 403)
         self.assertFalse(PriceFlag.objects.exists())
 
     def test_clearing_a_flag_frees_the_listing_for_a_new_one(self):
@@ -417,8 +420,7 @@ class ReportTests(TestCase):
 
         response = self.client.get(reverse("staff_reports"))
 
-        self.assertEqual(response.status_code, 302)
-        self.assertIn(reverse("admin:login"), response.url)
+        self.assertEqual(response.status_code, 403)
 
 
 @override_settings(STAFF_MFA_REQUIRED=False)
@@ -442,7 +444,7 @@ class AccountManagementTests(TestCase):
 
         self.client.force_login(self.buyer)
         self.assertEqual(
-            self.client.get(reverse("staff_users")).status_code, 302
+            self.client.get(reverse("staff_users")).status_code, 403
         )
 
     def test_the_role_filter_narrows_the_list(self):
@@ -512,8 +514,8 @@ class AccountManagementTests(TestCase):
             {"role": Profile.Role.BUYER},
         )
 
-        self.assertEqual(status.status_code, 302)
-        self.assertEqual(role.status_code, 302)
+        self.assertEqual(status.status_code, 403)
+        self.assertEqual(role.status_code, 403)
         self.farmer.refresh_from_db()
         self.farmer.profile.refresh_from_db()
         self.assertTrue(self.farmer.is_active)
@@ -566,13 +568,12 @@ class AnalyticsTests(TestCase):
         week = self.client.get(reverse("staff_analytics"), {"days": "7"})
         self.assertEqual(week.context["days"], 7)
 
-    def test_a_non_staff_visitor_is_sent_away(self):
+    def test_a_non_staff_visitor_is_refused(self):
         self.client.force_login(self.buyer)
 
         response = self.client.get(reverse("staff_analytics"))
 
-        self.assertEqual(response.status_code, 302)
-        self.assertIn(reverse("admin:login"), response.url)
+        self.assertEqual(response.status_code, 403)
 
 
 @override_settings(STAFF_MFA_REQUIRED=False)
@@ -843,8 +844,7 @@ class DisputeTests(TestCase):
             reverse("staff_report_detail", args=[report.pk])
         )
 
-        self.assertEqual(response.status_code, 302)
-        self.assertIn(reverse("admin:login"), response.url)
+        self.assertEqual(response.status_code, 403)
 
 
 @override_settings(STAFF_MFA_REQUIRED=False)
@@ -965,8 +965,7 @@ class EscalationTests(TestCase):
             reverse("staff_report_suspend", args=[report.pk])
         )
 
-        self.assertEqual(response.status_code, 302)
-        self.assertIn(reverse("admin:login"), response.url)
+        self.assertEqual(response.status_code, 403)
 
 
 @override_settings(STAFF_MFA_REQUIRED=False)
@@ -1053,3 +1052,514 @@ class PricingAccessTests(TestCase):
 
         self.root.profile.refresh_from_db()
         self.assertIsNone(self.root.profile.pricing_suspended_at)
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class AuditLogTests(TestCase):
+    def setUp(self):
+        self.staff = make_user("audit-staff", Profile.Role.FARMER, staff=True)
+        self.buyer = make_user("audit-buyer")
+        self.category, _ = Category.objects.get_or_create(name="Tomato")
+        self.listing = make_listing(self.staff, self.category)
+
+    def test_an_entry_cannot_be_changed(self):
+        entry = AuditEntry.objects.create(
+            actor=self.staff,
+            action=AuditEntry.Action.PRICE_FLAGGED,
+            subject_label="Tomatoes",
+        )
+        entry.detail = "rewritten"
+
+        with self.assertRaises(ValidationError):
+            entry.save()
+        entry.refresh_from_db()
+        self.assertEqual(entry.detail, "")
+
+    def test_entries_cannot_be_deleted_one_by_one_or_in_bulk(self):
+        entry = AuditEntry.objects.create(
+            actor=self.staff,
+            action=AuditEntry.Action.PRICE_FLAGGED,
+            subject_label="Tomatoes",
+        )
+
+        with self.assertRaises(ValidationError):
+            entry.delete()
+        with self.assertRaises(ValidationError):
+            AuditEntry.objects.all().delete()
+        self.assertEqual(AuditEntry.objects.count(), 1)
+
+    def test_flagging_a_price_records_who_did_it(self):
+        self.client.force_login(self.staff)
+
+        self.client.post(
+            reverse("staff_flag_price", args=[self.listing.public_id])
+        )
+
+        entry = AuditEntry.objects.get()
+        self.assertEqual(entry.actor, self.staff)
+        self.assertEqual(entry.action, AuditEntry.Action.PRICE_FLAGGED)
+        self.assertEqual(entry.subject_label, self.listing.title)
+        self.assertIn("Tomato", entry.detail)
+
+    def test_resolving_a_flag_records_the_outcome(self):
+        self.client.force_login(self.staff)
+        self.client.post(
+            reverse("staff_flag_price", args=[self.listing.public_id])
+        )
+        flag = PriceFlag.objects.get()
+
+        self.client.post(
+            reverse("staff_flag_resolve", args=[flag.pk]),
+            {"outcome": PriceFlag.Status.ACTIONED, "note": "Price raised."},
+        )
+
+        entry = AuditEntry.objects.get(
+            action=AuditEntry.Action.PRICE_FLAG_ACTIONED
+        )
+        self.assertEqual(entry.actor, self.staff)
+        self.assertEqual(entry.subject_label, self.listing.title)
+        self.assertEqual(entry.detail, "Price raised.")
+
+    def test_suspending_an_account_records_it(self):
+        self.client.force_login(self.staff)
+
+        self.client.post(reverse("staff_user_status", args=[self.buyer.pk]))
+
+        entry = AuditEntry.objects.get()
+        self.assertEqual(entry.actor, self.staff)
+        self.assertEqual(entry.action, AuditEntry.Action.ACCOUNT_SUSPENDED)
+        self.assertEqual(entry.subject_label, self.buyer.profile.public_name)
+
+    def test_changing_a_role_records_both_sides(self):
+        self.client.force_login(self.staff)
+
+        self.client.post(
+            reverse("staff_user_role", args=[self.buyer.pk]),
+            {"role": Profile.Role.FARMER},
+        )
+
+        entry = AuditEntry.objects.get()
+        self.assertEqual(entry.actor, self.staff)
+        self.assertEqual(entry.action, AuditEntry.Action.ROLE_CHANGED)
+        self.assertEqual(entry.detail, "buyer -> farmer")
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class AuditPageTests(TestCase):
+    def setUp(self):
+        self.staff = make_user("audit-page-staff", Profile.Role.FARMER, staff=True)
+        self.other = make_user("audit-page-other", Profile.Role.FARMER, staff=True)
+        self.buyer = make_user("audit-page-buyer")
+        self.mine = AuditEntry.objects.create(
+            actor=self.staff,
+            action=AuditEntry.Action.PRICE_FLAGGED,
+            subject_label="Tomatoes",
+            detail="₱100.00 / kg",
+        )
+        self.theirs = AuditEntry.objects.create(
+            actor=self.other,
+            action=AuditEntry.Action.ACCOUNT_SUSPENDED,
+            subject_label="Suspended account",
+            created_at=timezone.now() - timedelta(days=10),
+        )
+
+    def test_staff_can_read_the_log(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(reverse("staff_audit"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Tomatoes")
+        self.assertContains(response, "Suspended account")
+        self.assertContains(response, "Price flagged")
+
+    def test_a_buyer_is_refused(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("staff_audit"))
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_filtering_by_action(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(
+            reverse("staff_audit"),
+            {"action": AuditEntry.Action.PRICE_FLAGGED},
+        )
+
+        self.assertContains(response, "Tomatoes")
+        self.assertNotContains(response, "Suspended account")
+
+    def test_filtering_by_actor(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(
+            reverse("staff_audit"), {"actor": self.other.pk}
+        )
+
+        self.assertNotContains(response, "Tomatoes")
+        self.assertContains(response, "Suspended account")
+
+    def test_a_date_range_leaves_out_older_entries(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(
+            reverse("staff_audit"),
+            {"from": (timezone.localdate() - timedelta(days=2)).isoformat()},
+        )
+
+        self.assertContains(response, "Tomatoes")
+        self.assertNotContains(response, "Suspended account")
+
+    def test_newest_first(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(reverse("staff_audit"))
+
+        self.assertEqual(
+            list(response.context["entries"]),
+            [self.mine, self.theirs],
+        )
+
+    def test_bulk_mutations_are_refused_too(self):
+        with self.assertRaises(ValidationError):
+            AuditEntry.objects.filter(pk=self.mine.pk).update(detail="rewritten")
+        with self.assertRaises(ValidationError):
+            AuditEntry.objects.bulk_update([self.mine], ["detail"])
+
+    def test_the_snapshot_actor_label_is_used_on_the_page(self):
+        entry = AuditEntry.objects.create(
+            actor=self.staff,
+            actor_label="Snapshot Name",
+            action=AuditEntry.Action.ACCOUNT_UNLOCKED,
+            subject_label="Unlocked",
+        )
+        self.client.force_login(self.staff)
+
+        response = self.client.get(reverse("staff_audit"))
+
+        self.assertContains(response, "Snapshot Name")
+        self.assertNotContains(response, f"{entry.actor.profile.public_name}</td>")
+
+    def test_a_huge_actor_filter_does_not_crash(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(
+            reverse("staff_audit"), {"actor": "1" * 5000}
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class AdminCommodityReportTests(TestCase):
+    def setUp(self):
+        self.staff = make_user(
+            "report-staff", Profile.Role.FARMER, staff=True
+        )
+        self.officer = make_user(
+            "report-officer", Profile.Role.MARKET_OFFICER, staff=True
+        )
+        self.buyer = make_user("report-buyer")
+        tomato, _ = Category.objects.get_or_create(name="Tomato")
+        mango, _ = Category.objects.get_or_create(name="Mango")
+        self.tomato_listing = make_listing(
+            self.staff, tomato, title="Tomatoes"
+        )
+        self.mango_listing = make_listing(self.staff, mango, title="Mangoes")
+        self.raised = PriceFlag.objects.create(
+            listing=self.tomato_listing,
+            listing_title="Tomatoes",
+            category_name="Tomato",
+            price=Decimal("100.00"),
+            unit="kg",
+            flagged_by=self.staff,
+        )
+        self.settled = PriceFlag.objects.create(
+            listing=self.mango_listing,
+            listing_title="Mangoes",
+            category_name="Mango",
+            price=Decimal("80.00"),
+            unit="kg",
+            flagged_by=self.staff,
+        )
+        self.settled.status = PriceFlag.Status.CLEARED
+        self.settled.resolved_by = self.officer
+        self.settled.resolved_at = timezone.now()
+        self.settled.save(
+            update_fields=["status", "resolved_by", "resolved_at"]
+        )
+
+    def test_staff_see_entries_grouped_by_admin(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(reverse("staff_admin_report"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Tomato")
+        self.assertContains(response, "Mango")
+        self.assertContains(response, self.staff.email)
+        self.assertContains(response, self.officer.email)
+        summary = {row["admin"].pk: row for row in response.context["summary"]}
+        self.assertEqual(summary[self.staff.pk]["raised"], 2)
+        self.assertEqual(summary[self.officer.pk]["settled"], 1)
+        self.assertEqual(summary[self.staff.pk]["commodities"]["Tomato"], 1)
+
+    def test_a_buyer_is_refused(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("staff_admin_report"))
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_the_default_range_is_the_last_thirty_days(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(reverse("staff_admin_report"))
+
+        self.assertEqual(
+            response.context["from_date"],
+            (timezone.localdate() - timedelta(days=29)).isoformat(),
+        )
+
+    def test_a_date_range_leaves_out_older_entries(self):
+        PriceFlag.objects.filter(pk=self.raised.pk).update(
+            created_at=timezone.now() - timedelta(days=10)
+        )
+        self.client.force_login(self.staff)
+
+        response = self.client.get(
+            reverse("staff_admin_report"),
+            {"from": (timezone.localdate() - timedelta(days=2)).isoformat()},
+        )
+
+        self.assertNotContains(response, ">Tomatoes<")
+        self.assertContains(response, "Mango")
+
+    def test_filtering_by_admin(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(
+            reverse("staff_admin_report"), {"actor": self.officer.pk}
+        )
+
+        summary = response.context["summary"]
+        self.assertEqual([row["admin"] for row in summary], [self.officer])
+        for row in response.context["rows"]:
+            self.assertEqual(row["admin"], self.officer)
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class FarmerReportTests(TestCase):
+    def setUp(self):
+        self.farmer = make_user("farmer-report", Profile.Role.FARMER)
+        self.staff = make_user("farmer-report-staff", staff=True)
+        self.category = Category.objects.create(name="Farmer Report Produce")
+        self.listing = make_listing(self.farmer, self.category)
+        self.url = reverse("staff_user_report", args=[self.farmer.pk])
+
+    def post(self, **dates):
+        return self.client.post(
+            self.url,
+            {"from": dates.get("from", "2026-11-01"), "to": dates.get("to", "2026-12-31")},
+        )
+
+    def test_generate_stores_the_snapshot_figures(self):
+        self.client.force_login(self.staff)
+
+        response = self.post()
+
+        from .models import FarmerReport
+
+        self.assertEqual(response.status_code, 302)
+        report = FarmerReport.objects.get()
+        self.assertEqual(report.listings_count, 1)
+        self.assertEqual(report.active_listings, 1)
+        self.assertEqual(report.generated_by, self.staff)
+        self.assertEqual(
+            report.generated_by_label, self.staff.profile.public_name
+        )
+
+    def test_a_later_edit_does_not_restate_the_snapshot(self):
+        from .models import FarmerReport
+
+        self.client.force_login(self.staff)
+        self.post()
+        report = FarmerReport.objects.get()
+
+        self.listing.price = Decimal("900.00")
+        self.listing.save(update_fields=["price"])
+        report.refresh_from_db()
+
+        self.assertEqual(report.listings_count, 1)
+
+    def test_a_second_generate_creates_a_second_row(self):
+        from .models import FarmerReport
+
+        self.client.force_login(self.staff)
+        self.post()
+        self.post()
+
+        self.assertEqual(FarmerReport.objects.count(), 2)
+
+    def test_a_buyer_target_is_refused(self):
+        buyer = make_user("farmer-report-buyer")
+        self.client.force_login(self.staff)
+
+        response = self.client.post(
+            reverse("staff_user_report", args=[buyer.pk])
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_a_missing_id_is_a_404(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(
+            reverse("staff_user_report", args=[999999])
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+    def test_older_listings_are_outside_the_range(self):
+        from .models import FarmerReport
+
+        old = make_listing(self.farmer, self.category, title="Old tomatoes")
+        Listing.objects.filter(pk=old.pk).update(
+            created_at=timezone.now() - timedelta(days=365)
+        )
+        self.client.force_login(self.staff)
+
+        self.post(**{"from": "2026-11-01", "to": "2026-12-31"})
+
+        self.assertEqual(FarmerReport.objects.get().listings_count, 1)
+
+    def test_a_snapshot_cannot_be_changed_or_deleted(self):
+        from .models import FarmerReport
+
+        self.client.force_login(self.staff)
+        self.post()
+        report = FarmerReport.objects.get()
+
+        with self.assertRaises(ValidationError):
+            report.save()
+        with self.assertRaises(ValidationError):
+            report.delete()
+        with self.assertRaises(ValidationError):
+            FarmerReport.objects.all().delete()
+        with self.assertRaises(ValidationError):
+            FarmerReport.objects.filter(pk=report.pk).update(open_flags=99)
+        with self.assertRaises(ValidationError):
+            FarmerReport.objects.bulk_update([report], ["open_flags"])
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class StaffRouteGuardTests(TestCase):
+    def setUp(self):
+        self.buyer = make_user("sweep-buyer")
+        self.farmer = make_user("sweep-farmer", Profile.Role.FARMER)
+        self.category = Category.objects.create(name="Sweep Produce")
+        self.listing = make_listing(self.farmer, self.category)
+        self.report = Report.objects.create(
+            reporter=self.buyer,
+            subject_label="Sweep",
+            message="A complaint.",
+        )
+        self.routes = [
+            reverse("staff_monitor"),
+            reverse("staff_prices"),
+            reverse("staff_flags"),
+            reverse("staff_analytics"),
+            reverse("staff_audit"),
+            reverse("staff_users"),
+            reverse("staff_reports"),
+            reverse("staff_admin_report"),
+            reverse("staff_report_detail", args=[self.report.pk]),
+            reverse("staff_user_status", args=[self.buyer.pk]),
+            reverse("staff_user_role", args=[self.buyer.pk]),
+            reverse("staff_user_pricing", args=[self.buyer.pk]),
+            reverse("staff_user_unlock", args=[self.buyer.pk]),
+            reverse("staff_user_report", args=[self.farmer.pk]),
+        ]
+
+    def test_an_anonymous_visitor_is_sent_to_the_admin_login(self):
+        for url in self.routes:
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 302, url)
+            self.assertTrue(
+                response["Location"].startswith(reverse("admin:login")),
+                url,
+            )
+
+    def test_a_buyer_is_refused(self):
+        self.client.force_login(self.buyer)
+
+        for url in self.routes:
+            self.assertEqual(self.client.get(url).status_code, 403, url)
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class CapabilityMatrixTests(TestCase):
+    market_pages = ("staff_prices", "staff_flags", "staff_analytics")
+    staff_pages = (
+        "staff_users",
+        "staff_monitor",
+        "staff_reports",
+        "staff_audit",
+    )
+
+    def setUp(self):
+        self.officer = make_user("matrix-officer", Profile.Role.MARKET_OFFICER)
+        self.staff = make_user("matrix-staff", staff=True)
+        self.buyer = make_user("matrix-buyer")
+
+    def test_the_officer_holds_only_the_market_pages(self):
+        self.client.force_login(self.officer)
+
+        for name in self.market_pages:
+            self.assertEqual(
+                self.client.get(reverse(name)).status_code, 200, name
+            )
+        for name in self.staff_pages:
+            self.assertEqual(
+                self.client.get(reverse(name)).status_code, 403, name
+            )
+
+    def test_staff_holds_every_page(self):
+        self.client.force_login(self.staff)
+
+        for name in (*self.market_pages, *self.staff_pages):
+            self.assertEqual(
+                self.client.get(reverse(name)).status_code, 200, name
+            )
+
+    def test_a_buyer_holds_no_page(self):
+        self.client.force_login(self.buyer)
+
+        for name in (*self.market_pages, *self.staff_pages):
+            self.assertEqual(
+                self.client.get(reverse(name)).status_code, 403, name
+            )
+
+    def test_a_suspended_price_officer_loses_the_market_pages(self):
+        self.officer.profile.pricing_suspended_at = timezone.now()
+        self.officer.profile.save(update_fields=["pricing_suspended_at"])
+        self.client.force_login(self.officer)
+
+        for name in self.market_pages:
+            self.assertEqual(
+                self.client.get(reverse(name)).status_code, 403, name
+            )
+
+    def test_plain_staff_is_refused_the_superuser_actions(self):
+        self.client.force_login(self.staff)
+
+        for name in ("staff_user_create", "staff_user_pricing"):
+            self.assertEqual(
+                self.client.post(
+                    reverse(name, args=[] if name == "staff_user_create" else [self.buyer.pk])
+                ).status_code,
+                403,
+                name,
+            )

@@ -1,0 +1,8 @@
+{{ notification.title }}
+
+{{ notification.body }}
+
+See the logged prices for this commodity: {{ url }}
+
+You are receiving this because you have a paid listing for this commodity.
+Turn these emails off in your profile: {{ profile_url }}
