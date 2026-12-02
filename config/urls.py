@@ -127,6 +127,9 @@ urlpatterns = [
     path('notifications/', include('notifications.urls')),
     # Deals a farmer's accepted offers produced.
     path('orders/', include('orders.urls')),
+    # Read-only reference prices: the listing form's fragment, and the
+    # history page. Nothing under this prefix writes a price.
+    path('prices/', include('pricing.urls')),
     # Staff monitoring; every view is wrapped in staff_member_required except
     # the reporter-facing form, which any signed-in account can open.
     path('staff/', include('staffpanel.urls')),

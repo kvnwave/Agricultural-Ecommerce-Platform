@@ -6,6 +6,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import IntegrityError
 from django.test import TestCase
+from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import Profile, User
@@ -254,3 +255,56 @@ class SnapshotCommandTests(TestCase):
 
         self.assertFalse(ReferencePrice.objects.exists())
         self.assertIn("0 written", output)
+
+
+class ReferenceLookupTests(TestCase):
+    def setUp(self):
+        self.farmer = make_farmer("lookup-farmer")
+        self.category = Category.objects.create(name="Lookup Produce")
+
+    def make_sample(self, count=MIN_SAMPLE, **overrides):
+        for _ in range(count):
+            make_listing(self.farmer, self.category, **overrides)
+
+    def lookup(self, **params):
+        return self.client.get(reverse("reference_lookup"), params)
+
+    def test_the_panel_shows_the_range_and_the_date(self):
+        self.make_sample()
+        snapshot()
+
+        response = self.lookup(
+            category=self.category.slug,
+            unit=Listing.Unit.KILOGRAM,
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTemplateUsed(response, "pricing/_reference_panel.html")
+        self.assertContains(response, "₱100.00")
+        self.assertContains(response, "5 listings")
+        self.assertContains(response, "from the marketplace")
+
+    def test_an_unknown_category_asks_for_a_choice(self):
+        response = self.lookup(category="not-a-category", unit="kg")
+
+        self.assertContains(response, "Pick a category and unit")
+
+    def test_a_thin_commodity_says_there_is_no_reference(self):
+        self.make_sample(count=MIN_SAMPLE - 1)
+        snapshot()
+
+        response = self.lookup(
+            category=self.category.slug,
+            unit=Listing.Unit.KILOGRAM,
+        )
+
+        self.assertContains(response, "Not enough recent prices")
+        self.assertNotContains(response, "₱")
+
+    def test_the_listing_form_includes_the_panel_hook(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(reverse("listing_create"))
+
+        self.assertContains(response, reverse("reference_lookup"))
+        self.assertContains(response, "reference-panel")
