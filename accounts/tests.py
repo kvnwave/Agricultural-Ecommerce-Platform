@@ -2325,3 +2325,596 @@ class FollowTests(TestCase):
         response = self.client.post(self.url, {"follow": "1"})
 
         self.assertEqual(response.status_code, 429)
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class MarketOfficerTests(TestCase):
+    """An officer reads the market data and cannot trade."""
+
+    def setUp(self):
+        user_model = get_user_model()
+        self.officer = user_model.objects.create_user(
+            username="officer-one",
+            email="officer@example.com",
+            password="temporary-pass-1",
+        )
+        self.officer.profile.role = Profile.Role.MARKET_OFFICER
+        self.officer.profile.save(update_fields=["role"])
+        self.farmer = user_model.objects.create_user(
+            username="officer-farmer",
+            email="officer-farmer@example.com",
+            password="temporary-pass-1",
+        )
+        self.farmer.profile.role = Profile.Role.FARMER
+        self.farmer.profile.save(update_fields=["role"])
+
+    def test_an_officer_holds_the_market_data_and_nothing_else(self):
+        from config.permissions import (
+            CREATE_STAFF,
+            MANAGE_MARKET_DATA,
+            MODERATE_LISTINGS,
+            has_capability,
+        )
+
+        self.assertTrue(has_capability(self.officer, MANAGE_MARKET_DATA))
+        self.assertFalse(has_capability(self.officer, MODERATE_LISTINGS))
+        self.assertFalse(has_capability(self.officer, CREATE_STAFF))
+
+    def test_an_officer_reads_the_pricing_queue_and_the_report(self):
+        self.client.force_login(self.officer)
+
+        self.assertEqual(self.client.get(reverse("staff_flags")).status_code, 200)
+        self.assertEqual(
+            self.client.get(reverse("staff_analytics")).status_code, 200
+        )
+
+    def test_an_officer_is_refused_the_moderation_pages(self):
+        self.client.force_login(self.officer)
+
+        for name in ("staff_users", "staff_monitor", "staff_reports"):
+            with self.subTest(name=name):
+                self.assertEqual(self.client.get(reverse(name)).status_code, 403)
+
+    def test_a_farmer_is_sent_to_the_admin_login(self):
+        self.client.force_login(self.farmer)
+
+        self.assertEqual(
+            self.client.get(reverse("staff_analytics")).status_code, 302
+        )
+
+    def test_an_officer_cannot_become_a_farmer(self):
+        self.client.force_login(self.officer)
+
+        response = self.client.post(reverse("become_farmer"), follow=True)
+
+        self.officer.profile.refresh_from_db()
+        self.assertEqual(self.officer.profile.role, Profile.Role.MARKET_OFFICER)
+        self.assertContains(response, "cannot sell")
+
+    def test_an_officer_cannot_create_a_listing(self):
+        self.client.force_login(self.officer)
+
+        self.assertEqual(self.client.get(reverse("listing_create")).status_code, 403)
+
+    def test_the_profile_offers_no_marketplace_heading(self):
+        self.client.force_login(self.officer)
+
+        response = self.client.get(reverse("profile"))
+
+        self.assertEqual(response.context["review_sections"], [])
+        self.assertIsNone(response.context["rating_role_label"])
+        self.assertContains(response, "Market data officer")
+
+    def test_signup_does_not_offer_the_officer_role(self):
+        from .forms import SignupForm
+
+        values = [value for value, _label in SignupForm().fields["role"].choices]
+
+        self.assertNotIn(Profile.Role.MARKET_OFFICER, values)
+
+    def test_the_social_role_url_refuses_an_officer(self):
+        response = self.client.get(
+            reverse("social_signup_start", args=["google", "officer"])
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+
+class RoleWriterTests(TestCase):
+    """The role is one column, written in one place."""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            username="role-writer",
+            email="role-writer@example.com",
+            password="temporary-pass-1",
+        )
+
+    def test_each_pairing_leaves_exactly_one_role(self):
+        pairs = [
+            (Profile.Role.BUYER, Profile.Role.FARMER),
+            (Profile.Role.FARMER, Profile.Role.BUYER),
+            (Profile.Role.BUYER, Profile.Role.MARKET_OFFICER),
+            (Profile.Role.MARKET_OFFICER, Profile.Role.FARMER),
+        ]
+
+        for first, second in pairs:
+            with self.subTest(first=first, second=second):
+                self.user.profile.set_role(first)
+                self.user.profile.set_role(second)
+                self.user.profile.refresh_from_db()
+
+                self.assertEqual(self.user.profile.role, second)
+
+    def test_a_role_outside_the_choices_is_refused(self):
+        self.user.profile.set_role(Profile.Role.BUYER)
+
+        with self.assertRaises(ValueError):
+            self.user.profile.set_role("admin")
+
+        self.user.profile.refresh_from_db()
+        self.assertEqual(self.user.profile.role, Profile.Role.BUYER)
+
+    def test_signup_uses_the_same_writer(self):
+        from .forms import save_profile_role
+
+        save_profile_role(self.user, Profile.Role.FARMER)
+
+        self.user.profile.refresh_from_db()
+        self.assertEqual(self.user.profile.role, Profile.Role.FARMER)
+
+
+class ProfileAttributeTests(TestCase):
+    """Each role is asked only for the profile fields it owns."""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            username="attribute-user",
+            email="attribute@example.com",
+            password="temporary-pass-1",
+        )
+        self.client.force_login(self.user)
+
+    def make_market(self):
+        from listings.models import PublicMarket
+
+        return PublicMarket.objects.create(
+            osm_type="node",
+            osm_id=9001,
+            name="Lucena Public Market",
+            latitude="13.9370",
+            longitude="121.6170",
+            city_name="Lucena City",
+            province_name="Quezon",
+        )
+
+    def test_a_buyer_is_asked_for_a_market_and_a_barangay(self):
+        from .forms import ProfileForm
+
+        form = ProfileForm(instance=self.user.profile)
+
+        self.assertIn("preferred_market", form.fields)
+        self.assertIn("barangay", form.fields)
+        self.assertNotIn("farm_name", form.fields)
+        self.assertNotIn("farm_size", form.fields)
+
+    def test_a_farmer_is_asked_for_the_farm_and_a_barangay(self):
+        from .forms import ProfileForm
+
+        self.user.profile.set_role(Profile.Role.FARMER)
+
+        form = ProfileForm(instance=self.user.profile)
+
+        self.assertIn("farm_name", form.fields)
+        self.assertIn("farm_size", form.fields)
+        self.assertIn("barangay", form.fields)
+        self.assertNotIn("preferred_market", form.fields)
+
+    def test_an_officer_is_asked_for_no_marketplace_field(self):
+        from .forms import ProfileForm
+
+        self.user.profile.set_role(Profile.Role.MARKET_OFFICER)
+
+        form = ProfileForm(instance=self.user.profile)
+
+        self.assertIn("barangay", form.fields)
+        self.assertNotIn("farm_name", form.fields)
+        self.assertNotIn("preferred_market", form.fields)
+
+    def test_a_buyer_stores_a_market_and_ignores_a_posted_farm(self):
+        market = self.make_market()
+
+        response = self.client.post(
+            reverse("profile"),
+            {
+                "display_name": "Market buyer",
+                "barangay": "Market View",
+                "preferred_market": str(market.pk),
+                "farm_name": "Sneaky Farm",
+                "farm_size": "10",
+                "email_notifications": "on",
+            },
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.user.profile.refresh_from_db()
+        self.assertEqual(self.user.profile.barangay, "Market View")
+        self.assertEqual(self.user.profile.preferred_market_id, market.pk)
+        self.assertEqual(self.user.profile.farm_name, "")
+        self.assertIsNone(self.user.profile.farm_size)
+
+    def test_a_farmer_stores_the_farm_name_and_size(self):
+        self.user.profile.set_role(Profile.Role.FARMER)
+
+        self.client.post(
+            reverse("profile"),
+            {
+                "display_name": "Farm",
+                "barangay": "Ibabang Dupay",
+                "farm_name": "Santos Farm",
+                "farm_size": "2.50",
+                "email_notifications": "on",
+            },
+        )
+
+        self.user.profile.refresh_from_db()
+        self.assertEqual(self.user.profile.farm_name, "Santos Farm")
+        self.assertEqual(str(self.user.profile.farm_size), "2.50")
+
+    def test_a_negative_farm_size_is_refused(self):
+        self.user.profile.set_role(Profile.Role.FARMER)
+
+        response = self.client.post(
+            reverse("profile"),
+            {
+                "display_name": "Farm",
+                "farm_size": "-1",
+                "email_notifications": "on",
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.user.profile.refresh_from_db()
+        self.assertIsNone(self.user.profile.farm_size)
+
+
+class BarangayFromListingTests(TestCase):
+    """The first published listing fills the barangay once."""
+
+    def setUp(self):
+        self.farmer = get_user_model().objects.create_user(
+            username="barangay-farmer",
+            email="barangay-farmer@example.com",
+            password="temporary-pass-1",
+        )
+        self.farmer.profile.set_role(Profile.Role.FARMER)
+
+    def listing(self, status=None, location="Market View, Lucena City, Quezon"):
+        from listings.models import Listing
+
+        return SimpleNamespace(
+            status=status or Listing.Status.ACTIVE,
+            meetup_location=location,
+        )
+
+    def test_the_first_published_listing_fills_the_barangay(self):
+        from accounts.locations import capture_barangay
+        from listings.models import PhilippinePlace
+
+        place = SimpleNamespace(
+            level=PhilippinePlace.Level.BARANGAY, name="Market View"
+        )
+
+        with mock.patch(
+            "listings.locations.match_location", return_value=place
+        ):
+            changed = capture_barangay(self.farmer.profile, self.listing())
+
+        self.assertTrue(changed)
+        self.farmer.profile.refresh_from_db()
+        self.assertEqual(self.farmer.profile.barangay, "Market View")
+
+    def test_a_later_listing_never_overwrites_it(self):
+        from accounts.locations import capture_barangay
+
+        self.farmer.profile.barangay = "Ibabang Dupay"
+        self.farmer.profile.save(update_fields=["barangay"])
+
+        with mock.patch("listings.locations.match_location") as match:
+            changed = capture_barangay(self.farmer.profile, self.listing())
+
+        self.assertFalse(changed)
+        match.assert_not_called()
+        self.farmer.profile.refresh_from_db()
+        self.assertEqual(self.farmer.profile.barangay, "Ibabang Dupay")
+
+    def test_a_city_match_leaves_the_barangay_empty(self):
+        from accounts.locations import capture_barangay
+        from listings.models import PhilippinePlace
+
+        place = SimpleNamespace(
+            level=PhilippinePlace.Level.MUNICIPALITY, name="Lucena City"
+        )
+
+        with mock.patch(
+            "listings.locations.match_location", return_value=place
+        ):
+            changed = capture_barangay(
+                self.farmer.profile, self.listing(location="Lucena City")
+            )
+
+        self.assertFalse(changed)
+        self.farmer.profile.refresh_from_db()
+        self.assertEqual(self.farmer.profile.barangay, "")
+
+    def test_a_draft_teaches_nothing(self):
+        from accounts.locations import capture_barangay
+        from listings.models import Listing
+
+        with mock.patch("listings.locations.match_location") as match:
+            changed = capture_barangay(
+                self.farmer.profile,
+                self.listing(status=Listing.Status.DRAFT),
+            )
+
+        self.assertFalse(changed)
+        match.assert_not_called()
+
+    def test_the_about_row_prefers_the_stored_barangay(self):
+        from accounts.views import _profile_location
+
+        self.farmer.profile.barangay = "Market View"
+        self.farmer.profile.save(update_fields=["barangay"])
+
+        self.assertEqual(_profile_location(self.farmer), "Market View")
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class DeactivateAccountTests(TestCase):
+    """The owner closes the account, after proving it is the owner."""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            username="close-me",
+            email="close-me@example.com",
+            password="temporary-pass-1",
+        )
+        self.url = reverse("profile_deactivate")
+
+    def test_a_wrong_password_changes_nothing(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            self.url, {"password": "not-my-password"}, follow=True
+        )
+
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+        self.assertIsNone(self.user.profile.deactivated_at)
+        self.assertContains(response, "not correct")
+
+    def test_the_owner_closes_the_account(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            self.url, {"password": "temporary-pass-1"}
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.is_active)
+        self.assertFalse(self.user.has_usable_password())
+        self.assertEqual(self.user.profile.deactivated_by_id, self.user.pk)
+        self.assertIsNotNone(self.user.profile.deactivated_at)
+        # The session is gone, not just the login rights.
+        self.assertEqual(self.client.get(reverse("profile")).status_code, 302)
+
+    def test_a_passwordless_account_types_its_username(self):
+        self.user.set_unusable_password()
+        self.user.save(update_fields=["password"])
+        self.client.force_login(self.user)
+
+        refused = self.client.post(
+            self.url, {"username": "someone-else"}, follow=True
+        )
+
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+        self.assertContains(refused, "Type your username")
+
+        self.client.post(self.url, {"username": "close-me"})
+
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.is_active)
+
+    def test_a_get_request_is_refused(self):
+        self.client.force_login(self.user)
+
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+
+    def test_one_account_closes_only_itself(self):
+        other = get_user_model().objects.create_user(
+            username="other-close",
+            email="other-close@example.com",
+            password="temporary-pass-1",
+        )
+        self.client.force_login(other)
+
+        self.client.post(self.url, {"password": "temporary-pass-1"})
+
+        self.user.refresh_from_db()
+        other.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+        self.assertFalse(other.is_active)
+
+
+class BuyerReviewsSurviveSellingTests(TestCase):
+    """A buyer who starts selling keeps the rating they earned."""
+
+    def setUp(self):
+        user_model = get_user_model()
+        self.buyer = user_model.objects.create_user(
+            username="review-buyer",
+            email="review-buyer@example.com",
+            password="temporary-pass-1",
+        )
+        self.farmer = user_model.objects.create_user(
+            username="review-farmer",
+            email="review-farmer@example.com",
+            password="temporary-pass-1",
+        )
+        self.farmer.profile.set_role(Profile.Role.FARMER)
+
+    def test_the_buyer_review_survives_the_switch_to_selling(self):
+        from chat.models import Conversation, Offer
+        from listings.models import Category, Listing
+        from reviews.models import Review
+
+        category = Category.objects.create(name="Review Produce")
+        listing = Listing.objects.create(
+            farmer=self.farmer,
+            category=category,
+            title="Review tomatoes",
+            description="Fresh from the farm.",
+            price="100.00",
+            stock_quantity="5",
+            meetup_location="Public market",
+            status=Listing.Status.ACTIVE,
+        )
+        conversation = Conversation.objects.create(
+            listing=listing,
+            listing_title=listing.title,
+            buyer=self.buyer,
+            farmer=self.farmer,
+        )
+        offer = Offer.objects.create(
+            conversation=conversation,
+            buyer=self.buyer,
+            unit_price="90.00",
+            unit="kg",
+            quantity="2",
+            listing_price="100.00",
+            status=Offer.Status.ACCEPTED,
+        )
+        Review.objects.create(
+            offer=offer,
+            reviewer=self.farmer,
+            reviewee=self.buyer,
+            role=Review.Role.BUYER,
+            rating=5,
+        )
+
+        self.buyer.profile.set_role(Profile.Role.FARMER)
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("profile"))
+
+        sections = response.context["review_sections"]
+        self.assertEqual(
+            [section["role"] for section in sections],
+            [Review.Role.SELLER, Review.Role.BUYER],
+        )
+        self.assertEqual(response.context["buyer_review_count"], 1)
+        self.assertContains(response, "As a buyer")
+        self.assertContains(response, "As a seller")
+
+
+class PrivacyNoticeTests(TestCase):
+    """The notice names the data, and signup points at it."""
+
+    def test_the_notice_names_what_is_collected(self):
+        response = self.client.get(reverse("privacy_notice"))
+
+        self.assertEqual(response.status_code, 200)
+        for phrase in (
+            "RA 10173",
+            "Email address",
+            "Barangay",
+            "chat messages",
+            "How long it is kept",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertContains(response, phrase)
+
+    def test_signup_shows_the_notice_before_creating_the_account(self):
+        response = self.client.get(reverse("account_signup"))
+
+        self.assertContains(response, reverse("privacy_notice"))
+        self.assertContains(response, "privacy notice")
+
+
+class DeleteAccountTests(TestCase):
+    """Deleting hides the person and keeps the deal readable."""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            username="delete-me",
+            email="delete-me@example.com",
+            password="temporary-pass-1",
+        )
+        self.user.profile.display_name = "Ana Santos"
+        self.user.profile.barangay = "Market View"
+        self.user.profile.save(update_fields=["display_name", "barangay"])
+        self.url = reverse("profile_delete")
+
+    def profile(self):
+        return Profile.objects.get(user=self.user)
+
+    def make_listing(self):
+        from listings.models import Category, Listing
+
+        category, _ = Category.objects.get_or_create(name="Delete Produce")
+        return Listing.objects.create(
+            farmer=self.user,
+            category=category,
+            title="Delete carrots",
+            description="Fresh.",
+            price="10.00",
+            stock_quantity="5",
+            meetup_location="Public market",
+            status=Listing.Status.ACTIVE,
+        )
+
+    def test_a_wrong_password_changes_nothing(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(self.url, {"password": "nope"}, follow=True)
+
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+        self.assertEqual(self.user.email, "delete-me@example.com")
+        self.assertContains(response, "not correct")
+
+    def test_deletion_anonymizes_the_account(self):
+        from listings.models import Listing
+
+        listing = self.make_listing()
+        self.client.force_login(self.user)
+
+        self.client.post(self.url, {"password": "temporary-pass-1"})
+
+        self.user.refresh_from_db()
+        profile = self.profile()
+        self.assertFalse(self.user.is_active)
+        self.assertEqual(self.user.email, f"deleted-{self.user.pk}@invalid")
+        self.assertEqual(self.user.username, f"deleted-{self.user.pk}")
+        self.assertEqual(profile.display_name, "")
+        self.assertEqual(profile.barangay, "")
+        self.assertEqual(profile.public_name, "Deleted account")
+        self.assertIsNotNone(profile.deleted_at)
+        listing.refresh_from_db()
+        self.assertEqual(listing.status, Listing.Status.ARCHIVED)
+        # The session is gone too.
+        self.assertEqual(self.client.get(reverse("profile")).status_code, 302)
+
+    def test_a_second_deletion_is_a_no_op(self):
+        from accounts.deletion import anonymize_account
+
+        self.assertTrue(anonymize_account(self.user))
+        self.user.refresh_from_db()
+        email = self.user.email
+
+        self.assertFalse(anonymize_account(self.user))
+
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, email)

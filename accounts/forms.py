@@ -83,8 +83,15 @@ def configure_auth_widgets(form):
 
 
 def account_role_field(*, initial=None):
+    # Signup offers the marketplace roles only: the officer role is granted by
+    # a super-administrator, never chosen by the person creating the account.
+    choices = [
+        (value, label)
+        for value, label in Profile.Role.choices
+        if value != Profile.Role.MARKET_OFFICER
+    ]
     return forms.ChoiceField(
-        choices=[("", "Account type"), *Profile.Role.choices],
+        choices=[("", "Account type"), *choices],
         label="Account type",
         initial=initial,
         widget=forms.Select(attrs={"class": "auth-input auth-select"}),
@@ -93,8 +100,9 @@ def account_role_field(*, initial=None):
 
 
 def save_profile_role(user, role):
-    user.profile.role = role
-    user.profile.save(update_fields=["role"])
+    """Signup's entry point; the model owns the only-writer rule."""
+
+    user.profile.set_role(role)
 
 
 class LoginForm(AllauthLoginForm):
@@ -245,6 +253,10 @@ class ProfileForm(forms.ModelForm):
         model = Profile
         fields = (
             "display_name",
+            "barangay",
+            "farm_name",
+            "farm_size",
+            "preferred_market",
             "avatar",
             "remove_avatar",
             "cover",
@@ -254,6 +266,10 @@ class ProfileForm(forms.ModelForm):
         )
         labels = {
             "display_name": "Display name",
+            "barangay": "Barangay",
+            "farm_name": "Farm name",
+            "farm_size": "Farm size (hectares)",
+            "preferred_market": "Preferred market",
             "email_notifications": "Email me when someone messages me",
             "show_google_avatar": "Use my Google profile photo when no photo is uploaded",
         }
@@ -271,6 +287,54 @@ class ProfileForm(forms.ModelForm):
                     "autocomplete": "organization",
                 }
             ),
+            "barangay": forms.TextInput(
+                attrs={
+                    "class": (
+                        "mt-1.5 w-full rounded-xl border border-mist bg-paper "
+                        "px-3.5 py-2.5 text-sm text-ink placeholder:text-mute "
+                        "focus:border-leaf focus:outline-none focus:ring-2 "
+                        "focus:ring-leaf/40"
+                    ),
+                    "placeholder": "e.g. Market View",
+                    "maxlength": "120",
+                    "autocomplete": "address-level3",
+                }
+            ),
+            "farm_name": forms.TextInput(
+                attrs={
+                    "class": (
+                        "mt-1.5 w-full rounded-xl border border-mist bg-paper "
+                        "px-3.5 py-2.5 text-sm text-ink placeholder:text-mute "
+                        "focus:border-leaf focus:outline-none focus:ring-2 "
+                        "focus:ring-leaf/40"
+                    ),
+                    "placeholder": "e.g. Santos Family Farm",
+                    "maxlength": "90",
+                }
+            ),
+            "farm_size": forms.NumberInput(
+                attrs={
+                    "class": (
+                        "mt-1.5 w-full rounded-xl border border-mist bg-paper "
+                        "px-3.5 py-2.5 text-sm text-ink placeholder:text-mute "
+                        "focus:border-leaf focus:outline-none focus:ring-2 "
+                        "focus:ring-leaf/40"
+                    ),
+                    "step": "0.01",
+                    "min": "0",
+                    "placeholder": "e.g. 2.5",
+                }
+            ),
+            "preferred_market": forms.Select(
+                attrs={
+                    "class": (
+                        "mt-1.5 w-full rounded-xl border border-mist bg-paper "
+                        "px-3.5 py-2.5 text-sm text-ink "
+                        "focus:border-leaf focus:outline-none focus:ring-2 "
+                        "focus:ring-leaf/40"
+                    )
+                }
+            ),
             "email_notifications": forms.CheckboxInput(
                 attrs={"class": "h-4 w-4 rounded border-mist text-leaf focus:ring-leaf"}
             ),
@@ -285,6 +349,22 @@ class ProfileForm(forms.ModelForm):
         # stored name now and delete it only after the new one commits.
         self._old_avatar = self.instance.avatar.name if self.instance.pk else ""
         self._old_cover = self.instance.cover.name if self.instance.pk else ""
+        self._limit_fields_to_role()
+
+    def _limit_fields_to_role(self):
+        """Keep only the field group the account's role owns.
+
+        The other role's inputs are removed, not hidden: a posted value for a
+        field this account cannot own is then ignored instead of stored. Every
+        role keeps the barangay.
+        """
+
+        role = self.instance.role
+        if role != Profile.Role.FARMER:
+            self.fields.pop("farm_name", None)
+            self.fields.pop("farm_size", None)
+        if role != Profile.Role.BUYER:
+            self.fields.pop("preferred_market", None)
 
     def clean_display_name(self):
         return (self.cleaned_data.get("display_name") or "").strip()
@@ -331,6 +411,62 @@ class ProfileForm(forms.ModelForm):
             lambda name=old_name, storage=storage: storage.delete(name),
             robust=True,
         )
+
+
+class DeactivateAccountForm(forms.Form):
+    """Proof that the person closing the account is its owner.
+
+    A logged-in session is not proof on its own: a borrowed browser would let
+    anyone close an account. An account with a password re-enters it; an
+    account without one, which is a Google-only signup, types its username,
+    because there is no password to ask for.
+    """
+
+    password = forms.CharField(required=False, strip=False)
+    username = forms.CharField(required=False, max_length=150)
+
+    def __init__(self, *args, user, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+        input_class = (
+            "mt-1.5 w-full rounded-xl border border-mist bg-paper px-3.5 "
+            "py-2.5 text-sm text-ink placeholder:text-mute focus:border-red-400 "
+            "focus:outline-none focus:ring-2 focus:ring-red-200"
+        )
+        if user.has_usable_password():
+            self.fields.pop("username")
+            self.fields["password"] = forms.CharField(
+                label="Your password",
+                strip=False,
+                widget=forms.PasswordInput(
+                    attrs={
+                        "class": input_class,
+                        "autocomplete": "current-password",
+                    }
+                ),
+            )
+        else:
+            self.fields.pop("password")
+            self.fields["username"] = forms.CharField(
+                label="Your username",
+                max_length=150,
+                widget=forms.TextInput(
+                    attrs={"class": input_class, "autocomplete": "off"}
+                ),
+            )
+
+    def clean(self):
+        cleaned = super().clean()
+        if self.user.has_usable_password():
+            if not self.user.check_password(cleaned.get("password") or ""):
+                raise forms.ValidationError("That password is not correct.")
+        else:
+            typed = (cleaned.get("username") or "").strip().lower()
+            if typed != self.user.get_username().lower():
+                raise forms.ValidationError(
+                    "Type your username exactly to confirm."
+                )
+        return cleaned
 
 
 class ResetPasswordForm(AllauthResetPasswordForm):

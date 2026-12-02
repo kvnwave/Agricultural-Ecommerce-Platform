@@ -1379,3 +1379,58 @@ class OfferSentRefreshTests(TestCase):
         payload = layer.calls[0][1]["payload"]
         self.assertEqual(payload["type"], "offer")
         self.assertNotIn("body", payload)
+
+
+class BulkOrderInboxTests(TestCase):
+    """A bulk-order inquiry is the farmer's first message."""
+
+    def setUp(self):
+        from datetime import timedelta
+
+        self.farmer = create_farmer("bulk-farmer")
+        self.buyer = create_buyer("bulk-buyer")
+
+        plain_listing = create_listing(self.farmer, title="Plain cabbage")
+        self.plain_thread = create_conversation(plain_listing, self.buyer)
+
+        bulk_listing = create_listing(self.farmer, title="Bulk rice")
+        bulk_listing.bulk_order = True
+        bulk_listing.save(update_fields=["bulk_order"])
+        self.bulk_thread = create_conversation(bulk_listing, self.buyer)
+
+        # The ordinary thread is the newer one, so only the priority can put
+        # the bulk thread on top.
+        now = timezone.now()
+        Conversation.objects.filter(pk=self.plain_thread.pk).update(
+            last_message_at=now
+        )
+        Conversation.objects.filter(pk=self.bulk_thread.pk).update(
+            last_message_at=now - timedelta(minutes=5)
+        )
+
+    def test_the_farmer_sees_the_bulk_order_first(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(reverse("chat"))
+
+        self.assertEqual(
+            response.context["conversations"][0].pk, self.bulk_thread.pk
+        )
+        self.assertContains(response, "Bulk order")
+
+    def test_the_buyer_keeps_plain_recency(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("chat"))
+
+        self.assertEqual(
+            response.context["conversations"][0].pk, self.plain_thread.pk
+        )
+
+    def test_a_deleted_listing_does_not_break_the_list(self):
+        Conversation.objects.filter(pk=self.bulk_thread.pk).update(listing=None)
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(reverse("chat"))
+
+        self.assertEqual(response.status_code, 200)

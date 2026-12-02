@@ -1,0 +1,81 @@
+{% extends 'base.html' %}
+
+{% block title %}Privacy notice{% endblock %}
+
+{% block content %}
+  <main id="main" tabindex="-1" class="mx-auto max-w-3xl px-4 py-8">
+    <h1 class="text-h3 font-semibold text-ink">Privacy notice</h1>
+    <p class="mt-2 text-sm text-ink/70">
+      This notice follows the Data Privacy Act of 2012 (RA 10173). It lists
+      every piece of personal data the marketplace stores, why, and how long it
+      keeps it. Nothing outside this list is collected.
+    </p>
+
+    <section class="mt-8">
+      <h2 class="text-h5 font-semibold text-ink">What is collected</h2>
+      <dl class="mt-3 space-y-3 text-sm">
+        <div>
+          <dt class="font-medium text-ink">Account</dt>
+          <dd class="text-ink/70">
+            Email address, username, password hash, display name, and the
+            Google account details when that sign-in is connected.
+          </dd>
+        </div>
+        <div>
+          <dt class="font-medium text-ink">Profile</dt>
+          <dd class="text-ink/70">
+            Barangay; for farmers, the farm name and size in hectares; for
+            buyers, the preferred public market. Optional phone number and
+            location, when the owner supplies them, and the profile and cover
+            photos.
+          </dd>
+        </div>
+        <div>
+          <dt class="font-medium text-ink">Marketplace activity</dt>
+          <dd class="text-ink/70">
+            Listings and their photos, chat messages, price offers, accepted
+            deals, reviews and follows.
+          </dd>
+        </div>
+        <div>
+          <dt class="font-medium text-ink">Preferences and notices</dt>
+          <dd class="text-ink/70">
+            Whether email or SMS notifications are wanted, and the in-app
+            notifications already sent.
+          </dd>
+        </div>
+      </dl>
+    </section>
+
+    <section class="mt-8">
+      <h2 class="text-h5 font-semibold text-ink">Why it is collected</h2>
+      <p class="mt-2 text-sm text-ink/70">
+        To run the account, show a seller to buyers, carry a conversation and a
+        deal, rate a completed deal, and send the notifications the owner asked
+        for. It is not sold, and the marketplace has no advertising profile.
+      </p>
+    </section>
+
+    <section class="mt-8">
+      <h2 class="text-h5 font-semibold text-ink">How long it is kept</h2>
+      <p class="mt-2 text-sm text-ink/70">
+        Account and profile data stay while the account is open. Closing an
+        account keeps the deal history, because a completed deal is evidence
+        both sides may need, and takes the listings off the marketplace.
+        Deleting an account replaces the person with an anonymous row: email,
+        username, names and photos are cleared, and only the deal record
+        remains.
+      </p>
+    </section>
+
+    <section class="mt-8">
+      <h2 class="text-h5 font-semibold text-ink">The owner's choices</h2>
+      <p class="mt-2 text-sm text-ink/70">
+        A signed-in account can correct its profile, close itself from the
+        Settings tab, or delete itself permanently. Staff can reinstate a
+        closed account; deletion is not reversible. A report filed with staff
+        is handled from the complaint queue.
+      </p>
+    </section>
+  </main>
+{% endblock %}

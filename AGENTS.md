@@ -163,6 +163,7 @@ Use `python manage.py createsuperuser` for staff access.
 | --- | --- |
 | `config/` | Settings, root URLs, database URL handling, storage options |
 | `config/mailjet.py` | Django email backend for Mailjet's HTTPS Send API, used when `MAILJET_API_KEY`/`MAILJET_SECRET_KEY` are set so production mail does not need SMTP |
+| `config/permissions.py` | The staff powers — market data, moderation, staff creation — and `capability_required`; `accounts/templatetags/permissions.py` exposes the same check to templates as `can` |
 | `accounts/` | Custom user, profile, signup, username policy, role upgrade, allauth adapters |
 | `listings/` | Categories, listings, images, likes, views, forms, admin, demo-data command |
 | `listings/category_data.py` | Frozen two-level category taxonomy seeded by data migration |
@@ -255,6 +256,7 @@ must live under `templates/` and extend `base.html`.
 | `account/email/<name>_subject.txt`, `<name>_message.txt` / `.html` | allauth | Subjects and bodies for the six account emails |
 | `accounts/email/email_change_code`, `_confirm`, `_done` (`.txt` / `.html`) | `accounts/emails.py` | Sign-in code, confirm-new-address and address-changed mails |
 | `home.html` | `home` | Landing page: hero, how it works, sell-produce call to action |
+| `privacy.html` | `privacy_notice` | RA 10173 notice: what is collected, why, retention, owner choices; signup links it |
 | `bare.html` | Error pages (500), allauth shells | Minimal shell without navigation |
 
 ## Non-negotiable product decisions
@@ -269,7 +271,35 @@ must live under `templates/` and extend `base.html`.
 - Google login is optional. Buttons appear only when both
   `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set.
 - Every user has one profile, created by a `post_save` signal on `User`.
-- Roles are `buyer` and `farmer`, chosen at signup.
+- The profile carries `barangay` for every role, `farm_name` and `farm_size`
+  (hectares) for farmers, and `preferred_market` for buyers. `ProfileForm`
+  removes the other role's fields, so a posted value the role cannot own is
+  ignored rather than stored. `barangay` is filled once from the first
+  published listing through `listings.locations.match_location`; later listings
+  never overwrite it, and a listing that names only a city leaves it empty.
+- Roles are `buyer` and `farmer`, chosen at signup, plus `officer`
+  (`Profile.Role.MARKET_OFFICER`) for a market data officer. Signup never
+  offers the officer role; only a super-administrator grants or removes it, and
+  it holds the market data pages and nothing else. `Profile.set_role()` is the
+  only writer of the field: it refuses a value outside the choices, so an
+  account cannot end up holding a role no page understands.
+- A buyer is an ordinary buyer account. The one difference is the listing's
+  `bulk_order` flag: the farmer's inbox sorts an inquiry about that listing
+  above the rest and marks it `Bulk order`, because it may be a large
+  transaction. The buyer's own list keeps plain recency, and no account flag
+  exists for it.
+- An owner closes their own account from the Settings Danger zone, which first
+  re-authenticates them: the password, or the typed username when the account
+  has no usable password. Closing sets `is_active=False`, records
+  `deactivated_at`/`deactivated_by`, and replaces the password hash so other
+  sessions stop authenticating. The staff panel shows "Closed by owner" rather
+  than "Suspended".
+- Deleting is separate from closing and needs the same re-authentication. It
+  anonymizes the row (`accounts/deletion.py`): email becomes
+  `deleted-<id>@invalid`, username `deleted-<id>`, names, photos, addresses and
+  provider tokens go, and listings are archived. Offers, orders and reviews stay
+  attached to the anonymous row, whose `Profile.public_name` is "Deleted
+  account".
 - Farmers can create and manage listings. Buyers can browse and save.
 - `user.profile.avatar_url` prefers an uploaded avatar, then the Google
   picture, then an empty string. It is cached per profile instance.
@@ -413,8 +443,10 @@ navigation, so they carry neither the skip link nor the `#main` target.
 
 Do not add a second header, navigation, or logout form. The navigation shows:
 
-- The **AgriCommerce** wordmark, linking to `/listings/`, so the site names
-  itself and a visitor can always return to the marketplace.
+- The brand slot links to `/listings/`, so a visitor can always return to the
+  marketplace. It currently renders the word `logo` as a placeholder, in the
+  header and in `partials/logo.html` on the auth pages; swap both when a logo
+  asset exists.
 - Browse and Categories for everyone. Categories opens
   `/categories/`, which is otherwise reachable only from a search result.
   (There is still no search box on the browse page; see the note under Browse.)
@@ -479,6 +511,7 @@ one-off notice.
 | Path | URL name | Methods | Access | Template |
 | --- | --- | --- | --- | --- |
 | `/` | `home` | GET | Public | `home.html` |
+| `/privacy/` | `privacy_notice` | GET | Public | `privacy.html` |
 | `/categories/` | `category_index` | use GET | Public | `listings/categories.html` |
 | `/categories/<public_id>/<slug>/` | `category_detail` | GET | Public | `listings/category_detail.html` |
 | `/categories/<public_id>/` | `category_detail_bare` | GET | Public | Redirects to the canonical URL |
@@ -497,6 +530,7 @@ one-off notice.
 | `/staff/flags/` | `staff_flags` | GET | Staff | `staffpanel/flags.html` |
 | `/staff/analytics/` | `staff_analytics` | GET | Staff | `staffpanel/analytics.html` |
 | `/staff/users/` | `staff_users` | GET | Staff | `staffpanel/users.html` |
+| `/staff/users/create/` | `staff_user_create` | POST | Superuser | Redirects to `staff_users` |
 | `/staff/users/<int:user_id>/status/` | `staff_user_status` | POST | Staff | Redirects to `staff_users` |
 | `/staff/users/<int:user_id>/role/` | `staff_user_role` | POST | Staff | Redirects to `staff_users` |
 | `/staff/reports/` | `staff_reports` | GET | Staff | `staffpanel/reports.html` |
@@ -511,6 +545,8 @@ one-off notice.
 | `/farmers/<username>/` | `farmer_profile` | GET | Public | `accounts/public_profile.html` |
 | `/farmers/<username>/follow/` | `follow_toggle` | POST | Signed in, not self | Redirects to `farmer_profile`, keeping a known `?tab=` |
 | `/accounts/become-farmer/` | `become_farmer` | POST | Signed in | Redirects to `profile` |
+| `/accounts/deactivate/` | `profile_deactivate` | POST | Owner, re-authenticated | Redirects to `home` |
+| `/accounts/delete/` | `profile_delete` | POST | Owner, re-authenticated | Redirects to `home` |
 | `/accounts/username/` | `username_change` | GET, POST | Signed in | `accounts/username_change.html`, or `accounts/_username_dialog.html` for htmx |
 | `/accounts/security/email/` | `security_email` | GET, POST | Signed in | `accounts/_security_email.html` (htmx only) |
 | `/accounts/security/password/` | `security_password` | GET, POST | Signed in | `accounts/_security_password.html` (htmx only) |
@@ -963,7 +999,9 @@ when unknown.
 `user_status` flips `is_active`: a suspended account cannot sign in, and browse
 already leaves out listings whose farmer is inactive, so their produce leaves
 the marketplace without being deleted — reinstating brings it back.
-`user_role` switches `profile.role` between buyer and farmer. Both refuse the
+`user_role` switches `profile.role` between buyer and farmer; naming `officer`
+(or moving an officer away) needs a superuser, so a plain staff account cannot
+mint a privileged role. Both refuse the
 staff member's own account, and `user_status` refuses a superuser, so the panel
 cannot lock out the person using it.
 

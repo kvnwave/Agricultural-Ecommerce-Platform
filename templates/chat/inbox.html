@@ -17,6 +17,12 @@
                 <span class="mt-0.5 block truncate text-xs text-mute">
                   {{ c.other.profile.public_name }}
                 </span>
+                {% if c.listing and c.listing.bulk_order %}
+                  <span class="mt-1 inline-flex rounded-full bg-restock px-2 py-0.5 text-[11px] font-semibold text-ink"
+                        title="This listing accepts bulk orders, so the inquiry may be a large transaction">
+                    Bulk order
+                  </span>
+                {% endif %}
               </span>
               {% if c.unread %}
                 <span class="shrink-0 rounded-full bg-leaf px-2.5 py-0.5 text-xs font-semibold text-white">

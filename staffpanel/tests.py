@@ -571,3 +571,157 @@ class AnalyticsTests(TestCase):
 
         self.assertEqual(response.status_code, 302)
         self.assertIn(reverse("admin:login"), response.url)
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class PrivilegedRoleTests(TestCase):
+    """Only a super-administrator grants the market data officer role."""
+
+    def setUp(self):
+        self.staff = make_user("role-staff", staff=True)
+        self.root = make_user("role-root", staff=True)
+        self.root.is_superuser = True
+        self.root.save(update_fields=["is_superuser"])
+        self.subject = make_user("role-subject")
+
+    def test_staff_cannot_mint_an_officer(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.post(
+            reverse("staff_user_role", args=[self.subject.pk]),
+            {"role": "officer"},
+            follow=True,
+        )
+
+        self.subject.profile.refresh_from_db()
+        self.assertEqual(self.subject.profile.role, Profile.Role.BUYER)
+        self.assertContains(response, "super-administrator")
+
+    def test_a_superuser_can_mint_an_officer(self):
+        self.client.force_login(self.root)
+
+        self.client.post(
+            reverse("staff_user_role", args=[self.subject.pk]), {"role": "officer"}
+        )
+
+        self.subject.profile.refresh_from_db()
+        self.assertEqual(self.subject.profile.role, Profile.Role.MARKET_OFFICER)
+
+    def test_staff_cannot_take_the_role_away(self):
+        self.subject.profile.role = Profile.Role.MARKET_OFFICER
+        self.subject.profile.save(update_fields=["role"])
+        self.client.force_login(self.staff)
+
+        self.client.post(
+            reverse("staff_user_role", args=[self.subject.pk]), {"role": "buyer"}
+        )
+
+        self.subject.profile.refresh_from_db()
+        self.assertEqual(self.subject.profile.role, Profile.Role.MARKET_OFFICER)
+
+    def test_a_superuser_can_take_the_role_away(self):
+        self.subject.profile.role = Profile.Role.MARKET_OFFICER
+        self.subject.profile.save(update_fields=["role"])
+        self.client.force_login(self.root)
+
+        self.client.post(
+            reverse("staff_user_role", args=[self.subject.pk]), {"role": "buyer"}
+        )
+
+        self.subject.profile.refresh_from_db()
+        self.assertEqual(self.subject.profile.role, Profile.Role.BUYER)
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class StaffCreationTests(TestCase):
+    """A staff account is created by a super-administrator, without a password."""
+
+    def setUp(self):
+        self.staff = make_user("creator-staff", staff=True)
+        self.root = make_user("creator-root", staff=True)
+        self.root.is_superuser = True
+        self.root.save(update_fields=["is_superuser"])
+
+    def test_a_staff_account_is_not_offered_the_form(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(reverse("staff_users"))
+
+        self.assertNotContains(response, reverse("staff_user_create"))
+
+    def test_a_staff_account_cannot_create_staff(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.post(
+            reverse("staff_user_create"),
+            {"email": "new-staff@example.com", "role": "buyer"},
+        )
+
+        self.assertEqual(response.status_code, 403)
+        self.assertFalse(
+            User.objects.filter(email="new-staff@example.com").exists()
+        )
+
+    def test_a_superuser_creates_a_staff_account_without_a_password(self):
+        self.client.force_login(self.root)
+
+        self.client.post(
+            reverse("staff_user_create"),
+            {"email": "new-staff@example.com", "role": "officer"},
+        )
+
+        account = User.objects.get(email="new-staff@example.com")
+        self.assertTrue(account.is_staff)
+        self.assertFalse(account.has_usable_password())
+        self.assertEqual(account.profile.role, Profile.Role.MARKET_OFFICER)
+
+    def test_a_duplicate_email_is_refused_case_insensitively(self):
+        make_user("taken-address")
+        User.objects.filter(username="taken-address").update(
+            email="taken@example.com"
+        )
+        self.client.force_login(self.root)
+
+        response = self.client.post(
+            reverse("staff_user_create"),
+            {"email": "TAKEN@example.com", "role": "buyer"},
+            follow=True,
+        )
+
+        self.assertEqual(
+            User.objects.filter(email__iexact="taken@example.com").count(), 1
+        )
+        self.assertContains(response, "already uses that email")
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class OwnerClosureLabelTests(TestCase):
+    """A closed account is not mistaken for a suspended one."""
+
+    def setUp(self):
+        self.staff = make_user("label-staff", staff=True)
+        self.buyer = make_user("label-buyer")
+        self.client.force_login(self.staff)
+
+    def test_the_panel_names_an_owner_closure(self):
+        from django.utils import timezone
+
+        self.buyer.profile.deactivated_at = timezone.now()
+        self.buyer.profile.deactivated_by = self.buyer
+        self.buyer.profile.save(
+            update_fields=["deactivated_at", "deactivated_by"]
+        )
+        self.buyer.is_active = False
+        self.buyer.save(update_fields=["is_active"])
+
+        response = self.client.get(reverse("staff_users"), {"q": "label-buyer"})
+
+        self.assertContains(response, "Closed by owner")
+
+    def test_a_staff_suspension_still_reads_suspended(self):
+        self.client.post(reverse("staff_user_status", args=[self.buyer.pk]))
+
+        response = self.client.get(reverse("staff_users"), {"q": "label-buyer"})
+
+        self.assertContains(response, "Suspended")
+

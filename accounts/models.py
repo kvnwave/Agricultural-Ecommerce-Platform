@@ -1,8 +1,10 @@
 import uuid
+from decimal import Decimal
 from pathlib import Path
 
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser
+from django.core.validators import MinValueValidator
 from django.db import models
 from django.db.models.functions import Lower
 from django.utils.functional import cached_property
@@ -86,6 +88,10 @@ class Profile(models.Model):
     class Role(models.TextChoices):
         FARMER = "farmer", "Farmer"
         BUYER = "buyer", "Buyer"
+        # Reads the market data and moderates nothing: no listing may be made
+        # or messaged from this role. The stored value is 7 characters, which
+        # fits the field's 10, and signup never offers it.
+        MARKET_OFFICER = "officer", "Market data officer"
 
     user = models.OneToOneField(
         settings.AUTH_USER_MODEL,
@@ -107,6 +113,41 @@ class Profile(models.Model):
     )
     phone = models.CharField(max_length=32, blank=True)
     location = models.CharField(max_length=255, blank=True)
+    # Filled from the first published listing's location; the owner can
+    # correct it, and a later listing never overwrites it.
+    barangay = models.CharField(max_length=120, blank=True)
+    # Farmer-only: the marketplace side of the profile.
+    farm_name = models.CharField(max_length=90, blank=True)
+    farm_size = models.DecimalField(
+        max_digits=7,
+        decimal_places=2,
+        null=True,
+        blank=True,
+        validators=[MinValueValidator(Decimal("0"))],
+        help_text="Hectares.",
+    )
+    # Buyer-only: the public market they normally buy from.
+    preferred_market = models.ForeignKey(
+        "listings.PublicMarket",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    # Set when the owner closes the account, so the staff panel can tell that
+    # apart from a suspension. The actor is recorded rather than inferred, and
+    # both survive a panel action.
+    deactivated_at = models.DateTimeField(null=True, blank=True)
+    deactivated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="deactivations_performed",
+    )
+    # A deleted account keeps its row so the deal record survives, so this is
+    # what stops the person being named by it.
+    deleted_at = models.DateTimeField(null=True, blank=True)
     email_notifications = models.BooleanField(default=True)
     # SMS is opt-in because each send has a cost.
     sms_notifications = models.BooleanField(default=False)
@@ -127,6 +168,20 @@ class Profile(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    def set_role(self, role):
+        """The one writer of the role field.
+
+        ``role`` is a single column, so an account can never hold two at once;
+        what needs guarding is the value. A role outside the choices would be
+        stored happily by the database and then match no page, so it is
+        refused here instead, and only this column is written.
+        """
+
+        if role not in type(self).Role.values:
+            raise ValueError(f"Unknown role {role!r}.")
+        self.role = role
+        self.save(update_fields=["role"])
+
     @property
     def public_name(self):
         """Name shown to other users, never the internal username.
@@ -135,6 +190,8 @@ class Profile(models.Model):
         a listing never leaks the email-derived handle.
         """
 
+        if self.deleted_at:
+            return "Deleted account"
         name = (self.display_name or "").strip()
         if name:
             return name

@@ -35,6 +35,13 @@ urlpatterns = [
     ),
     # Dependency-free liveness check; exempt from the app-wide request cap.
     path('healthz/', health_check, name='health_check'),
+    # RA 10173 notice: signup links here, and the page names every field the
+    # marketplace stores.
+    path(
+        'privacy/',
+        TemplateView.as_view(template_name='privacy.html'),
+        name='privacy_notice',
+    ),
     path(settings.DJANGO_ADMIN_PATH, admin.site.urls),
     path('accounts/', accounts_views.profile_view, name='profile'),
     # Public seller shopfront. Usernames are the only handle exposed publicly.
@@ -53,6 +60,19 @@ urlpatterns = [
         'accounts/become-farmer/',
         accounts_views.become_farmer,
         name='become_farmer',
+    ),
+    # Closing an account is a POST behind the Danger zone, and the owner
+    # re-authenticates inside that form before anything changes.
+    path(
+        'accounts/deactivate/',
+        accounts_views.profile_deactivate,
+        name='profile_deactivate',
+    ),
+    # Deleting anonymizes the row, so the orders and reviews behind it survive.
+    path(
+        'accounts/delete/',
+        accounts_views.profile_delete,
+        name='profile_delete',
     ),
     # Settings dialogs: the Security rows post here instead of leaving the
     # profile page. The full allauth pages stay as the no-JS path.

@@ -43,6 +43,71 @@
     {% endif %}
     {% include 'accounts/_profile_settings.html' %}
 
+    {% if tab == 'settings' %}
+      {% comment %}
+        Closing the account needs the owner's own proof, not just a signed-in
+        session: a borrowed browser must not be able to do it. The form asks
+        for the password, or for the username when the account has none.
+      {% endcomment %}
+      <section class="mt-6 rounded-2xl border border-red-200 bg-paper p-6 shadow-sm">
+        <h2 class="text-h5 font-semibold text-red-700">Danger zone</h2>
+        <p class="mt-1 text-sm text-ink/70">
+          Closing your account signs you out everywhere and takes your listings
+          off the marketplace. Your deals and reviews stay, as the privacy
+          notice describes, and support can reinstate the account later.
+        </p>
+        <form method="post" action="{% url 'profile_deactivate' %}" class="mt-4 flex flex-col gap-3 sm:flex-row sm:items-end">
+          {% csrf_token %}
+          {% if user.has_usable_password %}
+            <label class="block min-w-0 flex-1">
+              <span class="mb-1 block text-xs font-medium text-mute">Your password</span>
+              <input type="password" name="password" required autocomplete="current-password"
+                     class="w-full rounded-xl border border-mist bg-paper px-3.5 py-2.5 text-sm text-ink focus:border-red-400 focus:outline-none focus:ring-2 focus:ring-red-200">
+            </label>
+          {% else %}
+            <label class="block min-w-0 flex-1">
+              <span class="mb-1 block text-xs font-medium text-mute">
+                Type <strong>@{{ user.username }}</strong> to confirm
+              </span>
+              <input type="text" name="username" required autocomplete="off"
+                     class="w-full rounded-xl border border-mist bg-paper px-3.5 py-2.5 text-sm text-ink focus:border-red-400 focus:outline-none focus:ring-2 focus:ring-red-200">
+            </label>
+          {% endif %}
+          <button type="submit"
+                  class="rounded-xl border border-red-300 px-4 py-2.5 text-sm font-semibold text-red-700 transition hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400">
+            Close my account
+          </button>
+        </form>
+
+        <form method="post" action="{% url 'profile_delete' %}" class="mt-4 flex flex-col gap-3 border-t border-red-100 pt-4 sm:flex-row sm:items-end">
+          {% csrf_token %}
+          {% if user.has_usable_password %}
+            <label class="block min-w-0 flex-1">
+              <span class="mb-1 block text-xs font-medium text-mute">Your password, to delete permanently</span>
+              <input type="password" name="password" required autocomplete="current-password"
+                     class="w-full rounded-xl border border-mist bg-paper px-3.5 py-2.5 text-sm text-ink focus:border-red-400 focus:outline-none focus:ring-2 focus:ring-red-200">
+            </label>
+          {% else %}
+            <label class="block min-w-0 flex-1">
+              <span class="mb-1 block text-xs font-medium text-mute">
+                Type <strong>@{{ user.username }}</strong>, to delete permanently
+              </span>
+              <input type="text" name="username" required autocomplete="off"
+                     class="w-full rounded-xl border border-mist bg-paper px-3.5 py-2.5 text-sm text-ink focus:border-red-400 focus:outline-none focus:ring-2 focus:ring-red-200">
+            </label>
+          {% endif %}
+          <button type="submit"
+                  class="rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-red-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-400">
+            Delete my account for good
+          </button>
+        </form>
+        <p class="mt-2 text-xs text-mute">
+          Deleting clears your name, email, photos and profile and cannot be
+          undone. Your deals stay readable under “Deleted account”.
+        </p>
+      </section>
+    {% endif %}
+
     {% comment %}
       The profile form lives only in this dialog. The Edit profile pill opens it
       with showModal(); its href carries `&edit=1`, which is the one state that

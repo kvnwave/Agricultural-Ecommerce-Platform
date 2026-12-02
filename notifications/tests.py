@@ -83,6 +83,31 @@ class NotificationCreationTests(TestCase):
             Notification.objects.filter(recipient=self.buyer).exists()
         )
 
+    def test_a_bulk_order_inquiry_says_so_in_the_title(self):
+        self.listing.bulk_order = True
+        self.listing.save(update_fields=["bulk_order"])
+
+        notify_new_message(self.message.pk)
+
+        notification = Notification.objects.get()
+        self.assertTrue(notification.title.startswith("Bulk order inquiry:"))
+        self.assertIn("Tomatoes", notification.title)
+
+    def test_an_ordinary_listing_keeps_the_plain_title(self):
+        notify_new_message(self.message.pk)
+
+        notification = Notification.objects.get()
+        self.assertFalse(notification.title.startswith("Bulk order inquiry:"))
+
+    def test_a_deleted_listing_still_notifies(self):
+        self.conversation.listing = None
+        self.conversation.save(update_fields=["listing"])
+
+        notify_new_message(self.message.pk)
+
+        notification = Notification.objects.get()
+        self.assertNotIn("Bulk order inquiry", notification.title)
+
     def test_queues_one_email_delivery(self):
         notify_new_message(self.message.pk)
 

@@ -11,7 +11,7 @@ from allauth.socialaccount.providers import registry
 from allauth.socialaccount.views import ConnectionsView
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import get_user_model
+from django.contrib.auth import get_user_model, logout
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -37,8 +37,14 @@ from orders.views import purchases_context
 from reviews.models import Review
 
 from . import usernames
+from .deletion import anonymize_account
 from .emails import send_account_email
-from .forms import ProfileForm, SOCIAL_SIGNUP_ROLE_SESSION_KEY, UsernameChangeForm
+from .forms import (
+    DeactivateAccountForm,
+    ProfileForm,
+    SOCIAL_SIGNUP_ROLE_SESSION_KEY,
+    UsernameChangeForm,
+)
 from .models import Follow, Profile
 
 # Profile tabs are server-rendered and selected with `?tab=`. The settings and
@@ -125,10 +131,14 @@ def _profile_listings(user, viewer, *, public_only):
 def _profile_location(user):
     """A location for the About section.
 
-    `Profile.location` has no edit form yet, so fall back to the farmer's most
+    The barangay taken from the first published listing wins; older rows carry
+    `Profile.location`, and a farmer who has neither falls back to the most
     recent public listing location, which is already shown on browse cards.
     """
 
+    barangay = (user.profile.barangay or "").strip()
+    if barangay:
+        return barangay
     location = (user.profile.location or "").strip()
     if location:
         return location
@@ -162,17 +172,27 @@ def _review_context(user, params):
     """
 
     summary = _review_summary(user)
-    primary = (
-        Review.Role.SELLER
-        if user.profile.role == Profile.Role.FARMER
-        else Review.Role.BUYER
-    )
-    other = (
-        Review.Role.BUYER if primary == Review.Role.SELLER else Review.Role.SELLER
-    )
-    roles = [primary]
-    if summary.get(other, {}).get("total"):
-        roles.append(other)
+    # An officer never trades, so neither heading fits: "as a seller" is false
+    # for an account that cannot list, and "as a buyer" for one that cannot
+    # buy. An empty state that names either would contradict the role.
+    if user.profile.role == Profile.Role.MARKET_OFFICER:
+        primary = None
+        other = None
+        roles = []
+    else:
+        primary = (
+            Review.Role.SELLER
+            if user.profile.role == Profile.Role.FARMER
+            else Review.Role.BUYER
+        )
+        other = (
+            Review.Role.BUYER
+            if primary == Review.Role.SELLER
+            else Review.Role.SELLER
+        )
+        roles = [primary]
+        if summary.get(other, {}).get("total"):
+            roles.append(other)
 
     labels = {
         Review.Role.SELLER: "As a seller",
@@ -199,7 +219,13 @@ def _review_context(user, params):
 
     seller_row = summary.get(Review.Role.SELLER) or {}
     buyer_row = summary.get(Review.Role.BUYER) or {}
-    primary_row = summary.get(primary) or {}
+    primary_row = (summary.get(primary) or {}) if primary else {}
+    if primary == Review.Role.SELLER:
+        rating_role_label = "seller"
+    elif primary == Review.Role.BUYER:
+        rating_role_label = "buyer"
+    else:
+        rating_role_label = None
     return {
         "seller_rating": seller_row.get("average"),
         "seller_review_count": seller_row.get("total", 0),
@@ -210,10 +236,10 @@ def _review_context(user, params):
         "profile_review_count": primary_row.get("total", 0),
         # Which heading an empty state belongs to, and whether the other role
         # has something to show, so "no reviews" never contradicts it.
-        "rating_role_label": (
-            "seller" if primary == Review.Role.SELLER else "buyer"
+        "rating_role_label": rating_role_label,
+        "other_role_review_count": (
+            (summary.get(other) or {}).get("total", 0) if other else 0
         ),
-        "other_role_review_count": (summary.get(other) or {}).get("total", 0),
         "review_sections": sections,
         "review_role": active,
         "review_page_obj": active_page,
@@ -288,6 +314,70 @@ def profile_view(request):
         farmer=request.user
     ).count()
     return render(request, "accounts/accounts.html", context)
+
+
+@login_required
+@require_POST
+def profile_deactivate(request):
+    """Close the owner's own account, after proving it is the owner.
+
+    A logged-in session is not enough: a borrowed browser would let anyone
+    close somebody's account, so the owner re-enters the password, or types
+    the username when the account has no usable password. Closing also
+    replaces the password hash, which invalidates the session on every other
+    device instead of leaving it alive until it expires.
+    """
+
+    form = DeactivateAccountForm(request.POST, user=request.user)
+    if not form.is_valid():
+        for errors in form.errors.values():
+            for error in errors:
+                messages.error(request, error)
+        return redirect(f"{reverse('profile')}?tab=settings")
+
+    user = request.user
+    profile = user.profile
+    profile.deactivated_at = timezone.now()
+    profile.deactivated_by = user
+    profile.save(update_fields=["deactivated_at", "deactivated_by"])
+
+    user.is_active = False
+    user.set_unusable_password()
+    user.save(update_fields=["is_active", "password"])
+    logout(request)
+    messages.info(
+        request,
+        "Your account is closed. Its listings have left the marketplace and "
+        "its deal history is kept, as the privacy notice describes.",
+    )
+    return redirect("home")
+
+
+@login_required
+@require_POST
+def profile_delete(request):
+    """Delete the account by anonymizing it; the deal record stays.
+
+    The same proof as closing, for the same reason: a signed-in session is not
+    ownership. Deletion is not reversible, which is why it is a separate
+    button that says so.
+    """
+
+    form = DeactivateAccountForm(request.POST, user=request.user)
+    if not form.is_valid():
+        for errors in form.errors.values():
+            for error in errors:
+                messages.error(request, error)
+        return redirect(f"{reverse('profile')}?tab=settings")
+
+    anonymize_account(request.user)
+    logout(request)
+    messages.info(
+        request,
+        "Your account was deleted. Your deals stay readable under "
+        "\u201cDeleted account\u201d, as the privacy notice describes.",
+    )
+    return redirect("home")
 
 
 @login_required
@@ -401,9 +491,14 @@ def become_farmer(request):
     """Let a buyer opt into selling without creating a second account."""
 
     profile = request.user.profile
+    if profile.role == Profile.Role.MARKET_OFFICER:
+        messages.error(
+            request,
+            "A market data officer account cannot sell. Use a buyer or farmer account.",
+        )
+        return redirect("profile")
     if profile.role != Profile.Role.FARMER:
-        profile.role = Profile.Role.FARMER
-        profile.save(update_fields=["role"])
+        profile.set_role(Profile.Role.FARMER)
         messages.success(
             request,
             "Your account can now create listings. Add produce to get started.",
@@ -905,7 +1000,9 @@ def username_change(request):
 def social_signup_start(request, provider, role):
     """Remember the chosen role before allauth sends the user to a provider."""
 
-    if role not in Profile.Role.values:
+    # The officer role is never chosen here: signup offers the two marketplace
+    # roles, and this URL is reachable by anyone.
+    if role not in (Profile.Role.BUYER, Profile.Role.FARMER):
         raise Http404("Unknown account type.")
 
     provider_ids = {provider_class.id for provider_class in registry.get_class_list()}
