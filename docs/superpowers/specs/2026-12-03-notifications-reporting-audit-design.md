@@ -63,3 +63,27 @@ account, and a match is never repeated for the same search and listing. The
 criteria are evaluated with the same database rules browse uses, so the alert
 and the search page agree. Saved searches are listed, created and removed on
 their own page; the profile toggle still governs the email.
+
+## SRS 6 — Reporting and audit
+
+### A farmer's own price report
+
+The farmer dashboard and every listing page already put the reference price
+beside the asking price and link to that commodity's history. That is the
+per-farmer report the SRS asks for, so no separate export is added; the work
+here adds the price's source and timestamp to the same panels (commit 9).
+
+### Staff reporting
+
+The SRS asks for price reporting per farmer and per admin, over a date range.
+The per-admin commodity report is built here (commit 7). The monitor already
+names the farmer on every price row, which is the per-farmer view; the report
+work adds a date-ranged export of the same entries rather than a second
+source of truth.
+
+### Audit log
+
+Staff actions are recorded in an append-only log: who acted, on what, when,
+and a short detail line. Entries are never edited or deleted, and the log is
+kept forever. Only staff actions are in scope; ordinary buyer and farmer
+activity is not copied into it. The crossed-out clause in the SRS is ignored.
