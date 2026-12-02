@@ -4141,3 +4141,59 @@ class ExpireListingsCommandTests(TestCase):
     def test_a_negative_window_is_refused(self):
         with self.assertRaises(CommandError):
             self.call("--days", "-1")
+
+
+class MultipleBatchesTests(TestCase):
+    """Several batches of one commodity may be on the market at once."""
+
+    def setUp(self):
+        self.farmer = create_farmer("batches-farmer")
+        self.category = Category.objects.create(name="Batches Produce")
+
+    def make_listing(self, title):
+        return Listing.objects.create(
+            farmer=self.farmer,
+            category=self.category,
+            title=title,
+            description="A separate harvest.",
+            price=Decimal("50.00"),
+            stock_quantity=Decimal("5"),
+            meetup_location="Public market",
+        )
+
+    def test_a_farmer_can_hold_two_batches_of_one_produce(self):
+        first = self.make_listing("Morning harvest")
+        second = self.make_listing("Afternoon harvest")
+
+        self.assertEqual(first.category, second.category)
+        self.assertEqual(
+            Listing.objects.filter(
+                farmer=self.farmer,
+                category=self.category,
+                status=Listing.Status.ACTIVE,
+            ).count(),
+            2,
+        )
+
+    def test_each_batch_keeps_its_own_stock_and_price(self):
+        first = self.make_listing("Morning harvest")
+        second = self.make_listing("Afternoon harvest")
+        Listing.objects.filter(pk=second.pk).update(
+            stock_quantity=Decimal("2"),
+            price=Decimal("40.00"),
+        )
+        second.refresh_from_db()
+
+        self.assertNotEqual(
+            (first.stock_quantity, first.price),
+            (second.stock_quantity, second.price),
+        )
+
+    def test_the_open_cap_counts_every_batch(self):
+        for index in range(Listing.MAX_OPEN_LISTINGS):
+            self.make_listing(f"Batch {index}")
+
+        self.client.force_login(self.farmer)
+        response = self.client.get(reverse("listing_create"))
+
+        self.assertRedirects(response, reverse("my_listings"))

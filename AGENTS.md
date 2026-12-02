@@ -364,6 +364,9 @@ must live under `templates/` and extend `base.html`.
   ready now.
 - At most 25 open listings per farmer (archived and expired listings do not
   count).
+- A batch is the listing row itself, so a farmer may hold several active
+  listings of the same commodity; nothing enforces one per category, and the
+  25 open cap counts every batch.
 - At most 10 listings created per rolling 24 hours.
 - At most 5 photos per listing. Each photo is at most 5 MB and 12 megapixels.
 - JPEG, PNG, and WebP only. Uploads are re-encoded to strip EXIF, GPS, and
