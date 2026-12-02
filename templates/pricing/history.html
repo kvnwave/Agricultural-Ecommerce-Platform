@@ -1,0 +1,88 @@
+{% extends 'base.html' %}
+
+{% block title %}Reference price history{% endblock %}
+
+{% block content %}
+  <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 py-8">
+    <a href="{% url 'listings' %}" class="text-sm text-leaf-deep underline hover:text-leaf">← Browse produce</a>
+
+    <h1 class="mt-4 text-h3 font-semibold text-ink">Reference price history</h1>
+    <p class="mt-1 text-sm text-mute">
+      One row per trading day, measured from the marketplace's own listings.
+      A day never changes after it closes.
+    </p>
+
+    <form method="get" class="mt-6 grid gap-3 rounded-2xl border border-mist bg-paper p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-5">
+      <div>
+        <label for="history-category" class="mb-1.5 block text-sm font-medium">Category</label>
+        <select id="history-category" name="category"
+                class="w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink">
+          <option value="">All categories</option>
+          {% for option in categories %}
+            <option value="{{ option.slug }}"{% if category and option.pk == category.pk %} selected{% endif %}>{{ option.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="history-unit" class="mb-1.5 block text-sm font-medium">Unit</label>
+        <select id="history-unit" name="unit"
+                class="w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink">
+          <option value="">Pick a unit</option>
+          {% for value, label in unit_choices %}
+            <option value="{{ value }}"{% if value == unit %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div>
+        <label for="history-from" class="mb-1.5 block text-sm font-medium">From</label>
+        <input id="history-from" type="date" name="from" value="{{ since|date:'Y-m-d' }}"
+               class="w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink">
+      </div>
+      <div>
+        <label for="history-to" class="mb-1.5 block text-sm font-medium">To</label>
+        <input id="history-to" type="date" name="to" value="{{ until|date:'Y-m-d' }}"
+               class="w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink">
+      </div>
+      <div class="flex items-end">
+        <button type="submit"
+                class="w-full rounded-xl bg-ink px-4 py-2 text-sm font-semibold text-white transition hover:bg-ink/80">
+          Show history
+        </button>
+      </div>
+    </form>
+
+    {% if not has_commodity %}
+      <p class="mt-6 rounded-2xl border border-dashed border-mist bg-paper px-4 py-8 text-center text-sm text-mute">
+        Pick a category and unit to see its history.
+      </p>
+    {% elif page_obj and page_obj.object_list %}
+      <div class="mt-6 overflow-x-auto rounded-2xl border border-mist bg-paper shadow-sm">
+        <table class="w-full text-left text-sm">
+          <thead class="border-b border-mist text-xs uppercase tracking-wide text-mute">
+            <tr>
+              <th class="px-4 py-2.5 font-medium">Trading day</th>
+              <th class="px-4 py-2.5 font-medium">Range</th>
+              <th class="px-4 py-2.5 font-medium">Median</th>
+              <th class="px-4 py-2.5 font-medium">Sample</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-mist">
+            {% for row in page_obj %}
+              <tr>
+                <td class="px-4 py-2.5 text-ink">{{ row.trading_date|date:"M j, Y" }}</td>
+                <td class="px-4 py-2.5 text-ink/70">₱{{ row.low|floatformat:2 }}–₱{{ row.high|floatformat:2 }} / {{ row.unit }}</td>
+                <td class="px-4 py-2.5 font-medium text-ink">₱{{ row.median|floatformat:2 }}</td>
+                <td class="px-4 py-2.5 text-ink/70">{{ row.sample_size }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% include 'partials/pagination.html' with page_obj=page_obj %}
+    {% else %}
+      <p class="mt-6 rounded-2xl border border-dashed border-mist bg-paper px-4 py-8 text-center text-sm text-mute">
+        No snapshots for {{ category.name }} per {{ unit }} in this range.
+      </p>
+    {% endif %}
+  </main>
+{% endblock %}

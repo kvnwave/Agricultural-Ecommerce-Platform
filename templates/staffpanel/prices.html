@@ -1,0 +1,76 @@
+{% extends 'base.html' %}
+
+{% block title %}Market prices{% endblock %}
+
+{% block content %}
+  <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 py-8">
+    <a href="{% url 'staff_monitor' %}" class="text-sm text-leaf-deep underline hover:text-leaf">← Monitor</a>
+
+    <h1 class="mt-4 text-h3 font-semibold text-ink">Market prices</h1>
+    <p class="mt-1 text-sm text-mute">
+      The marketplace's own price beside the price the department published,
+      per commodity. Read-only: the daily snapshot and the imported file are
+      the only figures.
+    </p>
+
+    <p class="mt-3 text-sm text-ink/70">
+      <span class="font-semibold text-ink">{{ covered_count }}</span> compared
+      · <span class="font-semibold text-ink">{{ missing_count }}</span> without a published price
+    </p>
+
+    {% if comparisons %}
+      <div class="mt-6 overflow-x-auto rounded-2xl border border-mist bg-paper shadow-sm">
+        <table class="w-full text-left text-sm">
+          <thead class="border-b border-mist text-xs uppercase tracking-wide text-mute">
+            <tr>
+              <th class="px-4 py-2.5 font-medium">Commodity</th>
+              <th class="px-4 py-2.5 font-medium">Marketplace</th>
+              <th class="px-4 py-2.5 font-medium">Published</th>
+              <th class="px-4 py-2.5 font-medium">Difference</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-mist">
+            {% for row in comparisons %}
+              <tr>
+                <td class="px-4 py-2.5 text-ink">
+                  {{ row.reference.category.name }}
+                  <span class="text-mute">/ {{ row.reference.unit }}</span>
+                  <span class="mt-0.5 block text-xs text-mute">
+                    {{ row.reference.sample_size }} listings · {{ row.reference.trading_date|date:"M j, Y" }}
+                    {% if row.reference.is_outdated %}· outdated{% endif %}
+                  </span>
+                </td>
+                <td class="px-4 py-2.5 text-ink">
+                  ₱{{ row.reference.median|floatformat:2 }}
+                </td>
+                <td class="px-4 py-2.5 text-ink/70">
+                  {% if row.external %}
+                    ₱{{ row.external.price|floatformat:2 }}
+                    <span class="mt-0.5 block text-xs text-mute">
+                      {{ row.external.source }} · {{ row.external.price_date|date:"M j, Y" }}
+                    </span>
+                  {% else %}
+                    <span class="text-mute">No published price</span>
+                  {% endif %}
+                </td>
+                <td class="px-4 py-2.5">
+                  {% if row.variance is not None %}
+                    <span class="font-medium {% if row.variance > 0 %}text-red-600{% else %}text-leaf-deep{% endif %}">
+                      {{ row.variance|floatformat:2 }}%
+                    </span>
+                  {% else %}
+                    <span class="text-mute">—</span>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="mt-6 rounded-2xl border border-dashed border-mist bg-paper px-4 py-8 text-center text-sm text-mute">
+        No reference prices yet. The daily snapshot command writes them.
+      </p>
+    {% endif %}
+  </main>
+{% endblock %}

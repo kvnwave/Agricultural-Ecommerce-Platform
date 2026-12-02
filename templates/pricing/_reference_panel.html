@@ -1,0 +1,19 @@
+{% if reference %}
+  <div class="rounded-xl border border-leaf/30 bg-leaf/10 px-4 py-3">
+    <p class="text-[11px] font-medium uppercase tracking-wide text-mute">Market reference</p>
+    <p class="mt-1 text-sm font-semibold text-ink">
+      ₱{{ reference.low|floatformat:2 }}–₱{{ reference.high|floatformat:2 }} / {{ reference.unit }}
+    </p>
+    <p class="mt-0.5 text-xs text-ink/70">
+      {{ reference.sample_size }} listings · updated {{ reference.trading_date|date:"M j, Y" }} · from the marketplace
+    </p>
+    <a href="{% url 'reference_history' %}?category={{ category.slug }}&unit={{ reference.unit }}"
+       class="mt-1 inline-block text-xs text-leaf-deep underline hover:text-leaf">Price history</a>
+  </div>
+{% elif has_commodity %}
+  <p class="rounded-xl border border-mist bg-paper px-4 py-3 text-xs text-mute">
+    Not enough recent prices for {{ category.name }} per {{ unit }} yet: fewer than {{ min_sample }} listings. No reference price is published.
+  </p>
+{% else %}
+  <p class="text-xs text-mute">Pick a category and unit to see the market reference.</p>
+{% endif %}

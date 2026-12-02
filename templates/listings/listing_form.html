@@ -166,6 +166,17 @@
               {% for error in form.stock_quantity.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
             </div>
           </div>
+
+          {# What the same category and unit sold for, fetched only when one
+             of the two fields changes, so the farmer prices against it. #}
+          <div id="reference-panel"
+               hx-get="{% url 'reference_lookup' %}"
+               hx-trigger="change from:#id_category, change from:#id_unit"
+               hx-include="#id_category, #id_unit"
+               hx-target="this"
+               hx-swap="innerHTML">
+            <p class="text-xs text-mute">Pick a category and unit to see the market reference.</p>
+          </div>
         </section>
 
         <section class="space-y-4 px-5 py-6">

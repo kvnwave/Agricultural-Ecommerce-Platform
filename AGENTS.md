@@ -180,6 +180,9 @@ Use `python manage.py createsuperuser` for staff access.
 | `chat/` | Conversations, messages, WebSocket consumer, inbox and thread views |
 | `notifications/` | In-app notifications, email outbox, and delivery command |
 | `orders/` | The deal recorded when a farmer accepts an offer: snapshot of amount, unit, parties and listing title |
+| `pricing/` | The marketplace's own reference price per commodity: one daily snapshot of the median asking price and its middle half |
+| `pricing/management/commands/snapshot_reference_prices.py` | Writes one reference price row per commodity per trading day; idempotent, and `--date` backfills a missed day |
+| `pricing/management/commands/import_external_prices.py` | Imports an outside price file (`category,unit,date,price`); a re-import corrects the same source, commodity and day |
 | `staffpanel/` | Staff-only monitoring of listings, prices and deals, plus the `PriceFlag` pricing queue and the `Report` complaint queue |
 | `reviews/` | Ratings tied to an accepted offer; `Follow` itself lives in `accounts/` |
 | `templates/` | Base shell, marketplace pages, account pages, allauth shells |
@@ -213,13 +216,16 @@ must live under `templates/` and extend `base.html`.
 | `listings/my_listings.html` | `my_listings` | Farmer dashboard; still the post-create/edit/delete landing page |
 | `orders/sales.html` | `farmer_sales` | Sales: income, deal counts and the accepted-offer history |
 | `staffpanel/monitor.html` | `staff_monitor` | Staff monitoring: totals, price outliers, latest listings and deals |
+| `staffpanel/prices.html` | `staff_prices` | Staff comparison: the marketplace's price beside the imported published price, per commodity |
 | `staffpanel/flags.html` | `staff_flags` | Pricing queue: open flags with Clear/Actioned, then recently settled |
 | `staffpanel/reports.html` | `staff_reports` | Complaint queue: open reports with Resolved/Dismissed, then recently settled |
 | `staffpanel/users.html` | `staff_users` | Accounts: search and role/status filters, role switch and suspend/reinstate |
 | `staffpanel/analytics.html` | `staff_analytics` | System report: users, products, prices and transactions over 7/30/90 days |
 | `staffpanel/report_form.html` | `report_create` | Reporter-facing form: subject summary plus one message box |
 | `listings/_owner_listing_card.html` | `my_listings`, profile listings panel | Owner card: status banner, stock/saves pills, Edit/Delete footer |
-| `listings/listing_form.html` | `listing_create`, `listing_update` | Create/edit form |
+| `listings/listing_form.html` | `listing_create`, `listing_update` | Create/edit form; the price section fetches the reference panel |
+| `pricing/_reference_panel.html` | `reference_lookup` (htmx) | Reference range, sample size and date under the listing form's category and unit, or the not-enough-data note |
+| `pricing/history.html` | `reference_history` | Date-range log of one commodity's daily snapshots |
 | `listings/listing_confirm_delete.html` | `listing_delete` | Delete confirmation |
 | `partials/pagination.html` | Browse, saved, dashboard | Expects `page_obj` |
 | `partials/flash.html` | `base.html` and `account/base_auth.html` | Level-aware message stack in one fixed top-center slot; every message is rendered server-side, plus the icon sprite `flash.js` also references |
@@ -353,6 +359,52 @@ must live under `templates/` and extend `base.html`.
   empty `thumbnail` and templates fall back to `image`.
 - Photos are stored under `listings/<public_id>/<uuid>.<ext>`; the thumbnail
   gets its own random name in the same folder and is deleted with the photo.
+
+### Market price
+
+The marketplace publishes its own reference price per **commodity**, which is
+a category plus a unit: a median that mixed ₱/kg with ₱/piece would describe
+neither price. `pricing.services` owns the rule, and the staff monitor's
+category median reads the same `median_price` helper through
+`category_medians()`.
+
+- The sample is the asking prices of the **active, paid** listings from
+  active farmers created in the last `SAMPLE_DAYS` (30) days. Free listings
+  have no price; draft, archived and sold-out rows are not on the market.
+- Fewer than `MIN_SAMPLE` (5) rows: no snapshot, and the page says there is
+  not enough recent data instead of showing a number.
+- A row is the median plus the middle half (25th–75th percentile) as its
+  range, never cheapest–dearest, so one absurd price cannot stretch it.
+- `snapshot_reference_prices` writes one row per commodity per trading day
+  and is idempotent; a row that already exists is left exactly as it was, so
+  the history never changes after the day closes.
+- `ReferencePrice` rows are queried through `pricing.services.latest_reference`
+  and `pricing.services.history`; nothing else writes them.
+- A stored row is **append-only**. `save()` raises on an existing row, a
+  row's `delete()` and a bulk queryset delete are refused, the category is
+  `PROTECT`, and the admin page has no add, change or delete — not even for a
+  superuser. A day is only ever superseded by a newer day.
+- A low offer — more than 30% below the listing's asking price — uses the
+  SRS wording: "Offered price extremely low, kindly consider your next
+  action." It appears in the thread, the farmer's notification and the queued
+  email, always compared with the asking price the offer was made against.
+- `ExternalPrice` is the outside half of the comparison: `source`, commodity,
+  `price_date` and `price`, written only by `import_external_prices`. A
+  re-import replaces the same source, commodity and day; an unknown category
+  or an incomplete row is reported and skipped. The admin page is read-only,
+  and there is no screen that types an outside price in.
+- The listing form fetches `pricing/_reference_panel.html` from
+  `/prices/lookup/` when the category or unit changes. It shows the range,
+  sample size and date, or says there are fewer than `MIN_SAMPLE` rows; it
+  never accepts a price.
+- A listing detail page shows the same reference beside the asking price to
+  farmers and buyers alike, with an **Outdated** chip when the newest row is
+  not today's trading day. It is never editable from the page.
+- `/prices/history/` is the log: one row per trading day for a chosen
+  category and unit, newest first, 24 rows a page. An empty range opens on the
+  last 30 days, a backwards range is swapped, and a longer range is cut to
+  366 days so one request cannot walk the whole log. Both reference panels
+  link to it for the commodity they show.
 
 ### Reviews and follows
 
@@ -524,9 +576,12 @@ one-off notice.
 | `/listings/<uuid>/status/` | `listing_status` | POST | Owner | Redirects to `my_listings` |
 | `/listings/liked/` | `liked_listings` | any (use GET) | Signed in | `listings/liked_listings.html` |
 | `/listings/mine/` | `my_listings` | any (use GET) | Farmer | `listings/my_listings.html` |
+| `/prices/lookup/` | `reference_lookup` | GET | Public | `pricing/_reference_panel.html` (fragment) |
+| `/prices/history/` | `reference_history` | GET | Public | `pricing/history.html` |
 | `/orders/` | `buyer_orders` | GET | Signed in | Redirects to `profile?tab=orders` |
 | `/orders/sales/` | `farmer_sales` | GET | Farmer | `orders/sales.html` |
 | `/staff/monitor/` | `staff_monitor` | GET | Staff | `staffpanel/monitor.html` |
+| `/staff/prices/` | `staff_prices` | GET | Market data | `staffpanel/prices.html` |
 | `/staff/flags/` | `staff_flags` | GET | Staff | `staffpanel/flags.html` |
 | `/staff/analytics/` | `staff_analytics` | GET | Staff | `staffpanel/analytics.html` |
 | `/staff/users/` | `staff_users` | GET | Staff | `staffpanel/users.html` |
@@ -769,6 +824,7 @@ Context:
 | `is_owner` | boolean | Signed-in user is `listing.farmer` |
 | `can_like` | boolean | Status is `active` or `sold_out`, the farmer is active, and the viewer is not the owner |
 | `is_liked` | boolean | Signed-in user saved this listing; false for anonymous |
+| `reference` | `ReferencePrice` or `None` | Newest snapshot for the listing's category and unit, up to today |
 
 Useful values:
 
@@ -955,6 +1011,15 @@ median, furthest first, capped at the feed size. Free listings have no price
 and are left out of both sides. This is a read-only view: the flagging
 workflow, reports and role management build on top of it, and editing a row
 still happens in the admin.
+
+#### Market prices — `/staff/prices/`
+
+Read-only, behind `manage_market_data`; a buyer is sent to the admin login.
+For each commodity with a reference snapshot the page shows the marketplace's
+median beside the newest imported `ExternalPrice` on or before that day, with
+the percent difference. A commodity with nothing published is listed as
+"No published price" instead of being dropped, and `covered_count` /
+`missing_count` summarise the page. The monitor links to it.
 
 #### Pricing queue — `/staff/flags/`
 

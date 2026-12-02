@@ -124,6 +124,9 @@ INSTALLED_APPS = [
     # A deal becomes an order the moment a farmer accepts an offer. Sales,
     # order history and reports read those rows, never the negotiation log.
     'orders',
+    # The marketplace's own reference price per commodity, worked out from
+    # live listings and snapshotted once per trading day.
+    'pricing',
     # Ratings live beside the marketplace record, not inside accounts: a review
     # is about a deal, and the deal is chat's offer.
     'reviews',

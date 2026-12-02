@@ -83,6 +83,29 @@
           {% endif %}
         </p>
 
+        {% if reference %}
+          <div class="mt-3 rounded-xl border border-leaf/30 bg-leaf/10 px-3 py-2">
+            <p class="text-sm text-ink">
+              Market reference
+              <span class="font-semibold">₱{{ reference.low|floatformat:2 }}–₱{{ reference.high|floatformat:2 }} / {{ reference.unit }}</span>
+            </p>
+            <p class="text-xs text-mute">
+              {{ reference.sample_size }} listings · updated {{ reference.trading_date|date:"M j, Y" }} · from the marketplace
+            </p>
+            {% if reference.is_outdated %}
+              <p class="mt-1">
+                <span class="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900">
+                  Outdated — not updated today
+                </span>
+              </p>
+            {% endif %}
+            {% if listing.category %}
+              <a href="{% url 'reference_history' %}?category={{ listing.category.slug }}&unit={{ reference.unit }}"
+                 class="mt-1 inline-block text-xs text-leaf-deep underline hover:text-leaf">Price history</a>
+            {% endif %}
+          </div>
+        {% endif %}
+
         <p class="mt-2 text-sm text-ink/70">
           {% if listing.is_sold_out %}
             Sold out

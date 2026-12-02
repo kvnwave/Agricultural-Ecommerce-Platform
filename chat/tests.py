@@ -431,7 +431,7 @@ class OfferTests(TestCase):
         self.assertEqual(notification.kind, Notification.Kind.OFFER)
         self.assertEqual(notification.actor, self.buyer)
         self.assertIn("₱8.00 / kg", notification.body)
-        self.assertNotIn("scam", notification.body)
+        self.assertNotIn("Offered price extremely low", notification.body)
         self.assertEqual(
             NotificationDelivery.objects.get().dedupe_key,
             f"offer:{self.conversation.pk}",
@@ -534,7 +534,10 @@ class OfferTests(TestCase):
         self.assertTrue(offer.is_low_offer)
         notification = Notification.objects.get(recipient=self.farmer)
         self.assertIn("20% of your ₱100.00 asking price", notification.body)
-        self.assertIn("scam", notification.body)
+        self.assertIn(
+            "Offered price extremely low, kindly consider your next action.",
+            notification.body,
+        )
 
     def test_farmer_sees_the_caution_on_the_pinned_panel(self):
         self.set_asking_price("100.00")
@@ -782,7 +785,7 @@ class OfferTests(TestCase):
         self.assertIsNone(offer.listing_price)
         self.assertFalse(offer.is_low_offer)
         notification = Notification.objects.get(recipient=self.farmer)
-        self.assertNotIn("scam", notification.body)
+        self.assertNotIn("Offered price extremely low", notification.body)
 
     def test_offer_at_the_threshold_is_not_flagged(self):
         self.set_asking_price("100.00")
@@ -792,7 +795,7 @@ class OfferTests(TestCase):
         self.assertFalse(offer.is_low_offer)
         self.assertEqual(offer.price_percent, 30)
         notification = Notification.objects.get(recipient=self.farmer)
-        self.assertNotIn("scam", notification.body)
+        self.assertNotIn("Offered price extremely low", notification.body)
 
     def test_buyer_cannot_respond_to_an_offer(self):
         offer = self.make_offer("8.00")

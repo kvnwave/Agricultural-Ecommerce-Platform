@@ -300,7 +300,10 @@ class OfferNotificationTests(TestCase):
         self.assertEqual(notification.actor, self.buyer)
         self.assertEqual(notification.kind, Notification.Kind.OFFER)
         self.assertIn("20% of your ₱100.00 asking price", notification.body)
-        self.assertIn("scam", notification.body)
+        self.assertIn(
+            "Offered price extremely low, kindly consider your next action.",
+            notification.body,
+        )
         self.assertEqual(
             NotificationDelivery.objects.get().dedupe_key,
             f"offer:{self.conversation.pk}",

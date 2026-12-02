@@ -3,7 +3,6 @@
 import statistics
 from datetime import timedelta
 from decimal import Decimal
-from statistics import median
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -24,6 +23,7 @@ from config.permissions import (
 )
 from listings.models import Listing
 from orders.models import Order
+from pricing.services import category_medians, comparisons
 
 from .forms import ReportForm, StaffAccountForm
 from .models import PriceFlag, Report
@@ -35,29 +35,6 @@ FEED_SIZE = 20
 OUTLIER_RATIO = 3
 # Fewer rows than this make a median meaningless; the category is skipped.
 MIN_SAMPLE = 5
-
-
-def category_medians():
-    """Median asking price per category, for categories with enough listings.
-
-    Free listings have no price, and drafts or archived rows are not on the
-    market, so both are left out of the sample.
-    """
-
-    rows = Listing.objects.filter(
-        status=Listing.Status.ACTIVE,
-        is_free=False,
-        price__isnull=False,
-    ).values_list("category__name", "price")
-
-    samples = {}
-    for name, price in rows:
-        samples.setdefault(name, []).append(price)
-    return {
-        name: median(prices)
-        for name, prices in samples.items()
-        if len(prices) >= MIN_SAMPLE
-    }
 
 
 def price_outliers(medians):
@@ -505,6 +482,29 @@ def user_role(request, user_id):
         "%s is now a %s." % (profile.public_name, profile.get_role_display().lower()),
     )
     return redirect("staff_users")
+
+
+@capability_required(MANAGE_MARKET_DATA)
+def prices(request):
+    """The marketplace's price beside the published one, per commodity.
+
+    Read-only: the marketplace figure comes from the daily snapshot, the
+    external figure from the imported file, and this page only compares them.
+    A commodity with nothing published is listed too, so a gap is visible.
+    """
+
+    compared = comparisons()
+    covered = [row for row in compared if row["external"] is not None]
+
+    return render(
+        request,
+        "staffpanel/prices.html",
+        {
+            "comparisons": compared,
+            "covered_count": len(covered),
+            "missing_count": len(compared) - len(covered),
+        },
+    )
 
 
 @capability_required(MANAGE_MARKET_DATA)
