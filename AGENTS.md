@@ -282,6 +282,12 @@ must live under `templates/` and extend `base.html`.
   it holds the market data pages and nothing else. `Profile.set_role()` is the
   only writer of the field: it refuses a value outside the choices, so an
   account cannot end up holding a role no page understands.
+- An owner closes their own account from the Settings Danger zone, which first
+  re-authenticates them: the password, or the typed username when the account
+  has no usable password. Closing sets `is_active=False`, records
+  `deactivated_at`/`deactivated_by`, and replaces the password hash so other
+  sessions stop authenticating. The staff panel shows "Closed by owner" rather
+  than "Suspended".
 - Farmers can create and manage listings. Buyers can browse and save.
 - `user.profile.avatar_url` prefers an uploaded avatar, then the Google
   picture, then an empty string. It is cached per profile instance.
@@ -524,6 +530,7 @@ one-off notice.
 | `/farmers/<username>/` | `farmer_profile` | GET | Public | `accounts/public_profile.html` |
 | `/farmers/<username>/follow/` | `follow_toggle` | POST | Signed in, not self | Redirects to `farmer_profile`, keeping a known `?tab=` |
 | `/accounts/become-farmer/` | `become_farmer` | POST | Signed in | Redirects to `profile` |
+| `/accounts/deactivate/` | `profile_deactivate` | POST | Owner, re-authenticated | Redirects to `home` |
 | `/accounts/username/` | `username_change` | GET, POST | Signed in | `accounts/username_change.html`, or `accounts/_username_dialog.html` for htmx |
 | `/accounts/security/email/` | `security_email` | GET, POST | Signed in | `accounts/_security_email.html` (htmx only) |
 | `/accounts/security/password/` | `security_password` | GET, POST | Signed in | `accounts/_security_password.html` (htmx only) |

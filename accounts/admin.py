@@ -10,6 +10,9 @@ from .models import Profile, UsernameHistory, User
 
 class ProfileInline(admin.StackedInline):
     model = Profile
+    # The profile now has two paths to a user (its owner and the actor who
+    # closed it), so the inline must name the one it hangs from.
+    fk_name = "user"
     can_delete = False
     extra = 0
 

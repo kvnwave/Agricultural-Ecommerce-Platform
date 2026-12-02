@@ -2667,3 +2667,82 @@ class BarangayFromListingTests(TestCase):
         self.farmer.profile.save(update_fields=["barangay"])
 
         self.assertEqual(_profile_location(self.farmer), "Market View")
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class DeactivateAccountTests(TestCase):
+    """The owner closes the account, after proving it is the owner."""
+
+    def setUp(self):
+        self.user = get_user_model().objects.create_user(
+            username="close-me",
+            email="close-me@example.com",
+            password="temporary-pass-1",
+        )
+        self.url = reverse("profile_deactivate")
+
+    def test_a_wrong_password_changes_nothing(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            self.url, {"password": "not-my-password"}, follow=True
+        )
+
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+        self.assertIsNone(self.user.profile.deactivated_at)
+        self.assertContains(response, "not correct")
+
+    def test_the_owner_closes_the_account(self):
+        self.client.force_login(self.user)
+
+        response = self.client.post(
+            self.url, {"password": "temporary-pass-1"}
+        )
+
+        self.assertEqual(response.status_code, 302)
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.is_active)
+        self.assertFalse(self.user.has_usable_password())
+        self.assertEqual(self.user.profile.deactivated_by_id, self.user.pk)
+        self.assertIsNotNone(self.user.profile.deactivated_at)
+        # The session is gone, not just the login rights.
+        self.assertEqual(self.client.get(reverse("profile")).status_code, 302)
+
+    def test_a_passwordless_account_types_its_username(self):
+        self.user.set_unusable_password()
+        self.user.save(update_fields=["password"])
+        self.client.force_login(self.user)
+
+        refused = self.client.post(
+            self.url, {"username": "someone-else"}, follow=True
+        )
+
+        self.user.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+        self.assertContains(refused, "Type your username")
+
+        self.client.post(self.url, {"username": "close-me"})
+
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.is_active)
+
+    def test_a_get_request_is_refused(self):
+        self.client.force_login(self.user)
+
+        self.assertEqual(self.client.get(self.url).status_code, 405)
+
+    def test_one_account_closes_only_itself(self):
+        other = get_user_model().objects.create_user(
+            username="other-close",
+            email="other-close@example.com",
+            password="temporary-pass-1",
+        )
+        self.client.force_login(other)
+
+        self.client.post(self.url, {"password": "temporary-pass-1"})
+
+        self.user.refresh_from_db()
+        other.refresh_from_db()
+        self.assertTrue(self.user.is_active)
+        self.assertFalse(other.is_active)

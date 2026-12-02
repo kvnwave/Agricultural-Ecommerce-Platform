@@ -11,7 +11,7 @@ from allauth.socialaccount.providers import registry
 from allauth.socialaccount.views import ConnectionsView
 from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import get_user_model
+from django.contrib.auth import get_user_model, logout
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -38,7 +38,12 @@ from reviews.models import Review
 
 from . import usernames
 from .emails import send_account_email
-from .forms import ProfileForm, SOCIAL_SIGNUP_ROLE_SESSION_KEY, UsernameChangeForm
+from .forms import (
+    DeactivateAccountForm,
+    ProfileForm,
+    SOCIAL_SIGNUP_ROLE_SESSION_KEY,
+    UsernameChangeForm,
+)
 from .models import Follow, Profile
 
 # Profile tabs are server-rendered and selected with `?tab=`. The settings and
@@ -308,6 +313,43 @@ def profile_view(request):
         farmer=request.user
     ).count()
     return render(request, "accounts/accounts.html", context)
+
+
+@login_required
+@require_POST
+def profile_deactivate(request):
+    """Close the owner's own account, after proving it is the owner.
+
+    A logged-in session is not enough: a borrowed browser would let anyone
+    close somebody's account, so the owner re-enters the password, or types
+    the username when the account has no usable password. Closing also
+    replaces the password hash, which invalidates the session on every other
+    device instead of leaving it alive until it expires.
+    """
+
+    form = DeactivateAccountForm(request.POST, user=request.user)
+    if not form.is_valid():
+        for errors in form.errors.values():
+            for error in errors:
+                messages.error(request, error)
+        return redirect(f"{reverse('profile')}?tab=settings")
+
+    user = request.user
+    profile = user.profile
+    profile.deactivated_at = timezone.now()
+    profile.deactivated_by = user
+    profile.save(update_fields=["deactivated_at", "deactivated_by"])
+
+    user.is_active = False
+    user.set_unusable_password()
+    user.save(update_fields=["is_active", "password"])
+    logout(request)
+    messages.info(
+        request,
+        "Your account is closed. Its listings have left the marketplace and "
+        "its deal history is kept, as the privacy notice describes.",
+    )
+    return redirect("home")
 
 
 @login_required

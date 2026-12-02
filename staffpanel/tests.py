@@ -693,3 +693,35 @@ class StaffCreationTests(TestCase):
         )
         self.assertContains(response, "already uses that email")
 
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class OwnerClosureLabelTests(TestCase):
+    """A closed account is not mistaken for a suspended one."""
+
+    def setUp(self):
+        self.staff = make_user("label-staff", staff=True)
+        self.buyer = make_user("label-buyer")
+        self.client.force_login(self.staff)
+
+    def test_the_panel_names_an_owner_closure(self):
+        from django.utils import timezone
+
+        self.buyer.profile.deactivated_at = timezone.now()
+        self.buyer.profile.deactivated_by = self.buyer
+        self.buyer.profile.save(
+            update_fields=["deactivated_at", "deactivated_by"]
+        )
+        self.buyer.is_active = False
+        self.buyer.save(update_fields=["is_active"])
+
+        response = self.client.get(reverse("staff_users"), {"q": "label-buyer"})
+
+        self.assertContains(response, "Closed by owner")
+
+    def test_a_staff_suspension_still_reads_suspended(self):
+        self.client.post(reverse("staff_user_status", args=[self.buyer.pk]))
+
+        response = self.client.get(reverse("staff_users"), {"q": "label-buyer"})
+
+        self.assertContains(response, "Suspended")
+

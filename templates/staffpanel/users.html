@@ -99,6 +99,8 @@
                 <td class="px-4 py-3">
                   {% if account.is_active %}
                     <span class="rounded-full bg-leaf/15 px-2.5 py-0.5 text-[11px] font-medium text-leaf-deep">Active</span>
+                  {% elif account.profile.deactivated_at %}
+                    <span class="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-700">Closed by owner</span>
                   {% else %}
                     <span class="rounded-full bg-red-50 px-2.5 py-0.5 text-[11px] font-medium text-red-600">Suspended</span>
                   {% endif %}

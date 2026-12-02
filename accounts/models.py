@@ -134,6 +134,17 @@ class Profile(models.Model):
         on_delete=models.SET_NULL,
         related_name="+",
     )
+    # Set when the owner closes the account, so the staff panel can tell that
+    # apart from a suspension. The actor is recorded rather than inferred, and
+    # both survive a panel action.
+    deactivated_at = models.DateTimeField(null=True, blank=True)
+    deactivated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="deactivations_performed",
+    )
     email_notifications = models.BooleanField(default=True)
     # SMS is opt-in because each send has a cost.
     sms_notifications = models.BooleanField(default=False)

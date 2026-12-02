@@ -413,6 +413,62 @@ class ProfileForm(forms.ModelForm):
         )
 
 
+class DeactivateAccountForm(forms.Form):
+    """Proof that the person closing the account is its owner.
+
+    A logged-in session is not proof on its own: a borrowed browser would let
+    anyone close an account. An account with a password re-enters it; an
+    account without one, which is a Google-only signup, types its username,
+    because there is no password to ask for.
+    """
+
+    password = forms.CharField(required=False, strip=False)
+    username = forms.CharField(required=False, max_length=150)
+
+    def __init__(self, *args, user, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.user = user
+        input_class = (
+            "mt-1.5 w-full rounded-xl border border-mist bg-paper px-3.5 "
+            "py-2.5 text-sm text-ink placeholder:text-mute focus:border-red-400 "
+            "focus:outline-none focus:ring-2 focus:ring-red-200"
+        )
+        if user.has_usable_password():
+            self.fields.pop("username")
+            self.fields["password"] = forms.CharField(
+                label="Your password",
+                strip=False,
+                widget=forms.PasswordInput(
+                    attrs={
+                        "class": input_class,
+                        "autocomplete": "current-password",
+                    }
+                ),
+            )
+        else:
+            self.fields.pop("password")
+            self.fields["username"] = forms.CharField(
+                label="Your username",
+                max_length=150,
+                widget=forms.TextInput(
+                    attrs={"class": input_class, "autocomplete": "off"}
+                ),
+            )
+
+    def clean(self):
+        cleaned = super().clean()
+        if self.user.has_usable_password():
+            if not self.user.check_password(cleaned.get("password") or ""):
+                raise forms.ValidationError("That password is not correct.")
+        else:
+            typed = (cleaned.get("username") or "").strip().lower()
+            if typed != self.user.get_username().lower():
+                raise forms.ValidationError(
+                    "Type your username exactly to confirm."
+                )
+        return cleaned
+
+
 class ResetPasswordForm(AllauthResetPasswordForm):
     """Password reset request with the shared auth page styling."""
 

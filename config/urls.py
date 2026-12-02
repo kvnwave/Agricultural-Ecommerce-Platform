@@ -54,6 +54,13 @@ urlpatterns = [
         accounts_views.become_farmer,
         name='become_farmer',
     ),
+    # Closing an account is a POST behind the Danger zone, and the owner
+    # re-authenticates inside that form before anything changes.
+    path(
+        'accounts/deactivate/',
+        accounts_views.profile_deactivate,
+        name='profile_deactivate',
+    ),
     # Settings dialogs: the Security rows post here instead of leaving the
     # profile page. The full allauth pages stay as the no-JS path.
     path(
