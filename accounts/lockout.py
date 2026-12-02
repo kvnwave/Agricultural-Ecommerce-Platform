@@ -8,14 +8,15 @@ enforced when the sign-in form validates, before allauth checks a password.
 
 from datetime import timedelta
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 
-MAX_FAILED_ATTEMPTS = 5
-LOCKOUT_MINUTES = 15
+MAX_FAILED_ATTEMPTS = settings.LOGIN_LOCKOUT_ATTEMPTS
+LOCKOUT_MINUTES = settings.LOGIN_LOCKOUT_COOLDOWN_MINUTES
 LOCKED_MESSAGE = (
-    "Too many failed sign-ins. Wait 15 minutes, reset your password, or ask "
-    "staff to unlock your account."
+    f"Too many failed sign-ins. Try again in {LOCKOUT_MINUTES} minutes, "
+    "reset your password, or ask staff to unlock your account."
 )
 
 

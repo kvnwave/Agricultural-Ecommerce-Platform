@@ -254,7 +254,7 @@ class AuditEntry(models.Model):
         )
         OFFICER_GRANTED = "officer_granted", "Market data officer granted"
         OFFICER_REVOKED = "officer_revoked", "Market data officer revoked"
-        LOGIN_UNLOCKED = "login_unlocked", "Sign-in lockout cleared"
+        ACCOUNT_UNLOCKED = "account_unlocked", "Account unlocked"
 
     objects = AuditEntryQuerySet.as_manager()
     actor = models.ForeignKey(

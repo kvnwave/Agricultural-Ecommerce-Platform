@@ -669,7 +669,7 @@ def user_unlock(request, user_id):
     lockout.clear(account)
     record_staff_action(
         request.user,
-        AuditEntry.Action.LOGIN_UNLOCKED,
+        AuditEntry.Action.ACCOUNT_UNLOCKED,
         account.profile.public_name,
     )
     messages.success(

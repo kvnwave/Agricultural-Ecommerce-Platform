@@ -104,6 +104,9 @@
                   {% else %}
                     <span class="rounded-full bg-red-50 px-2.5 py-0.5 text-[11px] font-medium text-red-600">Suspended</span>
                   {% endif %}
+                  {% if account.profile.is_locked %}
+                    <span class="mt-1 block rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-700">Locked</span>
+                  {% endif %}
                   {% if account.profile.pricing_suspended_at %}
                     <span class="mt-1 block rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-700">Price access suspended</span>
                   {% endif %}
