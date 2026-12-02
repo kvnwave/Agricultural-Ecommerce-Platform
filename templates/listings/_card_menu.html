@@ -10,7 +10,7 @@
   The owner card includes this too. For the listing's own farmer the save and
   report items disappear, leaving View listing and Copy link.
 {% endcomment %}
-<details class="card-menu relative shrink-0">
+<details class="card-menu relative h-8 w-8 shrink-0">
   <summary
     aria-label="More options for {{ listing.title }}"
     class="inline-flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-full bg-black/30 text-white backdrop-blur-sm transition hover:bg-black/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white [&::-webkit-details-marker]:hidden"
@@ -22,10 +22,10 @@
     </svg>
   </summary>
   {% comment %}
-    A bottom sheet on phones (a right-aligned panel there runs off the card);
-    an anchored panel from `sm` up, where the grid has room for it.
+    The panel hangs from the button at every width, right-aligned and with a
+    small gap. The narrow phone width keeps it inside the viewport.
   {% endcomment %}
-  <div class="fixed inset-x-3 bottom-3 z-40 max-h-[70vh] overflow-y-auto rounded-xl border border-mist bg-paper py-1 text-sm text-ink shadow-lg sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:max-h-none sm:w-44 sm:overflow-visible">
+  <div class="absolute right-0 top-full z-30 mt-2 w-32 overflow-hidden rounded-xl border border-mist bg-paper py-1 text-sm text-ink shadow-lg sm:w-44">
     <ul>
       {% if user.is_authenticated %}
         {% if user.pk != listing.farmer_id %}
