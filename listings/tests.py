@@ -1032,6 +1032,33 @@ class ListingFormTests(TestCase):
         self.assertTrue(form.fields["meetup_location"].required)
         self.assertEqual(form.fields["meetup_location"].label, "Location")
 
+    def test_expired_cannot_be_chosen_by_hand(self):
+        form = ListingForm()
+
+        statuses = [value for value, label in form.fields["status"].choices]
+
+        self.assertNotIn(Listing.Status.EXPIRED, statuses)
+        self.assertIn(Listing.Status.ARCHIVED, statuses)
+
+    def test_an_expired_listing_opens_as_active(self):
+        listing = Listing.objects.create(
+            farmer=self.farmer,
+            category=self.category,
+            title="Expired squash",
+            description="Sat idle.",
+            price=Decimal("90.00"),
+            stock_quantity=Decimal("3"),
+            meetup_location="Quezon City",
+        )
+        Listing.objects.filter(pk=listing.pk).update(
+            status=Listing.Status.EXPIRED
+        )
+        listing.refresh_from_db()
+
+        form = ListingForm(instance=listing)
+
+        self.assertEqual(form["status"].value(), Listing.Status.ACTIVE)
+
     def test_sold_out_listing_accepts_blank_restock_note(self):
         form = ListingForm(
             data=self.valid_data(
@@ -1312,6 +1339,20 @@ class ListingViewTests(TestCase):
         listing = Listing.objects.get(title="Fresh tomatoes")
         self.assertEqual(listing.farmer, self.farmer)
         self.assertEqual(listing.images.count(), 1)
+
+    def test_expired_listings_do_not_count_against_the_open_limit(self):
+        self.create_listings(Listing.MAX_OPEN_LISTINGS - 1)
+        Listing.objects.filter(farmer=self.farmer).update(
+            status=Listing.Status.EXPIRED
+        )
+        ListingCreationEvent.objects.filter(farmer=self.farmer).update(
+            created_at=timezone.now() - timedelta(days=2)
+        )
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(reverse("listing_create"))
+
+        self.assertEqual(response.status_code, 200)
 
     def test_create_page_redirects_when_open_listing_limit_is_reached(self):
         self.create_listings(Listing.MAX_OPEN_LISTINGS - 1)
@@ -1816,7 +1857,36 @@ class ListingStatusActionTests(TestCase):
         response = self.client.post(self.url, follow=True)
 
         self.assertEqual(self.reload().status, Listing.Status.DRAFT)
-        self.assertContains(response, "Only an active or sold-out listing")
+        self.assertContains(response, "Only a live listing")
+
+    def test_the_owner_restores_an_expired_listing(self):
+        Listing.objects.filter(pk=self.listing.pk).update(
+            status=Listing.Status.EXPIRED,
+            status_note="",
+        )
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(self.url)
+
+        self.assertRedirects(response, reverse("my_listings"))
+        listing = self.reload()
+        self.assertEqual(listing.status, Listing.Status.ACTIVE)
+        self.assertEqual(listing.stock_quantity, Decimal("4"))
+        self.assertEqual(listing.status_note, "")
+
+    def test_an_expired_sold_out_listing_gets_a_starting_unit(self):
+        Listing.objects.filter(pk=self.listing.pk).update(
+            status=Listing.Status.EXPIRED,
+            stock_quantity=Decimal("0"),
+            sold_out_at=None,
+        )
+        self.client.force_login(self.farmer)
+
+        self.client.post(self.url)
+
+        listing = self.reload()
+        self.assertEqual(listing.status, Listing.Status.ACTIVE)
+        self.assertEqual(listing.stock_quantity, Decimal("1"))
 
     def test_get_is_not_allowed(self):
         self.client.force_login(self.farmer)
@@ -1952,6 +2022,11 @@ class ListingBrowseTests(TestCase):
         )
 
     def test_browse_shows_only_public_statuses(self):
+        expired = self.make_listing(
+            "Expired cabbage",
+            status=Listing.Status.EXPIRED,
+        )
+
         response = self.client.get(reverse("listings"))
 
         self.assertContains(response, self.active.title)
@@ -1959,6 +2034,7 @@ class ListingBrowseTests(TestCase):
         self.assertContains(response, self.free.title)
         self.assertNotContains(response, self.draft.title)
         self.assertNotContains(response, self.archived.title)
+        self.assertNotContains(response, expired.title)
 
     def test_browse_card_shows_saved_state_for_the_liker(self):
         buyer = create_farmer("browse-liker")
@@ -2377,6 +2453,19 @@ class ListingBrowseTests(TestCase):
 
         self.assertContains(response, "Available from Dec 10, 2026")
 
+    def test_owner_can_preview_an_expired_listing(self):
+        Listing.objects.filter(pk=self.active.pk).update(
+            status=Listing.Status.EXPIRED
+        )
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(
+            reverse("listing_detail", args=[self.active.public_id])
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Your listing is currently expired.")
+
     def test_detail_shows_sold_out_note(self):
         self.sold_out.status_note = "Back in stock next week."
         self.sold_out.save(update_fields=["status_note"])
@@ -2389,7 +2478,17 @@ class ListingBrowseTests(TestCase):
         self.assertContains(response, "Back in stock next week.")
 
     def test_detail_hides_unpublished_listings_from_public(self):
-        for listing in (self.draft, self.archived):
+        expired = Listing.objects.create(
+            farmer=self.farmer,
+            category=self.category,
+            title="Expired cabbage",
+            description="Sat idle.",
+            price=Decimal("70.00"),
+            stock_quantity=Decimal("2"),
+            meetup_location="Quezon City",
+            status=Listing.Status.EXPIRED,
+        )
+        for listing in (self.draft, self.archived, expired):
             with self.subTest(status=listing.status):
                 response = self.client.get(
                     reverse("listing_detail", args=[listing.public_id])
@@ -3394,6 +3493,18 @@ class ListingLikeViewTests(TestCase):
         self.assertContains(response, self.listing.title)
         self.assertNotContains(response, self.other_listing.title)
         self.assertNotContains(response, self.draft.title)
+
+    def test_liked_listings_hides_expired_listings(self):
+        expired = self.make_listing(
+            "Expired saved tomatoes",
+            status=Listing.Status.EXPIRED,
+        )
+        ListingLike.objects.create(user=self.buyer, listing=expired)
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("liked_listings"))
+
+        self.assertNotContains(response, expired.title)
 
     def test_liked_listings_keeps_sold_out_listings(self):
         sold_out = self.make_listing(

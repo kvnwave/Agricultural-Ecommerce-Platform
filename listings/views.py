@@ -122,11 +122,13 @@ def with_is_liked(queryset, user):
 def listing_limit_message(user):
     """Return why ``user`` cannot create another listing, or ``None``.
 
-    Archived and deleted listings are excluded from the open cap but still
+    Archived and expired listings are excluded from the open cap but still
     count toward the rolling daily creation limit.
     """
 
-    open_count = user.listings.exclude(status=Listing.Status.ARCHIVED).count()
+    open_count = user.listings.exclude(
+        status__in=[Listing.Status.ARCHIVED, Listing.Status.EXPIRED]
+    ).count()
     if open_count >= Listing.MAX_OPEN_LISTINGS:
         return (
             f"You can keep at most {Listing.MAX_OPEN_LISTINGS} open listings. "
@@ -1031,9 +1033,9 @@ def listing_delete(request, public_id):
 @login_required
 @require_POST
 def listing_status(request, public_id):
-    """Flip one of the owner's listings between active and sold out.
+    """Flip one of the owner's listings between live states, or restore it.
 
-    The dashboard action covers the two states a farmer changes day to day;
+    The dashboard action covers the states a farmer changes day to day;
     drafts and archived rows still go through the edit form, which owns the
     restock note and the photos.
     """
@@ -1049,21 +1051,23 @@ def listing_status(request, public_id):
             f"“{listing.title}” is sold out. Buyers see it as sold out but keep "
             "their saved listings.",
         )
-    elif listing.status == Listing.Status.SOLD_OUT:
+    elif listing.status in (Listing.Status.SOLD_OUT, Listing.Status.EXPIRED):
         # ``mark_active`` restores a starting unit when the stock is zero, so a
         # reopened listing never trips the active-needs-stock constraint.
         Listing.objects.filter(pk=listing.pk).mark_active()
+        listing.refresh_from_db(fields=["stock_quantity"])
+        stock = listing.stock_quantity.normalize()
         messages.success(
             request,
-            f"“{listing.title}” is back on the market with 1 "
+            f"“{listing.title}” is back on the market with {stock} "
             f"{listing.get_unit_display()} in stock. Edit it to set the real "
             "amount.",
         )
     else:
         messages.error(
             request,
-            "Only an active or sold-out listing can be switched here. Use Edit "
-            "to change a draft or an archived listing.",
+            "Only a live listing can be switched here. Use Edit to change a "
+            "draft or an archived listing.",
         )
 
     return redirect("my_listings")

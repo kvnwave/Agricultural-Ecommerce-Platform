@@ -195,6 +195,9 @@ CACHES = {
 # throttle. Generous enough for ordinary use, low enough to stop a script.
 MARKETPLACE_RATE_LIMITS_ENABLED = True
 LISTING_CREATE_RATE = (20, 60 * 60)
+# A listing leaves the market (expires) after this many idle days; the daily
+# expire_listings sweep applies it. Set per environment, not per listing.
+LISTING_EXPIRY_DAYS = 30
 LIKE_RATE = (120, 60)
 # An offer starts a negotiation; a buyer needs a handful per hour, not a script.
 OFFER_RATE = (20, 60 * 60)

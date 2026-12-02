@@ -325,10 +325,14 @@ must live under `templates/` and extend `base.html`.
 ### Listings
 
 - URLs use `listing.public_id` (UUID), never the numeric `id`.
-- Statuses: `draft`, `active`, `sold_out`, `archived`.
+- Statuses: `draft`, `active`, `sold_out`, `archived`, `expired`.
 - Public browse and detail show only `active` and `sold_out`.
-- Owners can preview their own `draft` and `archived` listings; everyone else
-  gets 404.
+- Owners can preview their own `draft`, `archived` and `expired` listings;
+  everyone else gets 404.
+- `expired` means the listing sat idle and left the market. Only the sweep
+  sets it, never the form: the status select does not offer it, and an expired
+  listing opens as `active` so saving puts it back on the market. The
+  dashboard's Restore button does the same.
 - `active` requires stock greater than zero.
 - `sold_out` clears stock to zero and sets `sold_out_at`; returning to
   `active` or `draft` clears it and the restock note. Archiving a sold-out
@@ -340,8 +344,9 @@ must live under `templates/` and extend `base.html`.
   a separate statement the sold-out constraint would reject.
 - The farmer dashboard's card carries a one-tap `Mark sold out` / `Mark
   available` form (`listing_status`, POST, owner-scoped) for the two states a
-  farmer changes between deliveries. Drafts and archived listings have no
-  switch; they still go through the edit form.
+  farmer changes between deliveries; an expired listing gets a Restore button
+  there instead. Drafts and archived listings have no switch; they still go
+  through the edit form.
 - Free and paid are mutually exclusive: `is_free=True` requires `price=None`;
   `is_free=False` requires a price of at least `0.01`. A database constraint
   enforces this.
@@ -349,7 +354,8 @@ must live under `templates/` and extend `base.html`.
 - `available_on` is the optional day the produce is ready ("Available
   from"), not the day the listing was posted. An empty value means it is
   ready now.
-- At most 25 open listings per farmer (archived listings do not count).
+- At most 25 open listings per farmer (archived and expired listings do not
+  count).
 - At most 10 listings created per rolling 24 hours.
 - At most 5 photos per listing. Each photo is at most 5 MB and 12 megapixels.
 - JPEG, PNG, and WebP only. Uploads are re-encoded to strip EXIF, GPS, and

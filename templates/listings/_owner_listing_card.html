@@ -82,6 +82,15 @@
             {% if listing.status == 'sold_out' %}Mark available{% else %}Mark sold out{% endif %}
           </button>
         </form>
+      {% elif listing.status == 'expired' %}
+        {# Expired means it sat idle; the same form puts it back #}
+        <form method="post" action="{% url 'listing_status' listing.public_id %}">
+          {% csrf_token %}
+          <button type="submit"
+                  class="w-full rounded-lg border border-mist px-3 py-1.5 text-xs font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+            Restore listing
+          </button>
+        </form>
       {% endif %}
 
       {# Edit / Delete footer — the restock note lives in the cover banner #}
