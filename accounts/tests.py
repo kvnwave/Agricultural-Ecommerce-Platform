@@ -2385,11 +2385,11 @@ class MarketOfficerTests(TestCase):
             with self.subTest(name=name):
                 self.assertEqual(self.client.get(reverse(name)).status_code, 403)
 
-    def test_a_farmer_is_sent_to_the_admin_login(self):
+    def test_a_farmer_is_refused_the_staff_pages(self):
         self.client.force_login(self.farmer)
 
         self.assertEqual(
-            self.client.get(reverse("staff_analytics")).status_code, 302
+            self.client.get(reverse("staff_analytics")).status_code, 403
         )
 
     def test_an_officer_cannot_become_a_farmer(self):

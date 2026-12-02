@@ -1027,10 +1027,10 @@ class CapabilityTests(TestCase):
         response = self.client.get(reverse("staff_monitor"))
         self.assertEqual(response.status_code, 302)
 
-    def test_a_staff_page_keeps_its_redirect_for_a_buyer(self):
+    def test_a_staff_page_refuses_a_buyer(self):
         self.client.force_login(self.buyer)
         response = self.client.get(reverse("staff_monitor"))
-        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.status_code, 403)
 
     def test_a_staff_page_answers_a_staff_account(self):
         self.client.force_login(self.staff)

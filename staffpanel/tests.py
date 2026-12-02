@@ -68,13 +68,12 @@ class MonitorAccessTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertIn(reverse("admin:login"), response.url)
 
-    def test_a_signed_in_non_staff_visitor_is_sent_to_the_admin_login(self):
+    def test_a_signed_in_non_staff_visitor_is_refused(self):
         self.client.force_login(self.buyer)
 
         response = self.client.get(self.url)
 
-        self.assertEqual(response.status_code, 302)
-        self.assertIn(reverse("admin:login"), response.url)
+        self.assertEqual(response.status_code, 403)
 
     def test_the_staff_link_shows_only_for_staff(self):
         self.client.force_login(self.buyer)
@@ -241,7 +240,7 @@ class PriceFlagTests(TestCase):
 
         response = self.client.post(self.flag_url)
 
-        self.assertEqual(response.status_code, 302)
+        self.assertEqual(response.status_code, 403)
         self.assertFalse(PriceFlag.objects.exists())
 
     def test_clearing_a_flag_frees_the_listing_for_a_new_one(self):
@@ -421,8 +420,7 @@ class ReportTests(TestCase):
 
         response = self.client.get(reverse("staff_reports"))
 
-        self.assertEqual(response.status_code, 302)
-        self.assertIn(reverse("admin:login"), response.url)
+        self.assertEqual(response.status_code, 403)
 
 
 @override_settings(STAFF_MFA_REQUIRED=False)
@@ -446,7 +444,7 @@ class AccountManagementTests(TestCase):
 
         self.client.force_login(self.buyer)
         self.assertEqual(
-            self.client.get(reverse("staff_users")).status_code, 302
+            self.client.get(reverse("staff_users")).status_code, 403
         )
 
     def test_the_role_filter_narrows_the_list(self):
@@ -516,8 +514,8 @@ class AccountManagementTests(TestCase):
             {"role": Profile.Role.BUYER},
         )
 
-        self.assertEqual(status.status_code, 302)
-        self.assertEqual(role.status_code, 302)
+        self.assertEqual(status.status_code, 403)
+        self.assertEqual(role.status_code, 403)
         self.farmer.refresh_from_db()
         self.farmer.profile.refresh_from_db()
         self.assertTrue(self.farmer.is_active)
@@ -570,13 +568,12 @@ class AnalyticsTests(TestCase):
         week = self.client.get(reverse("staff_analytics"), {"days": "7"})
         self.assertEqual(week.context["days"], 7)
 
-    def test_a_non_staff_visitor_is_sent_away(self):
+    def test_a_non_staff_visitor_is_refused(self):
         self.client.force_login(self.buyer)
 
         response = self.client.get(reverse("staff_analytics"))
 
-        self.assertEqual(response.status_code, 302)
-        self.assertIn(reverse("admin:login"), response.url)
+        self.assertEqual(response.status_code, 403)
 
 
 @override_settings(STAFF_MFA_REQUIRED=False)
@@ -847,8 +844,7 @@ class DisputeTests(TestCase):
             reverse("staff_report_detail", args=[report.pk])
         )
 
-        self.assertEqual(response.status_code, 302)
-        self.assertIn(reverse("admin:login"), response.url)
+        self.assertEqual(response.status_code, 403)
 
 
 @override_settings(STAFF_MFA_REQUIRED=False)
@@ -969,8 +965,7 @@ class EscalationTests(TestCase):
             reverse("staff_report_suspend", args=[report.pk])
         )
 
-        self.assertEqual(response.status_code, 302)
-        self.assertIn(reverse("admin:login"), response.url)
+        self.assertEqual(response.status_code, 403)
 
 
 @override_settings(STAFF_MFA_REQUIRED=False)
@@ -1177,13 +1172,12 @@ class AuditPageTests(TestCase):
         self.assertContains(response, "Suspended account")
         self.assertContains(response, "Price flagged")
 
-    def test_a_buyer_is_sent_to_the_admin_login(self):
+    def test_a_buyer_is_refused(self):
         self.client.force_login(self.buyer)
 
         response = self.client.get(reverse("staff_audit"))
 
-        self.assertEqual(response.status_code, 302)
-        self.assertIn(reverse("admin:login"), response.url)
+        self.assertEqual(response.status_code, 403)
 
     def test_filtering_by_action(self):
         self.client.force_login(self.staff)
@@ -1285,13 +1279,12 @@ class AdminCommodityReportTests(TestCase):
         self.assertEqual(summary[self.officer.pk]["settled"], 1)
         self.assertEqual(summary[self.staff.pk]["commodities"]["Tomato"], 1)
 
-    def test_a_buyer_is_sent_to_the_admin_login(self):
+    def test_a_buyer_is_refused(self):
         self.client.force_login(self.buyer)
 
         response = self.client.get(reverse("staff_admin_report"))
 
-        self.assertEqual(response.status_code, 302)
-        self.assertIn(reverse("admin:login"), response.url)
+        self.assertEqual(response.status_code, 403)
 
     def test_the_default_range_is_the_last_thirty_days(self):
         self.client.force_login(self.staff)
@@ -1428,3 +1421,48 @@ class FarmerReportTests(TestCase):
             report.delete()
         with self.assertRaises(ValidationError):
             FarmerReport.objects.all().delete()
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class StaffRouteGuardTests(TestCase):
+    def setUp(self):
+        self.buyer = make_user("sweep-buyer")
+        self.farmer = make_user("sweep-farmer", Profile.Role.FARMER)
+        self.category = Category.objects.create(name="Sweep Produce")
+        self.listing = make_listing(self.farmer, self.category)
+        self.report = Report.objects.create(
+            reporter=self.buyer,
+            subject_label="Sweep",
+            message="A complaint.",
+        )
+        self.routes = [
+            reverse("staff_monitor"),
+            reverse("staff_prices"),
+            reverse("staff_flags"),
+            reverse("staff_analytics"),
+            reverse("staff_audit"),
+            reverse("staff_users"),
+            reverse("staff_reports"),
+            reverse("staff_admin_report"),
+            reverse("staff_report_detail", args=[self.report.pk]),
+            reverse("staff_user_status", args=[self.buyer.pk]),
+            reverse("staff_user_role", args=[self.buyer.pk]),
+            reverse("staff_user_pricing", args=[self.buyer.pk]),
+            reverse("staff_user_unlock", args=[self.buyer.pk]),
+            reverse("staff_user_report", args=[self.farmer.pk]),
+        ]
+
+    def test_an_anonymous_visitor_is_sent_to_the_admin_login(self):
+        for url in self.routes:
+            response = self.client.get(url)
+            self.assertEqual(response.status_code, 302, url)
+            self.assertTrue(
+                response["Location"].startswith(reverse("admin:login")),
+                url,
+            )
+
+    def test_a_buyer_is_refused(self):
+        self.client.force_login(self.buyer)
+
+        for url in self.routes:
+            self.assertEqual(self.client.get(url).status_code, 403, url)

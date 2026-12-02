@@ -714,8 +714,7 @@ class StaffPriceComparisonTests(TestCase):
 
         response = self.client.get(self.url)
 
-        self.assertEqual(response.status_code, 302)
-        self.assertIn(reverse("admin:login"), response.url)
+        self.assertEqual(response.status_code, 403)
 
     def test_the_monitor_links_to_the_page(self):
         self.client.force_login(self.staff)

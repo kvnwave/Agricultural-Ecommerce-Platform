@@ -81,16 +81,20 @@ def capability_required(capability):
         @wraps(view)
         def wrapper(request, *args, **kwargs):
             user = request.user
-            privileged = user.is_authenticated and (
-                user.is_staff or is_market_officer(user)
-            )
-            if privileged:
-                if not has_capability(user, capability):
-                    raise PermissionDenied(
-                        "This account does not have access to this page."
-                    )
-                return view(request, *args, **kwargs)
-            return guarded(request, *args, **kwargs)
+            if not user.is_authenticated:
+                return guarded(request, *args, **kwargs)
+            if not (user.is_staff or is_market_officer(user)):
+                # A signed-in buyer or farmer is not a guest who mistyped a
+                # password: refusing here answers 403 instead of sending
+                # them round the admin login they cannot use.
+                raise PermissionDenied(
+                    "This account does not have access to this page."
+                )
+            if not has_capability(user, capability):
+                raise PermissionDenied(
+                    "This account does not have access to this page."
+                )
+            return view(request, *args, **kwargs)
 
         return wrapper
 
