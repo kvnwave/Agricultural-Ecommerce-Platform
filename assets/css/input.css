@@ -5,6 +5,11 @@
   --color-fg: #F6F8F9;
   --color-leaf: #8DB355;
   --color-leaf-deep: #7C9B46;
+  /* Filled green: 5.1:1 with white text, so a primary pill clears WCAG AA at
+     its 12-16px label size. --color-leaf stays the light accent for tints,
+     borders and icons; only solid fills and their hover use these two. */
+  --color-leaf-solid: #4E7A2F;
+  --color-leaf-solid-hover: #3C5F24;
   --color-paper: #FFFFFF;
   --color-ink: #1D1A1A;
   --color-mist: #E8EDF2;
@@ -905,7 +910,7 @@
 /* For Sale / For Free segmented choice. Two radios, one per label; the
    label that owns the checked radio is the selected side. */
 .price-toggle label:has(input:checked) {
-  background-color: var(--color-leaf);
+  background-color: var(--color-leaf-solid);
   color: #ffffff;
 }
 
@@ -943,7 +948,7 @@
 }
 
 .switch:has(input:checked) .switch-track {
-  background-color: var(--color-leaf);
+  background-color: var(--color-leaf-solid);
 }
 
 .switch:has(input:checked) .switch-knob {
@@ -1102,8 +1107,8 @@
 }
 
 .condition-pill:has(input:checked) span {
-  background-color: var(--color-leaf);
-  border-color: var(--color-leaf);
+  background-color: var(--color-leaf-solid);
+  border-color: var(--color-leaf-solid);
   color: #ffffff;
 }
 

@@ -18,7 +18,7 @@
     {% if can_review %}
       <div class="mt-2">
         <a href="{% url 'review_create' accepted_offer.public_id %}"
-           class="inline-flex rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+           class="inline-flex rounded-xl bg-leaf-solid px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-solid-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf-solid">
           Offer accepted — leave a review
         </a>
       </div>
@@ -74,7 +74,7 @@
               {% csrf_token %}
               <input type="hidden" name="action" value="accept">
               <button type="submit"{% if latest_offer.exceeds_stock %} data-offer-accept{% endif %}
-                      class="rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep">
+                      class="rounded-xl bg-leaf-solid px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-solid-hover">
                 Accept offer
               </button>
             </form>
@@ -104,7 +104,7 @@
                        value="{{ latest_offer.quantity|floatformat:'-2' }}"
                        class="w-32 rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
                 <button type="submit"
-                        class="rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep">
+                        class="rounded-xl bg-leaf-solid px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-solid-hover">
                   Update stock
                 </button>
               </div>
@@ -162,7 +162,7 @@
             <span class="pb-2 text-sm text-mute">per {{ conversation.listing.unit }}</span>
           {% endif %}
           <button type="submit"
-                  class="rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep">
+                  class="rounded-xl bg-leaf-solid px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-solid-hover">
             Send offer
           </button>
         </div>

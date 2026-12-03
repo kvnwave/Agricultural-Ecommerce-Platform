@@ -59,6 +59,8 @@
     --default-mono-font-family: var(--font-mono);
     --color-leaf: #8DB355;
     --color-leaf-deep: #7C9B46;
+    --color-leaf-solid: #4E7A2F;
+    --color-leaf-solid-hover: #3C5F24;
     --color-paper: #FFFFFF;
     --color-ink: #111111;
     --color-mist: #E8EDF2;
@@ -918,6 +920,9 @@
   .bg-leaf {
     background-color: var(--color-leaf);
   }
+  .bg-leaf-solid {
+    background-color: var(--color-leaf-solid);
+  }
   .bg-leaf\/10 {
     background-color: color-mix(in srgb, #8DB355 10%, transparent);
     @supports (color: color-mix(in lab, red, red)) {
@@ -1499,8 +1504,8 @@
         background-color: color-mix(in oklab, var(--color-ink) 80%, transparent);
       }
     }
-    .hover\:bg-leaf-deep:hover {
-      background-color: var(--color-leaf-deep);
+    .hover\:bg-leaf-solid-hover:hover {
+      background-color: var(--color-leaf-solid-hover);
     }
     .hover\:bg-leaf\/10:hover {
       background-color: color-mix(in srgb, #8DB355 10%, transparent);
@@ -1614,6 +1619,9 @@
   }
   .focus-visible\:outline-leaf:focus-visible {
     outline-color: var(--color-leaf);
+  }
+  .focus-visible\:outline-leaf-solid:focus-visible {
+    outline-color: var(--color-leaf-solid);
   }
   .focus-visible\:outline-red-400:focus-visible {
     outline-color: var(--color-red-400);
@@ -2469,7 +2477,7 @@
   pointer-events: none;
 }
 .price-toggle label:has(input:checked) {
-  background-color: var(--color-leaf);
+  background-color: var(--color-leaf-solid);
   color: #ffffff;
 }
 .price-toggle:has(input:focus-visible) {
@@ -2501,7 +2509,7 @@
   transition: transform 0.15s ease;
 }
 .switch:has(input:checked) .switch-track {
-  background-color: var(--color-leaf);
+  background-color: var(--color-leaf-solid);
 }
 .switch:has(input:checked) .switch-knob {
   transform: translateX(18px);
@@ -2620,8 +2628,8 @@
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 .condition-pill:has(input:checked) span {
-  background-color: var(--color-leaf);
-  border-color: var(--color-leaf);
+  background-color: var(--color-leaf-solid);
+  border-color: var(--color-leaf-solid);
   color: #ffffff;
 }
 .condition-pill:has(input:focus-visible) span {

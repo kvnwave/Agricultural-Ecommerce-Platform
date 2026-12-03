@@ -13,7 +13,7 @@
         agree on a price in chat. No middleman between you and the farm.
       </p>
       <div class="mt-8 flex flex-wrap gap-3">
-        <a href="{% url 'listings' %}" class="rounded-xl bg-leaf px-5 py-2.5 text-sm font-semibold text-ink transition hover:bg-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+        <a href="{% url 'listings' %}" class="rounded-xl bg-leaf-solid px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-solid-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf-solid">
           Browse produce
         </a>
         <a href="{% url 'category_index' %}" class="rounded-xl border border-leaf bg-paper px-5 py-2.5 text-sm font-semibold text-ink transition hover:bg-leaf/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
@@ -44,15 +44,15 @@
         keep track of every deal in one place.
       </p>
       {% if user.is_authenticated and user.profile.role == 'farmer' %}
-        <a href="{% url 'listing_create' %}" class="mt-4 inline-block rounded-xl bg-leaf px-5 py-2.5 text-sm font-semibold text-ink transition hover:bg-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+        <a href="{% url 'listing_create' %}" class="mt-4 inline-block rounded-xl bg-leaf-solid px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-solid-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf-solid">
           Sell produce
         </a>
       {% elif user.is_authenticated %}
-        <a href="{% url 'profile' %}#start-selling" class="mt-4 inline-block rounded-xl bg-leaf px-5 py-2.5 text-sm font-semibold text-ink transition hover:bg-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+        <a href="{% url 'profile' %}#start-selling" class="mt-4 inline-block rounded-xl bg-leaf-solid px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-solid-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf-solid">
           Start selling
         </a>
       {% else %}
-        <a href="{% url 'account_signup' %}" class="mt-4 inline-block rounded-xl bg-leaf px-5 py-2.5 text-sm font-semibold text-ink transition hover:bg-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+        <a href="{% url 'account_signup' %}" class="mt-4 inline-block rounded-xl bg-leaf-solid px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-solid-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf-solid">
           Create a farmer account
         </a>
       {% endif %}

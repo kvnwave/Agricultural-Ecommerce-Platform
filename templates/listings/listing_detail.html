@@ -224,7 +224,7 @@
                   <form method="post" action="{% url 'chat_start' listing.public_id %}">
                     {% csrf_token %}
                     <button type="submit"
-                            class="rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep">
+                            class="rounded-xl bg-leaf-solid px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-solid-hover">
                       {% translate "Message seller" %}
                     </button>
                   </form>
@@ -245,7 +245,7 @@
           {% else %}
             <div class="flex flex-wrap items-center gap-2">
               <a href="{% url 'account_login' %}?next={{ request.path|urlencode }}"
-                 class="rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep">
+                 class="rounded-xl bg-leaf-solid px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-solid-hover">
                 {% translate "Log in to message the seller" %}
               </a>
               <a href="{% url 'account_login' %}?next={{ request.path|urlencode }}"

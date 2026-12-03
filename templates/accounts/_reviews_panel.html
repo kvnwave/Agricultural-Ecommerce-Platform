@@ -53,7 +53,7 @@
             {% translate "Previous" %}
           </a>
         {% endif %}
-        <span class="rounded-lg bg-leaf px-3 py-1.5 font-medium text-white">
+        <span class="rounded-lg bg-leaf-solid px-3 py-1.5 font-medium text-white">
           {% blocktranslate with number=review_page_obj.number total=review_page_obj.paginator.num_pages %}Page {{ number }} of {{ total }}{% endblocktranslate %}
         </span>
         {% if review_page_obj.has_next %}

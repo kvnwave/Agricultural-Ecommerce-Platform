@@ -69,7 +69,7 @@
         {% if sales_page_obj.has_previous %}
           <a href="{% querystring page=sales_page_obj.previous_page_number %}" class="rounded-lg border border-mist bg-paper px-3 py-1.5 text-ink transition hover:bg-mist">{% translate "Previous" %}</a>
         {% endif %}
-        <span class="rounded-lg bg-leaf px-3 py-1.5 font-medium text-white" aria-current="page">
+        <span class="rounded-lg bg-leaf-solid px-3 py-1.5 font-medium text-white" aria-current="page">
           {% blocktranslate with number=sales_page_obj.number total=sales_page_obj.paginator.num_pages %}Page {{ number }} of {{ total }}{% endblocktranslate %}
         </span>
         {% if sales_page_obj.has_next %}

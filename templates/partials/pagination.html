@@ -16,7 +16,7 @@
       <span></span>
     {% endif %}
 
-    <span class="rounded-lg bg-leaf px-3 py-1.5 font-medium text-white" aria-current="page">
+    <span class="rounded-lg bg-leaf-solid px-3 py-1.5 font-medium text-white" aria-current="page">
       {% blocktranslate with number=page_obj.number total=page_obj.paginator.num_pages %}Page {{ number }} of {{ total }}{% endblocktranslate %}
     </span>
 

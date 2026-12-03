@@ -29,7 +29,7 @@
             {% endfor %}
           </select>
         </label>
-        <button type="submit" class="rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep">Create account</button>
+        <button type="submit" class="rounded-xl bg-leaf-solid px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-solid-hover">Create account</button>
       </form>
       <p class="mt-2 text-xs text-mute">
         The account is created without a password; its owner sets one from the
@@ -61,7 +61,7 @@
           <option value="suspended"{% if selected_status == 'suspended' %} selected{% endif %}>Suspended</option>
         </select>
       </label>
-      <button type="submit" class="rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep">Filter</button>
+      <button type="submit" class="rounded-xl bg-leaf-solid px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-solid-hover">Filter</button>
       <a href="{% url 'staff_users' %}" class="rounded-xl border border-mist px-4 py-2 text-sm font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">Reset</a>
     </form>
 

@@ -49,13 +49,13 @@
           <a href="{% url 'chat' %}" class="hover:text-ink">{% translate "Messages" %}</a>
           <a href="{% url 'notifications' %}" class="hover:text-ink"
              aria-label="{% translate "Notifications" %}{% if unread_notifications_count %}, {{ unread_notifications_count }} unread{% endif %}">
-            {% translate "Notifications" %}{% if unread_notifications_count %}<span class="ml-1 rounded-full bg-leaf px-1.5 py-0.5 text-[11px] font-semibold text-white" aria-hidden="true">{{ unread_notifications_count }}</span>{% endif %}
+            {% translate "Notifications" %}{% if unread_notifications_count %}<span class="ml-1 rounded-full bg-leaf-solid px-1.5 py-0.5 text-[11px] font-semibold text-white" aria-hidden="true">{{ unread_notifications_count }}</span>{% endif %}
           </a>
           {% if user|can:'moderate_listings' %}
             <a href="{% url 'staff_monitor' %}" class="hover:text-ink">{% translate "Staff" %}</a>
           {% endif %}
           {% if user.profile.role == 'farmer' %}
-            <a href="{% url 'listing_create' %}" class="rounded-full bg-leaf px-4 py-1.5 font-medium text-white transition hover:bg-leaf-deep">
+            <a href="{% url 'listing_create' %}" class="rounded-full bg-leaf-solid px-4 py-1.5 font-medium text-white transition hover:bg-leaf-solid-hover">
               {% translate "Sell produce" %}
             </a>
           {% else %}
@@ -68,7 +68,7 @@
           </form>
         {% else %}
           <a href="{% url 'account_login' %}" class="hover:text-ink">{% translate "Log in" %}</a>
-          <a href="{% url 'account_signup' %}" class="rounded-full bg-leaf px-4 py-1.5 font-medium text-white transition hover:bg-leaf-deep">
+          <a href="{% url 'account_signup' %}" class="rounded-full bg-leaf-solid px-4 py-1.5 font-medium text-white transition hover:bg-leaf-solid-hover">
             {% translate "Sign up" %}
           </a>
         {% endif %}
