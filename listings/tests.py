@@ -1414,6 +1414,15 @@ class ListingViewTests(TestCase):
         self.assertTrue(form.is_valid(), form.errors)
         self.assertFalse(form.cleaned_data["is_free"])
 
+    def test_the_form_prints_no_template_comment_markers(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(reverse("listing_create"))
+        html = response.content.decode()
+
+        # `{# ... #}` is a single-line comment; a wrapped one is body text.
+        self.assertNotIn("{#", html)
+
     def test_the_reference_hook_does_not_print_its_comment(self):
         self.client.force_login(self.farmer)
 

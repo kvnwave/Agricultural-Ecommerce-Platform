@@ -104,8 +104,10 @@
         </section>
 
         <section class="space-y-4 px-5 py-6">
-          {# The button and panel are the scripted control; the select below is
-             what submits, and is the whole field without JavaScript. #}
+          {% comment %}
+            The button and panel are the scripted control; the select below is
+            what submits, and is the whole field without JavaScript.
+          {% endcomment %}
           <div{% if form.category.errors %} class="field-error"{% endif %} data-category-picker>
             <label for="{{ form.category.id_for_label }}" class="mb-1.5 block text-sm font-medium">Category</label>
             <div class="picker relative">
@@ -190,8 +192,10 @@
             </div>
           </div>
 
-          {# The button and calendar are the scripted control; the date input
-             below holds the value and is the whole field without JavaScript. #}
+          {% comment %}
+            The button and calendar are the scripted control; the date input
+            below holds the value and is the whole field without JavaScript.
+          {% endcomment %}
           <div{% if form.available_on.errors %} class="field-error"{% endif %} data-date-picker>
             <label for="{{ form.available_on.id_for_label }}" class="mb-1.5 block text-sm font-medium">Available from</label>
             <div class="picker relative">
