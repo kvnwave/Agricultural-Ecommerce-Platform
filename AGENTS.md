@@ -320,6 +320,11 @@ must live under `templates/` and extend `base.html`.
   ignored rather than stored. `barangay` is filled once from the first
   published listing through `listings.locations.match_location`; later listings
   never overwrite it, and a listing that names only a city leaves it empty.
+- Signup asks for a display name as well as the role. It is required, trimmed
+  and saved to `Profile.display_name`, because that name is what every card,
+  chat and profile page shows; without it a new account reads as
+  "Buyer #12". `accounts.forms.save_profile_identity` writes the role and the
+  name together.
 - Roles are `buyer` and `farmer`, chosen at signup, plus `officer`
   (`Profile.Role.MARKET_OFFICER`) for a market data officer. Signup never
   offers the officer role; only a super-administrator grants or removes it, and
