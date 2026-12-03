@@ -1962,6 +1962,23 @@ class SecurityDialogTests(TestCase):
         email = self.client.get(reverse("security_email"), headers=self.htmx())
         self.assertNotContains(email, "<form")
 
+    @override_settings(
+        SOCIALACCOUNT_PROVIDERS={
+            "google": {"APP": {"client_id": "test", "secret": "test"}}
+        }
+    )
+    def test_the_google_mark_names_the_google_account(self):
+        SocialAccount.objects.create(
+            user=self.user, provider="google", uid="google-1", extra_data={}
+        )
+
+        settings_tab = self.client.get(reverse("profile"), {"tab": "settings"})
+        dialog = self.client.get(reverse("security_google"), headers=self.htmx())
+
+        self.assertContains(settings_tab, "Google account")
+        self.assertContains(settings_tab, "#4285F4")
+        self.assertContains(dialog, "#4285F4")
+
     def test_google_dialog_lists_the_connected_account(self):
         SocialAccount.objects.create(
             user=self.user, provider="google", uid="google-1", extra_data={}

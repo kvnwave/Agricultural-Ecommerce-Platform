@@ -31,7 +31,12 @@
         {% with account=acc.0.instance.get_provider_account %}
           <li class="flex flex-wrap items-center justify-between gap-3 py-3">
             <div class="min-w-0">
-              <p class="text-sm font-semibold text-ink">{{ account.get_brand.name }}</p>
+              <p class="flex items-center gap-2 text-sm font-semibold text-ink">
+                {% if acc.0.instance.provider == 'google' %}
+                  {% include 'partials/google_icon.html' %}
+                {% endif %}
+                {{ account.get_brand.name }}
+              </p>
               <p class="truncate text-sm text-mute" title="{{ account }}">{{ account }}</p>
             </div>
             <form method="post"
