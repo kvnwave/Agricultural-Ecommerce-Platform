@@ -132,25 +132,35 @@ The `#listing-form select` selector is dropped in favour of the class, which
 
 ### 3. Category search — `listings/listing_form.html`, `static/js/category-picker.js`
 
-Markup: above the category select, a labelled `type="search"` input with
-`role="combobox"`, `aria-expanded` and `aria-controls`, and a
-`role="listbox"` panel using the existing `.location-suggestions` look. The
-select itself stays visible and is still what submits.
+Markup: the field's own button (`#category-trigger`, showing the chosen
+category or "Select a category") opens a `role="dialog"` panel holding the
+labelled `type="search"` input and a `role="listbox"` list. The search box
+is not a second control above the field; it appears with the panel. The select
+stays in the form and is still what submits.
 
-Script: reads `#id_category`'s options once (skipping the empty choice, reading
-an `<optgroup>` label when one exists), filters case-insensitively on the
-option text when the input has a character, renders at most eight matches with
-the parent name as a second line, and on pick sets `select.value`, dispatches
-`change` (so htmx refreshes the reference panel), and closes the panel.
-Arrow keys move, Enter picks, Escape closes; clicking outside closes. Without
-JavaScript the select behaves exactly as today.
+Script: reads `#id_category`'s options once, shows the first 30 when the panel
+opens, filters case-insensitively on the option text as the farmer types, and
+on pick sets `select.value`, dispatches `change` (so htmx refreshes the
+reference panel), updates the button and closes the panel. Arrow keys move,
+Enter picks, Escape closes; clicking outside closes. Without JavaScript the
+select is shown untouched and the button and panel stay hidden.
 
-### 4. Available from — `listings/forms.py`
+### 4. Available from — `listings/forms.py`, `static/js/date-picker.js`
 
 `ListingForm.__init__` replaces the field's widget with
-`forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")`. The browser
-renders its calendar; the submitted and re-rendered value stays ISO and the
-existing validation (required, malformed input rejected) is unchanged.
+`forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d")`, which keeps the
+ISO value and the existing validation. The browser's own calendar cannot carry
+the brand, so the visible control is a button showing the chosen day that opens
+a calendar drawn in the market's tokens: month header with previous/next,
+weekday row, day buttons that mark today and the chosen day, and a solid green
+fill for the selection. Picking writes the ISO value into the real input and
+fires `change`.
+
+Both pickers share the `.picker` shell: with the script in place the native
+control is visually hidden (still submitted, `tabindex="-1"`, `required`
+cleared so a hidden control cannot block submit silently; the button carries
+`aria-required`) and the label points at the button. Without JavaScript the
+native control is the whole field.
 
 ### 5. Footer — `templates/base.html`
 
@@ -169,6 +179,9 @@ One docs commit, then five commits — one per issue, tests with the change:
 3. `feat (listings): let a farmer search the category list`
 4. `fix (listings): pick the ready date from a calendar`
 5. `fix (templates): keep the footer at the bottom of a short page`
+6. `feat (listings): open the category and ready date as branded pickers` —
+   the owner's follow-up: the search opens from the category control rather
+   than sitting above it, and the ready date gets a calendar in the brand.
 
 ## Verification
 
