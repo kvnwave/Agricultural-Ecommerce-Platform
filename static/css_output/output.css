@@ -2569,18 +2569,67 @@
 .market-note-error {
   border-color: #dc2626;
 }
-#listing-form select, .form-select {
+.form-select {
   appearance: none;
   -webkit-appearance: none;
+  cursor: pointer;
   padding-right: 2.75rem;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238B8E91' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat;
   background-position: right 14px center;
   background-size: 16px 16px;
+  accent-color: var(--color-leaf-solid);
 }
-#listing-form select option, .form-select option {
+.form-select option {
   background-color: var(--color-paper);
   color: var(--color-ink);
+}
+@supports (appearance: base-select) {
+  .form-select {
+    display: flex;
+    align-items: center;
+    appearance: base-select;
+  }
+  .form-select::picker-icon {
+    display: none;
+  }
+  .form-select::picker(select) {
+    appearance: base-select;
+    margin-top: 0.35rem;
+    border: 1px solid var(--color-mist);
+    border-radius: 0.75rem;
+    background: var(--color-paper);
+    padding: 0.35rem;
+    color: var(--color-ink);
+    box-shadow: 0 12px 32px rgb(29 26 26 / 0.12);
+  }
+  .form-select option {
+    border-radius: 0.5rem;
+    background: var(--color-paper);
+    padding: 0.6rem 0.75rem;
+    color: var(--color-ink);
+    cursor: pointer;
+    font: inherit;
+  }
+  .form-select optgroup {
+    padding: 0.35rem 0.75rem 0.2rem;
+    color: var(--color-mute);
+    font-size: 0.75rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .form-select option:hover, .form-select option:focus {
+    background: color-mix(in srgb, #8DB355 12%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      background: color-mix(in oklab, var(--color-leaf) 12%, transparent);
+    }
+    color: var(--color-leaf-deep);
+  }
+  .form-select option:checked {
+    background: var(--color-leaf-solid);
+    color: #ffffff;
+  }
 }
 .location-suggestions {
   position: absolute;

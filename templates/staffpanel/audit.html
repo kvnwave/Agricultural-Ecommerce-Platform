@@ -14,7 +14,7 @@
     <form method="get" class="mt-6 flex flex-wrap items-end gap-3 rounded-2xl border border-mist bg-paper p-4 shadow-sm">
       <div>
         <label for="audit-action" class="block text-xs font-medium text-mute">Action</label>
-        <select id="audit-action" name="action" class="mt-1 rounded-xl border border-mist bg-white px-3 py-2 text-sm text-ink">
+        <select id="audit-action" name="action" class="form-select mt-1 rounded-xl border border-mist bg-white px-3 py-2 text-sm text-ink">
           <option value="">All actions</option>
           {% for value, label in actions %}
             <option value="{{ value }}"{% if value == selected_action %} selected{% endif %}>{{ label }}</option>
@@ -23,7 +23,7 @@
       </div>
       <div>
         <label for="audit-actor" class="block text-xs font-medium text-mute">Staff member</label>
-        <select id="audit-actor" name="actor" class="mt-1 rounded-xl border border-mist bg-white px-3 py-2 text-sm text-ink">
+        <select id="audit-actor" name="actor" class="form-select mt-1 rounded-xl border border-mist bg-white px-3 py-2 text-sm text-ink">
           <option value="">Anyone</option>
           {% for person in actors %}
             <option value="{{ person.pk }}"{% if person.pk|stringformat:"s" == selected_actor %} selected{% endif %}>{{ person.email }}</option>
@@ -32,11 +32,11 @@
       </div>
       <div>
         <label for="audit-from" class="block text-xs font-medium text-mute">From</label>
-        <input id="audit-from" type="date" name="from" value="{{ from_date }}" class="mt-1 rounded-xl border border-mist bg-white px-3 py-2 text-sm text-ink">
+        <input id="audit-from" type="date" name="from" value="{{ from_date }}" class="form-select mt-1 rounded-xl border border-mist bg-white px-3 py-2 text-sm text-ink">
       </div>
       <div>
         <label for="audit-to" class="block text-xs font-medium text-mute">To</label>
-        <input id="audit-to" type="date" name="to" value="{{ to_date }}" class="mt-1 rounded-xl border border-mist bg-white px-3 py-2 text-sm text-ink">
+        <input id="audit-to" type="date" name="to" value="{{ to_date }}" class="form-select mt-1 rounded-xl border border-mist bg-white px-3 py-2 text-sm text-ink">
       </div>
       <button type="submit" class="rounded-xl bg-ink px-4 py-2 text-sm font-semibold text-white transition hover:bg-ink/80">
         Filter

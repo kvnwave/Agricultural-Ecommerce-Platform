@@ -23,7 +23,7 @@
         </label>
         <label class="block">
           <span class="mb-1 block text-xs font-medium text-mute">Role</span>
-          <select name="role" class="rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink">
+          <select name="role" class="form-select rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink">
             {% for value, label in roles %}
               <option value="{{ value }}"{% if value == 'buyer' %} selected{% endif %}>{{ label }}</option>
             {% endfor %}
@@ -46,7 +46,7 @@
       </label>
       <label class="block">
         <span class="mb-1 block text-xs font-medium text-mute">Role</span>
-        <select name="role" class="rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink">
+        <select name="role" class="form-select rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink">
           <option value="">Any role</option>
           {% for value, label in roles %}
             <option value="{{ value }}"{% if value == selected_role %} selected{% endif %}>{{ label }}</option>
@@ -55,7 +55,7 @@
       </label>
       <label class="block">
         <span class="mb-1 block text-xs font-medium text-mute">Status</span>
-        <select name="status" class="rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink">
+        <select name="status" class="form-select rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink">
           <option value="">Any status</option>
           <option value="active"{% if selected_status == 'active' %} selected{% endif %}>Active</option>
           <option value="suspended"{% if selected_status == 'suspended' %} selected{% endif %}>Suspended</option>
@@ -88,7 +88,7 @@
                   <form method="post" action="{% url 'staff_user_role' account.pk %}" class="flex items-center gap-1">
                     {% csrf_token %}
                     <label for="role-{{ account.pk }}" class="sr-only">Role for {{ account.username }}</label>
-                    <select id="role-{{ account.pk }}" name="role" class="rounded-lg border border-mist bg-paper px-2 py-1 text-xs text-ink">
+                    <select id="role-{{ account.pk }}" name="role" class="form-select rounded-lg border border-mist bg-paper px-2 py-1 text-xs text-ink">
                       {% for value, label in roles %}
                         <option value="{{ value }}"{% if account.profile.role == value %} selected{% endif %}>{{ label }}</option>
                       {% endfor %}

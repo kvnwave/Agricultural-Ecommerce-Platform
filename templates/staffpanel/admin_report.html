@@ -16,15 +16,15 @@
     <form method="get" class="mt-6 flex flex-wrap items-end gap-3 rounded-2xl border border-mist bg-paper p-4 shadow-sm">
       <div>
         <label for="report-from" class="block text-xs font-medium text-mute">From</label>
-        <input id="report-from" type="date" name="from" value="{{ from_date }}" class="mt-1 rounded-xl border border-mist bg-white px-3 py-2 text-sm text-ink">
+        <input id="report-from" type="date" name="from" value="{{ from_date }}" class="form-select mt-1 rounded-xl border border-mist bg-white px-3 py-2 text-sm text-ink">
       </div>
       <div>
         <label for="report-to" class="block text-xs font-medium text-mute">To</label>
-        <input id="report-to" type="date" name="to" value="{{ to_date }}" class="mt-1 rounded-xl border border-mist bg-white px-3 py-2 text-sm text-ink">
+        <input id="report-to" type="date" name="to" value="{{ to_date }}" class="form-select mt-1 rounded-xl border border-mist bg-white px-3 py-2 text-sm text-ink">
       </div>
       <div>
         <label for="report-actor" class="block text-xs font-medium text-mute">Staff member</label>
-        <select id="report-actor" name="actor" class="mt-1 rounded-xl border border-mist bg-white px-3 py-2 text-sm text-ink">
+        <select id="report-actor" name="actor" class="form-select mt-1 rounded-xl border border-mist bg-white px-3 py-2 text-sm text-ink">
           <option value="">Anyone</option>
           {% for person in admins %}
             <option value="{{ person.pk }}"{% if person.pk|stringformat:"s" == selected_actor %} selected{% endif %}>{{ person.email }}</option>

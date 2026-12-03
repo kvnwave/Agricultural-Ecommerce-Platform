@@ -266,6 +266,11 @@ class ListingForm(forms.ModelForm):
                 if name == "meetup_notes":
                     widget.attrs["rows"] = "2"
             widget.attrs.setdefault("class", field_class)
+            if isinstance(widget, forms.Select) and not isinstance(
+                widget, forms.RadioSelect
+            ):
+                # One branded picker, on the listing form as everywhere else.
+                widget.attrs["class"] += " form-select"
             if name == "price":
                 widget.attrs["class"] += " pl-9"
                 widget.attrs.setdefault("min", "0.01")

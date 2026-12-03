@@ -16,7 +16,7 @@
       <div>
         <label for="history-category" class="mb-1.5 block text-sm font-medium">Category</label>
         <select id="history-category" name="category"
-                class="w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink">
+                class="form-select w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink">
           <option value="">All categories</option>
           {% for option in categories %}
             <option value="{{ option.slug }}"{% if category and option.pk == category.pk %} selected{% endif %}>{{ option.name }}</option>
@@ -26,7 +26,7 @@
       <div>
         <label for="history-unit" class="mb-1.5 block text-sm font-medium">Unit</label>
         <select id="history-unit" name="unit"
-                class="w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink">
+                class="form-select w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink">
           <option value="">Pick a unit</option>
           {% for value, label in unit_choices %}
             <option value="{{ value }}"{% if value == unit %} selected{% endif %}>{{ label }}</option>
