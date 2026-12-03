@@ -302,8 +302,8 @@ Set these project environment variables before the first build:
 | --- | --- |
 | `SECRET_KEY`, `DJANGO_ADMIN_PATH` | As in production; settings refuse to load without them when `DEBUG` is false. |
 | `DEBUG` | `False` |
-| `ALLOWED_HOSTS` | `.vercel.app`, plus a custom domain if one is attached. |
-| `CSRF_TRUSTED_ORIGINS` | `https://*.vercel.app`, plus `https://<domain>`. |
+| `ALLOWED_HOSTS` | Only extra hosts: the deployment URL and the project's production domain Vercel assigns are accepted automatically. |
+| `CSRF_TRUSTED_ORIGINS` | Those Vercel origins are added automatically too; list a custom domain here. |
 | `DATABASE_URL` | Supabase transaction pooler (port 6543). |
 | `DIRECT_URL` | Supabase session pooler (port 5432); production builds migrate here. |
 | `REDIS_URL` | Chat: the in-memory channel layer only coordinates one function instance. |
