@@ -104,33 +104,8 @@
         </section>
 
         <section class="space-y-4 px-5 py-6">
-          {% comment %}
-            The button and panel are the scripted control; the select below is
-            what submits, and is the whole field without JavaScript.
-          {% endcomment %}
-          <div{% if form.category.errors %} class="field-error"{% endif %} data-category-picker>
-            <label for="{{ form.category.id_for_label }}" class="mb-1.5 block text-sm font-medium">Category</label>
-            <div class="picker relative">
-              <button type="button" id="category-trigger" data-picker-trigger
-                      aria-haspopup="dialog" aria-expanded="false" aria-controls="category-panel"
-                      class="w-full items-center justify-between gap-3 rounded-xl border border-mist bg-paper px-3.5 py-2.5 text-left text-sm text-ink transition hover:border-leaf focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
-                <span data-category-label class="min-w-0 truncate text-mute">Select a category</span>
-                <svg aria-hidden="true" class="h-4 w-4 shrink-0 text-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="m6 9 6 6 6-6"/>
-                </svg>
-              </button>
-              {{ form.category }}
-              <div id="category-panel" class="picker-panel hidden" role="dialog" aria-label="Choose a category">
-                <label for="category-search" class="sr-only">Search categories</label>
-                <input id="category-search" type="search" autocomplete="off" data-picker-search
-                       placeholder="Search categories…"
-                       class="w-full rounded-lg border border-mist bg-paper px-3 py-2 text-sm text-ink placeholder:text-mute focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
-                <ul data-picker-list class="picker-list" role="listbox" aria-label="Categories"></ul>
-                <p data-picker-empty class="hidden px-2 py-3 text-sm text-mute" role="status">No categories match your search.</p>
-              </div>
-            </div>
-            {% for error in form.category.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
-          </div>
+          {# The scripted button sits over the select; the select is what submits. #}
+          {% include 'partials/category_picker.html' with field=form.category picker_id='category' label='Category' %}
 
           <div{% if form.title.errors %} class="field-error"{% endif %}>
             <label for="{{ form.title.id_for_label }}" class="mb-1.5 block text-sm font-medium">Listing title</label>

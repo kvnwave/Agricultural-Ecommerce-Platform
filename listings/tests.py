@@ -4732,6 +4732,15 @@ class SavedSearchTests(TestCase):
         self.assertContains(response, "mine")
         self.assertNotContains(response, "theirs")
 
+    def test_the_category_field_is_the_searchable_picker(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("saved_searches"))
+
+        self.assertContains(response, 'data-category-picker')
+        self.assertContains(response, 'id="saved-category-trigger"')
+        self.assertContains(response, 'id="id_category"')
+
     def test_removing_a_saved_search(self):
         saved = self.make_search(query="tomato")
         self.client.force_login(self.buyer)

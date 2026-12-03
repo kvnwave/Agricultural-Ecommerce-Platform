@@ -263,6 +263,7 @@ must live under `templates/` and extend `base.html`.
 | `partials/flash.html` | `base.html` and `account/base_auth.html` | Level-aware message stack in one fixed top-center slot; every message is rendered server-side, plus the icon sprite `flash.js` also references |
 | `partials/form_errors.html` | Listing, profile, username, review forms | Top-of-form error summary; expects `form` |
 | `partials/avatar.html` | Profile and seller displays | Expects `avatar_user` or current `user`; `avatar_class` overrides the default `h-10 w-10` |
+| `partials/category_picker.html` | Listing form, saved searches, price history | Expects `picker_id` and either `field` or `categories` + `selected_category_pk`; the select is what submits |
 | `accounts/accounts.html` | `profile_view` | Owner shopfront: header, Listings / About / Reviews / Sales / Orders / Settings tabs, edit-profile dialog |
 | `accounts/public_profile.html` | `farmer_profile` | Read-only seller shopfront: header, Listings / About / Reviews tabs, public listings |
 | `accounts/_profile_header.html` | Both profile pages | Banner, avatar, name, handle, joined, location, role, rating, follower count and Follow button; expects `profile_user`, `is_owner`, `about_location`, `profile_rating`, `profile_review_count`, `follower_count`, `is_following` |
