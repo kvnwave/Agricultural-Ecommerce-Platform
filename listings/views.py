@@ -1083,17 +1083,28 @@ def listing_status(request, public_id):
             "their saved listings.",
         )
     elif listing.status in (Listing.Status.SOLD_OUT, Listing.Status.EXPIRED):
-        # ``mark_active`` restores a starting unit when the stock is zero, so a
-        # reopened listing never trips the active-needs-stock constraint.
-        Listing.objects.filter(pk=listing.pk).mark_active()
+        # Reopening publishes the amount the farmer types, so restoring a
+        # sold-out listing never silently advertises a single unit.
+        raw = (request.POST.get("stock_quantity") or "").strip()
+        try:
+            stock = Decimal(raw).quantize(Decimal("0.01"))
+        except (InvalidOperation, ValueError):
+            stock = None
+        if stock is None or stock <= 0:
+            messages.error(
+                request,
+                "Enter the amount you have in stock to put this listing back "
+                "on the market.",
+            )
+            return redirect("my_listings")
+        Listing.objects.filter(pk=listing.pk).mark_active(stock)
         listing.refresh_from_db(fields=["stock_quantity"])
         notify_saved_search_matches(listing.pk)
         stock = listing.stock_quantity.normalize()
         messages.success(
             request,
             f"“{listing.title}” is back on the market with {stock} "
-            f"{listing.get_unit_display()} in stock. Edit it to set the real "
-            "amount.",
+            f"{listing.get_unit_display()} in stock.",
         )
     else:
         messages.error(

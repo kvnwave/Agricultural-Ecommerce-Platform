@@ -1596,11 +1596,47 @@ html.js .flash-dismiss {
   margin: 1.5rem 0 0;
 }
 
+/* Listing photo strip -----------------------------------------------
+   One photo per frame in a horizontal track. The scrollbar stays, thin, as
+   the no-JavaScript affordance; with the script the arrows, the counter and
+   the thumbnails lead. */
+.gallery-track {
+  scrollbar-width: thin;
+}
+
+/* The arrows carry `hidden` until the script reveals them. Say so explicitly
+   rather than relying on the UA rule, because the buttons also carry a
+   display utility. */
+.gallery-nav[hidden] {
+  display: none;
+}
+
+.gallery-thumb {
+  border: 1px solid var(--color-mist);
+  transition: border-color 0.15s ease;
+}
+
+.gallery-thumb:hover,
+.gallery-thumb[aria-current="true"] {
+  border-color: var(--color-leaf);
+}
+
 /* Base responsive styles. Layered so utility classes still win over these
    element defaults; an unlayered rule beats every utility in Tailwind v4. */
 @layer base {
   html {
     color-scheme: light;
+  }
+
+  /* A page's `<main>` is a flex item of the column `body` that keeps the footer
+     at the bottom of a short page. `margin-inline: auto` switches off the
+     item's stretch, so without an explicit width the container sizes to its
+     content: the profile page changed width from tab to tab, and on a phone
+     the container outgrew the frame and the page was cut off on the right.
+     Percentages resolve against the frame, so `mx-auto` still centres a capped
+     page and `max-w-*` still caps it. */
+  main {
+    width: 100%;
   }
 
   @media (max-width: 640px) {

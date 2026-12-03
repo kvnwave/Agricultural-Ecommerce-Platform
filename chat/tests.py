@@ -764,6 +764,64 @@ class OfferTests(TestCase):
         )
         self.assertEqual(Offer.objects.count(), 1)
 
+    def test_accepting_deducts_the_offered_quantity(self):
+        offer = self.make_offer("8.00", "2")
+
+        self.client.force_login(self.farmer)
+        self.client.post(self.respond_url(offer), {"action": "accept"})
+
+        self.listing.refresh_from_db()
+        self.assertEqual(self.listing.stock_quantity, Decimal("3.00"))
+        self.assertEqual(self.listing.status, Listing.Status.ACTIVE)
+
+    def test_accepting_the_last_unit_marks_the_listing_sold_out(self):
+        offer = self.make_offer("8.00", "5")
+
+        self.client.force_login(self.farmer)
+        self.client.post(self.respond_url(offer), {"action": "accept"})
+
+        self.listing.refresh_from_db()
+        self.assertEqual(self.listing.stock_quantity, Decimal("0.00"))
+        self.assertEqual(self.listing.status, Listing.Status.SOLD_OUT)
+        self.assertIsNotNone(self.listing.sold_out_at)
+
+        # A sold-out listing stays in browse with its banner; the detail page
+        # says so too, and further offers are closed.
+        response = self.client.get(
+            reverse("listing_detail", args=[self.listing.public_id])
+        )
+        self.assertContains(response, "Sold out")
+        self.client.force_login(self.buyer)
+        self.assertFalse(self.client.get(self.thread_url).context["can_offer"])
+
+    def test_accepting_above_stock_clamps_at_zero(self):
+        offer = self.make_offer("8.00", "9")
+
+        self.client.force_login(self.farmer)
+        self.client.post(self.respond_url(offer), {"action": "accept"})
+
+        self.listing.refresh_from_db()
+        self.assertEqual(self.listing.stock_quantity, Decimal("0.00"))
+        self.assertEqual(self.listing.status, Listing.Status.SOLD_OUT)
+
+    def test_declining_leaves_the_stock_alone(self):
+        offer = self.make_offer("8.00", "2")
+
+        self.decline(offer)
+
+        self.listing.refresh_from_db()
+        self.assertEqual(self.listing.stock_quantity, Decimal("5.00"))
+        self.assertEqual(self.listing.status, Listing.Status.ACTIVE)
+
+    def test_accept_message_reports_the_stock_left(self):
+        offer = self.make_offer("8.00", "2")
+
+        self.client.force_login(self.farmer)
+        self.client.post(self.respond_url(offer), {"action": "accept"})
+
+        message = Message.objects.get(conversation=self.conversation)
+        self.assertIn("3 kg left in stock.", message.body)
+
     def test_decision_is_posted_into_the_conversation(self):
         offer = self.make_offer("8.00")
         self.decline(offer)
@@ -895,15 +953,24 @@ class OfferTests(TestCase):
         notification = Notification.objects.get(recipient=self.farmer)
         self.assertNotIn("Offered price extremely low", notification.body)
 
-    def test_offer_at_the_threshold_is_not_flagged(self):
+    def test_offer_at_the_thirty_percent_mark_is_not_flagged(self):
         self.set_asking_price("100.00")
 
-        offer = self.make_offer("30.00")
+        offer = self.make_offer("70.00")
 
         self.assertFalse(offer.is_low_offer)
-        self.assertEqual(offer.price_percent, 30)
+        self.assertEqual(offer.price_percent, 70)
         notification = Notification.objects.get(recipient=self.farmer)
         self.assertNotIn("Offered price extremely low", notification.body)
+
+    def test_offer_just_below_the_thirty_percent_mark_is_flagged(self):
+        self.set_asking_price("100.00")
+
+        offer = self.make_offer("69.99")
+
+        self.assertTrue(offer.is_low_offer)
+        notification = Notification.objects.get(recipient=self.farmer)
+        self.assertIn("Offered price extremely low", notification.body)
 
     def test_buyer_cannot_respond_to_an_offer(self):
         offer = self.make_offer("8.00")

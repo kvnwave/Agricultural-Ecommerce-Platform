@@ -106,6 +106,20 @@ def save_profile_role(user, role):
     user.profile.set_role(role)
 
 
+def save_profile_identity(user, role, display_name=""):
+    """Signup writes the role and the public name in one step.
+
+    The display name is what every card and chat shows, so a blank one would
+    leave the account as "Buyer #12" on its first listing.
+    """
+
+    user.profile.set_role(role)
+    name = (display_name or "").strip()
+    if name:
+        user.profile.display_name = name
+        user.profile.save(update_fields=["display_name"])
+
+
 class LoginForm(AllauthLoginForm):
     """allauth's email login with the marketplace auth styling."""
 
@@ -165,7 +179,28 @@ class SignupForm(AllauthSignupForm):
     """allauth's email signup plus the marketplace account type."""
 
     role = account_role_field()
-    field_order = ["role", "username", "email", "password1", "password2"]
+    display_name = forms.CharField(
+        label="Display name",
+        max_length=60,
+        help_text=(
+            "Shown on your listings and profile instead of your username."
+        ),
+        widget=forms.TextInput(
+            attrs={
+                "class": "auth-input",
+                "placeholder": "e.g. Maria's Farm",
+                "autocomplete": "name",
+            }
+        ),
+    )
+    field_order = [
+        "role",
+        "display_name",
+        "username",
+        "email",
+        "password1",
+        "password2",
+    ]
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -174,7 +209,9 @@ class SignupForm(AllauthSignupForm):
 
     def save(self, request):
         user = super().save(request)
-        save_profile_role(user, self.cleaned_data["role"])
+        save_profile_identity(
+            user, self.cleaned_data["role"], self.cleaned_data["display_name"]
+        )
         return user
 
 

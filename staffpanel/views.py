@@ -358,7 +358,9 @@ def report_create(request):
         kind_label = "account"
     else:
         kind, subject = Report.Kind.OTHER, "General report"
-        kind_label = "report"
+        # No target to name: the form reads "Report a problem" and its lead
+        # drops the doubled subject.
+        kind_label = ""
 
     if request.method == "POST":
         form = ReportForm(request.POST)
@@ -707,12 +709,16 @@ def user_status(request, user_id):
 
     account.is_active = not account.is_active
     account.save(update_fields=["is_active"])
+    # A suspension usually needs why; the audit entry carries the note so the
+    # next staff member reading the queue does not have to ask.
+    note = (request.POST.get("note") or "").strip()[:200]
     record_staff_action(
         request.user,
         AuditEntry.Action.ACCOUNT_RESTORED
         if account.is_active
         else AuditEntry.Action.ACCOUNT_SUSPENDED,
         account.profile.public_name,
+        f"Reason: {note}" if note and not account.is_active else "",
     )
     messages.success(
         request,

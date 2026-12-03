@@ -1,0 +1,49 @@
+{% load i18n %}
+{% comment %}
+  Searchable category control, shared by the listing form, saved searches and
+  the price history page. The taxonomy is long, so the visible control is a
+  button showing the chosen category; it opens a searchable panel.
+
+  Expects `picker_id` (unique on the page). Give it either `field` (a bound
+  form field whose options are the taxonomy) or `categories` (a queryset) with
+  `selected_category_pk`; `label` and `empty_label` override the copy. The
+  native select is still what submits, and is the whole field without
+  JavaScript (static/js/category-picker.js).
+{% endcomment %}
+<div{% if field.errors %} class="field-error"{% endif %} data-category-picker>
+  <label for="{{ picker_id }}-trigger" class="mb-1.5 block text-sm font-medium text-ink">
+    {% if label %}{{ label }}{% else %}{% translate "Category" %}{% endif %}
+  </label>
+  <div class="picker relative">
+    <button type="button" id="{{ picker_id }}-trigger" data-picker-trigger
+            aria-haspopup="dialog" aria-expanded="false" aria-controls="{{ picker_id }}-panel"
+            class="w-full items-center justify-between gap-3 rounded-xl border border-mist bg-paper px-3.5 py-2.5 text-left text-sm text-ink transition hover:border-leaf focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+      <span data-category-label class="min-w-0 truncate text-mute">{% translate "Select a category" %}</span>
+      <svg aria-hidden="true" class="h-4 w-4 shrink-0 text-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="m6 9 6 6 6-6"/>
+      </svg>
+    </button>
+    {% if field %}
+      {{ field }}
+    {% else %}
+      <select id="{{ picker_id }}-select" name="{{ select_name|default:'category' }}"
+              class="form-select w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink">
+        <option value="">{% if empty_label %}{{ empty_label }}{% else %}{% translate "All categories" %}{% endif %}</option>
+        {% for option in categories %}
+          <option value="{{ option.slug }}"{% if option.pk == selected_category_pk %} selected{% endif %}>{{ option.name }}</option>
+        {% endfor %}
+      </select>
+    {% endif %}
+    <div id="{{ picker_id }}-panel" class="picker-panel hidden" role="dialog" aria-label="{% translate 'Choose a category' %}">
+      <label for="{{ picker_id }}-search" class="sr-only">{% translate "Search categories" %}</label>
+      <input id="{{ picker_id }}-search" type="search" autocomplete="off" data-picker-search
+             placeholder="{% translate 'Search categories…' %}"
+             class="w-full rounded-lg border border-mist bg-paper px-3 py-2 text-sm text-ink placeholder:text-mute focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
+      <ul data-picker-list class="picker-list" role="listbox" aria-label="{% translate 'Categories' %}"></ul>
+      <p data-picker-empty class="hidden px-2 py-3 text-sm text-mute" role="status">{% translate "No categories match your search." %}</p>
+    </div>
+  </div>
+  {% for error in field.errors %}
+    <p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>
+  {% endfor %}
+</div>

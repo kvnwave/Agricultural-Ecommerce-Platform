@@ -576,6 +576,7 @@ class SignupFlowTests(TestCase):
                 "role": Profile.Role.BUYER,
                 "username": "  Farm_Shop ",
                 "email": "preferred@example.com",
+                "display_name": "Test Farm",
                 "password1": self.password,
                 "password2": self.password,
             },
@@ -596,6 +597,7 @@ class SignupFlowTests(TestCase):
                 "role": Profile.Role.BUYER,
                 "username": "not a username",
                 "email": "invalid-handle@example.com",
+                "display_name": "Test Farm",
                 "password1": self.password,
                 "password2": self.password,
             },
@@ -620,6 +622,7 @@ class SignupFlowTests(TestCase):
                 "role": Profile.Role.BUYER,
                 "username": "FARM_SHOP",
                 "email": "duplicate-handle@example.com",
+                "display_name": "Test Farm",
                 "password1": self.password,
                 "password2": self.password,
             },
@@ -638,6 +641,7 @@ class SignupFlowTests(TestCase):
                 "role": Profile.Role.BUYER,
                 "username": "Support",
                 "email": "reserved-handle@example.com",
+                "display_name": "Test Farm",
                 "password1": self.password,
                 "password2": self.password,
             },
@@ -666,6 +670,7 @@ class SignupFlowTests(TestCase):
                 {
                     "role": Profile.Role.BUYER,
                     "email": "mail-outage@example.com",
+                    "display_name": "Test Farm",
                     "password1": self.password,
                     "password2": self.password,
                 },
@@ -684,6 +689,7 @@ class SignupFlowTests(TestCase):
             {
                 "role": Profile.Role.BUYER,
                 "email": "new@example.com",
+                "display_name": "Test Farm",
                 "password1": self.password,
                 "password2": self.password,
             },
@@ -712,6 +718,7 @@ class SignupFlowTests(TestCase):
             {
                 "role": Profile.Role.BUYER,
                 "email": "taken@example.com",
+                "display_name": "Test Farm",
                 "password1": self.password,
                 "password2": self.password,
             },
@@ -732,6 +739,7 @@ class SignupFlowTests(TestCase):
             {
                 "role": Profile.Role.FARMER,
                 "email": "farmer@example.com",
+                "display_name": "Test Farm",
                 "password1": self.password,
                 "password2": self.password,
             },
@@ -750,6 +758,7 @@ class SignupFlowTests(TestCase):
             reverse("account_signup"),
             {
                 "email": "no-role@example.com",
+                "display_name": "Test Farm",
                 "password1": self.password,
                 "password2": self.password,
             },
@@ -758,6 +767,47 @@ class SignupFlowTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "This field is required.")
         self.assertFalse(User.objects.filter(email="no-role@example.com").exists())
+
+    def test_signup_saves_the_display_name(self):
+        response = self.client.post(
+            reverse("account_signup"),
+            {
+                "role": Profile.Role.FARMER,
+                "display_name": "  Maria's Farm  ",
+                "email": "named@example.com",
+                "password1": self.password,
+                "password2": self.password,
+            },
+        )
+
+        self.assertRedirects(
+            response,
+            reverse("account_email_verification_sent"),
+            fetch_redirect_response=False,
+        )
+        user = User.objects.get(email="named@example.com")
+        self.assertEqual(user.profile.display_name, "Maria's Farm")
+        self.assertEqual(user.profile.public_name, "Maria's Farm")
+
+    def test_signup_requires_a_display_name(self):
+        response = self.client.post(
+            reverse("account_signup"),
+            {
+                "role": Profile.Role.BUYER,
+                "display_name": "  ",
+                "email": "nameless@example.com",
+                "password1": self.password,
+                "password2": self.password,
+            },
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Display name")
+        self.assertFalse(
+            User.objects.filter(email="nameless@example.com").exists()
+        )
+
+
 
 
 @override_settings(

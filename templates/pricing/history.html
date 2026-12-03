@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load i18n %}
+{% load static i18n %}
 {% block title %}{% translate "Reference price history" %}{% endblock %}
 
 {% block content %}
@@ -14,14 +14,7 @@
 
     <form method="get" class="mt-6 grid gap-3 rounded-2xl border border-mist bg-paper p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-5">
       <div>
-        <label for="history-category" class="mb-1.5 block text-sm font-medium">Category</label>
-        <select id="history-category" name="category"
-                class="form-select w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink">
-          <option value="">All categories</option>
-          {% for option in categories %}
-            <option value="{{ option.slug }}"{% if category and option.pk == category.pk %} selected{% endif %}>{{ option.name }}</option>
-          {% endfor %}
-        </select>
+        {% include 'partials/category_picker.html' with picker_id='history-category' categories=categories selected_category_pk=category.pk label='Category' empty_label='All categories' %}
       </div>
       <div>
         <label for="history-unit" class="mb-1.5 block text-sm font-medium">Unit</label>
@@ -89,4 +82,8 @@
       </p>
     {% endif %}
   </main>
+{% endblock %}
+
+{% block extra_body %}
+  <script src="{% static 'js/category-picker.js' %}?v={{ category_js_version }}" defer></script>
 {% endblock %}

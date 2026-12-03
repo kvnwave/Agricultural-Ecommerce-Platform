@@ -22,7 +22,8 @@ from django.core.management.base import CommandError
 from django.db import IntegrityError, connection, transaction
 from django.db.models import ProtectedError
 from django.test import TestCase, override_settings
-from django.utils import timezone
+from django.utils import timezone, translation
+from django.utils.translation import ngettext
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -1956,15 +1957,36 @@ class ListingStatusActionTests(TestCase):
         )
         self.client.force_login(self.farmer)
 
-        response = self.client.post(self.url)
+        response = self.client.post(self.url, {"stock_quantity": "3"})
 
         self.assertRedirects(response, reverse("my_listings"))
         listing = self.reload()
         self.assertEqual(listing.status, Listing.Status.ACTIVE)
-        # Active needs stock, so the switch restores a starting unit.
-        self.assertEqual(listing.stock_quantity, Decimal("1"))
+        # The amount the farmer typed is what goes back on the market.
+        self.assertEqual(listing.stock_quantity, Decimal("3.00"))
         self.assertIsNone(listing.sold_out_at)
         self.assertEqual(listing.status_note, "")
+
+    def test_reopening_without_an_amount_is_refused(self):
+        Listing.objects.filter(pk=self.listing.pk).mark_sold_out()
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(self.url, follow=True)
+
+        listing = self.reload()
+        self.assertEqual(listing.status, Listing.Status.SOLD_OUT)
+        self.assertEqual(listing.stock_quantity, Decimal("0"))
+        self.assertContains(
+            response, "Enter the amount you have in stock"
+        )
+
+    def test_reopening_with_junk_is_refused(self):
+        Listing.objects.filter(pk=self.listing.pk).mark_sold_out()
+        self.client.force_login(self.farmer)
+
+        for value in ("0", "-2", "a lot"):
+            self.client.post(self.url, {"stock_quantity": value}, follow=True)
+            self.assertEqual(self.reload().status, Listing.Status.SOLD_OUT)
 
     def test_another_farmer_gets_a_404(self):
         self.client.force_login(self.other_farmer)
@@ -1992,15 +2014,15 @@ class ListingStatusActionTests(TestCase):
         )
         self.client.force_login(self.farmer)
 
-        response = self.client.post(self.url)
+        response = self.client.post(self.url, {"stock_quantity": "4"})
 
         self.assertRedirects(response, reverse("my_listings"))
         listing = self.reload()
         self.assertEqual(listing.status, Listing.Status.ACTIVE)
-        self.assertEqual(listing.stock_quantity, Decimal("4"))
+        self.assertEqual(listing.stock_quantity, Decimal("4.00"))
         self.assertEqual(listing.status_note, "")
 
-    def test_an_expired_sold_out_listing_gets_a_starting_unit(self):
+    def test_an_expired_sold_out_listing_takes_the_typed_amount(self):
         Listing.objects.filter(pk=self.listing.pk).update(
             status=Listing.Status.EXPIRED,
             stock_quantity=Decimal("0"),
@@ -2008,11 +2030,11 @@ class ListingStatusActionTests(TestCase):
         )
         self.client.force_login(self.farmer)
 
-        self.client.post(self.url)
+        self.client.post(self.url, {"stock_quantity": "2"})
 
         listing = self.reload()
         self.assertEqual(listing.status, Listing.Status.ACTIVE)
-        self.assertEqual(listing.stock_quantity, Decimal("1"))
+        self.assertEqual(listing.stock_quantity, Decimal("2.00"))
 
     def test_get_is_not_allowed(self):
         self.client.force_login(self.farmer)
@@ -2031,7 +2053,10 @@ class ListingStatusActionTests(TestCase):
         self.assertContains(self.client.get(reverse("my_listings")), "Mark sold out")
 
         Listing.objects.filter(pk=self.listing.pk).mark_sold_out()
-        self.assertContains(self.client.get(reverse("my_listings")), "Mark available")
+        dashboard = self.client.get(reverse("my_listings"))
+        self.assertContains(dashboard, "Mark available")
+        # Reopening asks for the amount instead of assuming one unit.
+        self.assertContains(dashboard, 'name="stock_quantity"')
 
 
 class ListingAgeFilterTests(TestCase):
@@ -2083,6 +2108,41 @@ class ListingAgeFilterTests(TestCase):
 
         self.assertContains(response, "1 day ago")
         self.assertNotContains(response, "1 day, 3 hours ago")
+
+    def test_age_since_speaks_filipino(self):
+        now = timezone.now()
+
+        with translation.override("fil"):
+            self.assertEqual(
+                age_since(now - timedelta(seconds=30)), "ngayon lang"
+            )
+            self.assertEqual(
+                age_since(now - timedelta(minutes=5)),
+                "5 minuto ang nakalipas",
+            )
+            self.assertEqual(
+                age_since(now - timedelta(days=3)), "3 araw ang nakalipas"
+            )
+
+
+class FilipinoCatalogTests(TestCase):
+    """The committed .mo carries the plural forms the templates ask for.
+
+    A compiled catalog that drops plurals falls back to English silently, so
+    this reads the shipped file through Django's own loader.
+    """
+
+    def test_save_counts_translate(self):
+        with translation.override("fil"):
+            one = ngettext("%(count)s save", "%(count)s saves", 1) % {
+                "count": 1
+            }
+            many = ngettext("%(count)s save", "%(count)s saves", 3) % {
+                "count": 3
+            }
+
+        self.assertEqual(one, "1 nag-save")
+        self.assertEqual(many, "3 nag-save")
 
 
 class ListingBrowseTests(TestCase):
@@ -2689,6 +2749,46 @@ class ListingBrowseTests(TestCase):
 
         self.assertContains(response, "Available from Dec 1, 2026")
 
+    def test_browse_offers_a_search_box_and_a_filter_dialog(self):
+        response = self.client.get(reverse("listings"))
+
+        self.assertContains(response, 'id="browse-filters"')
+        self.assertContains(response, 'id="search-input"')
+        self.assertContains(response, 'id="filter-dialog"')
+        self.assertContains(response, "browse-search.js")
+        self.assertContains(response, "All categories")
+
+    def test_the_search_box_keeps_the_query(self):
+        response = self.client.get(reverse("listings"), {"q": "tomato"})
+
+        self.assertContains(response, 'value="tomato"')
+
+    def test_the_filter_dialog_keeps_its_choices(self):
+        response = self.client.get(reverse("listings"), {"condition": "fresh"})
+
+        self.assertContains(
+            response, '<option value="fresh" selected>Fresh Harvest</option>'
+        )
+
+    def test_the_owner_reads_owner_facing_delivery_copy(self):
+        Listing.objects.filter(pk=self.active.pk).update(delivery=True)
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(
+            reverse("listing_detail", args=[self.active.public_id])
+        )
+
+        self.assertContains(response, "drop-off with the buyer")
+
+    def test_a_visitor_reads_buyer_facing_delivery_copy(self):
+        Listing.objects.filter(pk=self.active.pk).update(delivery=True)
+
+        response = self.client.get(
+            reverse("listing_detail", args=[self.active.public_id])
+        )
+
+        self.assertContains(response, "drop-off with the farmer")
+
     def test_owner_can_preview_an_expired_listing(self):
         Listing.objects.filter(pk=self.active.pk).update(
             status=Listing.Status.EXPIRED
@@ -2763,7 +2863,7 @@ class ListingBrowseTests(TestCase):
         self.assertContains(response, image.image.url)
         self.assertTrue(image.image.url.startswith("/media/"))
 
-    def test_detail_gallery_links_extra_photos_and_skips_cover(self):
+    def test_detail_gallery_shows_every_photo_in_one_strip(self):
         cover = ListingImage.objects.create(
             listing=self.active,
             image=uploaded_image("cover.png"),
@@ -2779,11 +2879,38 @@ class ListingBrowseTests(TestCase):
             reverse("listing_detail", args=[self.active.public_id])
         )
 
-        # The strip holds the second photo only and links to the full file.
-        self.assertContains(response, f'href="{second.image.url}"', count=1)
-        self.assertContains(response, second.thumbnail.url)
-        # The cover is above the strip, so its thumbnail is never repeated.
-        self.assertNotContains(response, cover.thumbnail.url)
+        # Both photos are slides in the one track, cover included.
+        self.assertContains(response, 'id="photo-1"', count=1)
+        self.assertContains(response, 'id="photo-2"', count=1)
+        self.assertContains(response, second.image.url)
+        # The index under the track repeats the cover's thumbnail, because the
+        # cover now shares the track instead of sitting above it.
+        self.assertContains(response, cover.thumbnail.url, count=1)
+        self.assertContains(response, second.thumbnail.url, count=1)
+        # A thumbnail anchors to its own slide, so the index works without the
+        # script that adds the arrows.
+        self.assertContains(response, 'href="#photo-1"', count=1)
+        self.assertContains(response, 'href="#photo-2"', count=1)
+        # The counter opens on the first photo, and the full-size link follows
+        # it.
+        self.assertContains(response, "1 / 2")
+        self.assertContains(response, f'href="{cover.image.url}"', count=1)
+
+    def test_detail_single_photo_has_no_strip_controls(self):
+        ListingImage.objects.create(
+            listing=self.active,
+            image=uploaded_image("only.png"),
+            position=0,
+        )
+
+        response = self.client.get(
+            reverse("listing_detail", args=[self.active.public_id])
+        )
+
+        # One photo has nothing to move between: no arrows, no counter, no
+        # index.
+        self.assertNotContains(response, "data-gallery-prev")
+        self.assertNotContains(response, "data-gallery-counter")
 
     def test_card_shows_a_placeholder_when_location_is_missing(self):
         self.make_listing("No location squash", meetup_location="")
@@ -4605,6 +4732,15 @@ class SavedSearchTests(TestCase):
         self.assertContains(response, "mine")
         self.assertNotContains(response, "theirs")
 
+    def test_the_category_field_is_the_searchable_picker(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("saved_searches"))
+
+        self.assertContains(response, 'data-category-picker')
+        self.assertContains(response, 'id="saved-category-trigger"')
+        self.assertContains(response, 'id="id_category"')
+
     def test_removing_a_saved_search(self):
         saved = self.make_search(query="tomato")
         self.client.force_login(self.buyer)
@@ -4757,7 +4893,8 @@ class SavedSearchTests(TestCase):
         self.client.force_login(self.farmer)
 
         self.client.post(
-            reverse("listing_status", args=[self.listing.public_id])
+            reverse("listing_status", args=[self.listing.public_id]),
+            {"stock_quantity": "5"},
         )
 
         self.assertTrue(

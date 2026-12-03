@@ -289,18 +289,27 @@ class ListingQuerySet(models.QuerySet):
             updated_at=now,
         )
 
-    def mark_active(self):
+    def mark_active(self, quantity=None):
+        """Return a row to the market, keeping the status and stock in one write.
+
+        The two constraints bite in opposite directions: a sold-out row must
+        hold no stock and an active row needs some. Raising the stock and then
+        changing the status would trip the sold-out rule, so both fields move
+        in one statement. Without a quantity a zero stock becomes a single
+        starting unit; with one, that amount is published instead.
+        """
+
         now = timezone.now()
-        # The two constraints bite in opposite directions: a sold-out row must
-        # hold no stock and an active row needs some. Raising the stock and
-        # then changing the status trips the sold-out rule, so both fields move
-        # in one statement: a zero stock becomes a single starting unit.
-        return self.update(
-            status="active",
-            stock_quantity=Case(
+        if quantity is None:
+            stock = Case(
                 When(stock_quantity=0, then=Value(Decimal("1"))),
                 default=F("stock_quantity"),
-            ),
+            )
+        else:
+            stock = Value(quantity)
+        return self.update(
+            status="active",
+            stock_quantity=stock,
             sold_out_at=None,
             status_note="",
             updated_at=now,

@@ -99,7 +99,7 @@ class Profile(models.Model):
         on_delete=models.CASCADE,
         related_name="profile",
     )
-    # Signup collects only email/password, so new accounts start as buyers.
+    # Not asked again after signup; `Profile.set_role` is the only writer.
     role = models.CharField(
         max_length=10,
         choices=Role.choices,

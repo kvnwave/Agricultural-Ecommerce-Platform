@@ -193,7 +193,7 @@ def offer_panel_context(request, conversation, offers=None):
         "my_review": my_review,
         "can_review": can_review,
         "other": conversation.other_party(request.user),
-        "offer_low_threshold": int(Offer.LOW_OFFER_THRESHOLD * 100),
+        "offer_low_margin": int((1 - Offer.LOW_OFFER_RATIO) * 100),
     }
 
 
@@ -521,19 +521,43 @@ def chat_offer_respond(request, public_id, offer_public_id):
         offer.decided_by = request.user
         offer.save(update_fields=["status", "decided_at", "decided_by"])
 
+        stock_note = ""
         if accepted:
             # The accepted offer is the deal. Attach the locked thread so the
             # order snapshots the row this transaction is holding, and a
             # replayed accept finds the order it already created.
             offer.conversation = locked
             Order.record(offer)
+            # The deal spends the produce. The listing row is locked so two
+            # threads cannot both sell the last unit, and the deduction lands
+            # in the same transaction as the order. An offer above the
+            # published stock clamps at zero rather than going negative.
+            listing = (
+                Listing.objects.select_for_update()
+                .filter(pk=locked.listing_id)
+                .first()
+            )
+            if listing is not None and offer.quantity is not None:
+                remaining = listing.stock_quantity - offer.quantity
+                if remaining <= 0:
+                    Listing.objects.filter(pk=listing.pk).mark_sold_out()
+                    stock_note = "\n\nThe listing is now sold out."
+                else:
+                    Listing.objects.filter(pk=listing.pk).update(
+                        stock_quantity=remaining,
+                        updated_at=timezone.now(),
+                    )
+                    stock_note = (
+                        f"\n\n{remaining.normalize():f} {listing.unit}"
+                        " left in stock."
+                    )
 
         # Recording the decision as a message reuses the chat notification,
         # email outbox, and live socket instead of adding a second pipeline.
         message = Message.objects.create(
             conversation=locked,
             sender=request.user,
-            body=offer_decision_body(offer, accepted),
+            body=offer_decision_body(offer, accepted) + stock_note,
         )
         Conversation.objects.filter(pk=locked.pk).update(
             last_message_at=message.created_at,

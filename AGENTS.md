@@ -211,12 +211,14 @@ Use `python manage.py createsuperuser` for staff access.
 | `static/css_output/output.css` | Built CSS; committed and CI-checked |
 | `static/js/htmx.min.js` | Vendored htmx |
 | `static/js/browse-scroll.js` | Browse only: appends the next page when the bottom comes near, leaving the Load more link for no-JS and keyboard use |
+| `static/js/browse-search.js` | Browse only: debounced instant results, search suggestions, and the search box plus filter `<dialog>` controls |
 | `static/js/listing-likes.js` | Live card save counts and saved-grid refresh |
 | `static/js/card-menu.js` | Card More options menu: closes on Escape/outside click, copies a listing link |
 | `static/js/flash.js` | Notification dismissal, auto-hide, and popups for failed htmx requests |
 | `static/js/security-dialogs.js` | Opens, focuses, and closes the Settings Email/Username/Password dialogs |
 | `static/js/profile-dialog.js` | Opens, focuses, and closes the edit-profile dialog; upgrades the server-rendered open dialog to a modal |
 | `static/js/email-change.js` | Ticks down the email-change resend cooldown and re-enables the button |
+| `static/js/category-picker.js` | Listing form: branded category panel over the native select, one instance per `[data-category-picker]` field |
 | `.github/workflows/` | CI, CodeQL |
 | `requirements-future.txt` | Infrastructure packages not imported yet |
 
@@ -228,7 +230,7 @@ must live under `templates/` and extend `base.html`.
 | Template | Used by | Notes |
 | --- | --- | --- |
 | `base.html` | Every page | Header, navigation, messages, blocks |
-| `listings/listings.html` | `listings_view` | Browse and filters |
+| `listings/listings.html` | `listings_view` | Browse: search box, filter dialog, results fragment |
 | `listings/categories.html` | `category_index` | Parent categories, expandable subcategories, client-side search |
 | `listings/_category_tile.html` | `listings/categories.html` | 48px parent tile: the category's photograph, or its monogram when `icon` is empty; expects `category` |
 | `listings/category_detail.html` | `category_detail` | Shared category page: breadcrumb, title, product count, listing grid |
@@ -250,7 +252,7 @@ must live under `templates/` and extend `base.html`.
 | `staffpanel/analytics.html` | `staff_analytics` | System report: users, products, prices and transactions over 7/30/90 days |
 | `staffpanel/audit.html` | `staff_audit` | Staff action log, newest first, filtered by action, staff member and date range |
 | `staffpanel/admin_report.html` | `staff_admin_report` | Commodity price entries per admin over a date range, with a summary and detail rows |
-| `staffpanel/report_form.html` | `report_create` | Reporter-facing form: subject summary plus one message box |
+| `staffpanel/report_form.html` | `report_create` | Reporter-facing form: subject summary plus one message box; a report with no target reads "Report a problem" |
 | `listings/_owner_listing_card.html` | `my_listings`, profile listings panel | Owner card: status banner, stock/saves pills, Edit/Delete footer |
 | `listings/listing_form.html` | `listing_create`, `listing_update` | Create/edit form; the price section fetches the reference panel |
 | `pricing/_reference_panel.html` | `reference_lookup` (htmx) | Reference range, sample size and date under the listing form's category and unit, or the not-enough-data note |
@@ -261,6 +263,7 @@ must live under `templates/` and extend `base.html`.
 | `partials/flash.html` | `base.html` and `account/base_auth.html` | Level-aware message stack in one fixed top-center slot; every message is rendered server-side, plus the icon sprite `flash.js` also references |
 | `partials/form_errors.html` | Listing, profile, username, review forms | Top-of-form error summary; expects `form` |
 | `partials/avatar.html` | Profile and seller displays | Expects `avatar_user` or current `user`; `avatar_class` overrides the default `h-10 w-10` |
+| `partials/category_picker.html` | Listing form, saved searches, price history | Expects `picker_id` and either `field` or `categories` + `selected_category_pk`; the select is what submits |
 | `accounts/accounts.html` | `profile_view` | Owner shopfront: header, Listings / About / Reviews / Sales / Orders / Settings tabs, edit-profile dialog |
 | `accounts/public_profile.html` | `farmer_profile` | Read-only seller shopfront: header, Listings / About / Reviews tabs, public listings |
 | `accounts/_profile_header.html` | Both profile pages | Banner, avatar, name, handle, joined, location, role, rating, follower count and Follow button; expects `profile_user`, `is_owner`, `about_location`, `profile_rating`, `profile_review_count`, `follower_count`, `is_following` |
@@ -320,6 +323,11 @@ must live under `templates/` and extend `base.html`.
   ignored rather than stored. `barangay` is filled once from the first
   published listing through `listings.locations.match_location`; later listings
   never overwrite it, and a listing that names only a city leaves it empty.
+- Signup asks for a display name as well as the role. It is required, trimmed
+  and saved to `Profile.display_name`, because that name is what every card,
+  chat and profile page shows; without it a new account reads as
+  "Buyer #12". `accounts.forms.save_profile_identity` writes the role and the
+  name together.
 - Roles are `buyer` and `farmer`, chosen at signup, plus `officer`
   (`Profile.Role.MARKET_OFFICER`) for a market data officer. Signup never
   offers the officer role; only a super-administrator grants or removes it, and
@@ -345,7 +353,8 @@ must live under `templates/` and extend `base.html`.
   has no usable password. Closing sets `is_active=False`, records
   `deactivated_at`/`deactivated_by`, and replaces the password hash so other
   sessions stop authenticating. The staff panel shows "Closed by owner" rather
-  than "Suspended".
+  than "Suspended". Suspending from that panel opens a small confirmation with
+  an optional reason, and the `AuditEntry` keeps the reason when one is typed.
 - Deleting is separate from closing and needs the same re-authentication. It
   anonymizes the row (`accounts/deletion.py`): email becomes
   `deleted-<id>@invalid`, username `deleted-<id>`, names, photos, addresses and
@@ -422,13 +431,18 @@ locks the profile row so concurrent attempts cannot lose a failure.
   check constraint enforces the invariant; use `Listing.objects.mark_sold_out()`
   / `mark_active()` for bulk changes. Both update status and stock in one
   statement, because a sold-out row may hold no stock and an active row must:
-  `mark_active()` raises a zero stock to one unit as it switches, and never in
-  a separate statement the sold-out constraint would reject.
-- The farmer dashboard's card carries a one-tap `Mark sold out` / `Mark
-  available` form (`listing_status`, POST, owner-scoped) for the two states a
-  farmer changes between deliveries; an expired listing gets a Restore button
-  there instead. Drafts and archived listings have no switch; they still go
-  through the edit form.
+  `mark_active(quantity=None)` raises a zero stock to one unit as it switches
+  (or to the quantity passed), and never in a separate statement the sold-out
+  constraint would reject. An accepted offer spends its quantity under a row
+  lock in the same transaction as the order: the stock drops by that amount,
+  and at zero the listing becomes `sold_out`. An over-stock accept clamps at
+  zero rather than going negative.
+- The farmer dashboard's card carries a one-tap `Mark sold out` form
+  (`listing_status`, POST, owner-scoped). Coming back opens a small panel that
+  asks for the stock amount and publishes exactly that; an expired listing
+  gets the same panel labelled Restore instead. A missing or unusable amount is
+  refused and the listing stays sold out. Drafts and archived listings have no
+  switch; they still go through the edit form.
 - Free and paid are mutually exclusive: `is_free=True` requires `price=None`;
   `is_free=False` requires a price of at least `0.01`. A database constraint
   enforces this.
@@ -777,7 +791,8 @@ below its card. It is not in the header nav.
 The catalog is `locale/fil/LC_MESSAGES/django.po`; a staff account edits it in
 the browser through rosetta (see "Compile translations"), and development
 machines have no gettext, so `python scripts/compile_po.py <in.po> <out.mo>` builds the
-`.mo` with a small dependency-free writer. Commit both files. English copy
+`.mo` with a small dependency-free writer that keeps `msgid_plural` entries
+(a count-aware string reaches the page in English otherwise). Commit both files. English copy
 lives in the templates; wrap it in `{% translate %}` (templates) or
 `gettext` (Python) before adding a catalog entry. Queued notification email
 renders in the recipient's `Profile.language` (the delivery command wraps the

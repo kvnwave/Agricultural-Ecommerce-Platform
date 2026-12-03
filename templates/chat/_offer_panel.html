@@ -175,7 +175,7 @@
         {% endif %}
         <p class="mt-1.5 text-xs text-mute">
           {% if conversation.listing %}Give the amount and the price per {{ conversation.listing.unit }}.{% endif %}
-          Offers below {{ offer_low_threshold }}% of the asking price are flagged to the seller. Offered price extremely low, kindly consider your next action.
+          Offers more than {{ offer_low_margin }}% below the asking price are flagged to the seller. Offered price extremely low, kindly consider your next action.
         </p>
       </form>
     {% elif not latest_offer %}

@@ -3,7 +3,8 @@
 
 The development machines do not ship gettext, so the committed catalog is
 compiled by this small, dependency-free writer. It handles the subset the
-project uses: one msgid/msgstr pair per entry, blank lines between entries and
+project uses: one msgid/msgstr pair per entry, a plural entry with
+``msgid_plural`` and ``msgstr[N]`` lines, blank lines between entries and
 ordinary UTF-8 strings.
 """
 
@@ -53,16 +54,24 @@ def unquote(value):
 
 
 def parse_po(path):
+    """Return msgid -> text, or msgid -> (msgid_plural, [forms]) for plurals."""
+
     entries = {}
     msgid = None
-    msgstr = None
+    msgid_plural = None
+    msgstrs = {}
     state = None
 
     def flush():
-        nonlocal msgid, msgstr
+        nonlocal msgid, msgid_plural, msgstrs
         if msgid is not None:
-            entries[msgid] = msgstr or ""
-        msgid = msgstr = None
+            if msgid_plural is not None:
+                forms = [msgstrs[index] for index in sorted(msgstrs)]
+                entries[msgid] = (msgid_plural, forms)
+            else:
+                entries[msgid] = msgstrs.get(0, "")
+        msgid = msgid_plural = None
+        msgstrs = {}
 
     for raw in path.read_text(encoding="utf-8").splitlines():
         line = raw.strip()
@@ -73,20 +82,29 @@ def parse_po(path):
             continue
         if line.startswith("#"):
             continue
-        if line.startswith("msgid "):
+        if line.startswith("msgid_plural "):
+            msgid_plural = unquote(line[13:])
+            state = "plural"
+        elif line.startswith("msgid "):
             if msgid is not None:
                 flush()
             msgid = unquote(line[6:])
-            msgstr = None
             state = "id"
+        elif line.startswith("msgstr["):
+            index, _, rest = line[7:].partition("]")
+            msgstrs[int(index)] = unquote(rest.lstrip())
+            state = "str"
         elif line.startswith("msgstr "):
-            msgstr = unquote(line[7:])
+            msgstrs[0] = unquote(line[7:])
             state = "str"
         elif line.startswith('"'):
             if state == "id":
                 msgid += unquote(line)
+            elif state == "plural":
+                msgid_plural += unquote(line)
             elif state == "str":
-                msgstr += unquote(line)
+                index = max(msgstrs) if msgstrs else 0
+                msgstrs[index] += unquote(line)
     flush()
     return entries
 
@@ -100,8 +118,15 @@ def write_mo(entries, out):
     key_offsets = []
     value_offsets = []
     for key in keys:
+        value = entries[key]
+        if isinstance(value, tuple):
+            # GNU gettext stores a plural entry as msgid NUL msgid_plural and
+            # its forms joined by NUL; its reader is what Django looks through.
+            plural, forms = value
+            key = key + "\0" + plural
+            value = "\0".join(forms)
         raw_key = key.encode("utf-8")
-        raw_value = entries[key].encode("utf-8")
+        raw_value = value.encode("utf-8")
         key_offsets.append((len(raw_key), len(ids)))
         ids += raw_key + b"\0"
         value_offsets.append((len(raw_value), len(strs)))

@@ -61,6 +61,19 @@
       {% endfor %}
     </div>
 
+    <div class="auth-field{% if form.display_name.errors %} has-error{% endif %}">
+      {{ form.display_name }}
+      <label for="{{ form.display_name.id_for_label }}" class="auth-label">
+        {{ form.display_name.label }}
+      </label>
+      {% if form.display_name.help_text %}
+        <p class="auth-help" id="{{ form.display_name.auto_id }}_helptext">{{ form.display_name.help_text }}</p>
+      {% endif %}
+      {% for error in form.display_name.errors %}
+        <p class="auth-error" role="alert">{{ error }}</p>
+      {% endfor %}
+    </div>
+
     <div class="auth-field{% if form.password1.errors %} has-error{% endif %}">
       {{ form.password1 }}
       <label for="{{ form.password1.id_for_label }}" class="auth-label">

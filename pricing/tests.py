@@ -434,6 +434,16 @@ class HistoryTests(TestCase):
             "unit": Listing.Unit.KILOGRAM,
         }
 
+    def test_the_category_field_is_the_searchable_picker(self):
+        response = self.client.get(self.url, self.params)
+
+        self.assertContains(response, 'data-category-picker')
+        self.assertContains(response, 'id="history-category-trigger"')
+        self.assertContains(
+            response,
+            f'<option value="{self.category.slug}" selected>{self.category.name}</option>',
+        )
+
     def test_the_page_lists_the_snapshots_newest_first(self):
         response = self.client.get(self.url, self.params)
 
