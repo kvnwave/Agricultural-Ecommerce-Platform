@@ -221,9 +221,10 @@ class Offer(models.Model):
     Decided rows are never edited again.
     """
 
-    # An offer below this share of the asking price is flagged as unusually
-    # low for the seller, because a lowball is a common fraud opener.
-    LOW_OFFER_THRESHOLD = Decimal("0.30")
+    # An offer more than 30% below the asking price is flagged as unusually
+    # low for the seller, because a lowball is a common fraud opener. The
+    # floor is the share of the asking price an acceptable offer must reach.
+    LOW_OFFER_RATIO = Decimal("0.70")
 
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
@@ -325,7 +326,7 @@ class Offer(models.Model):
     def is_low_offer(self):
         if self.listing_price is None:
             return False
-        return self.unit_price < self.listing_price * self.LOW_OFFER_THRESHOLD
+        return self.unit_price < self.listing_price * self.LOW_OFFER_RATIO
 
     @property
     def total(self):

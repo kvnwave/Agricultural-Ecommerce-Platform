@@ -422,8 +422,12 @@ locks the profile row so concurrent attempts cannot lose a failure.
   check constraint enforces the invariant; use `Listing.objects.mark_sold_out()`
   / `mark_active()` for bulk changes. Both update status and stock in one
   statement, because a sold-out row may hold no stock and an active row must:
-  `mark_active()` raises a zero stock to one unit as it switches, and never in
-  a separate statement the sold-out constraint would reject.
+  `mark_active(quantity=None)` raises a zero stock to one unit as it switches
+  (or to the quantity passed), and never in a separate statement the sold-out
+  constraint would reject. An accepted offer spends its quantity under a row
+  lock in the same transaction as the order: the stock drops by that amount,
+  and at zero the listing becomes `sold_out`. An over-stock accept clamps at
+  zero rather than going negative.
 - The farmer dashboard's card carries a one-tap `Mark sold out` / `Mark
   available` form (`listing_status`, POST, owner-scoped) for the two states a
   farmer changes between deliveries; an expired listing gets a Restore button
