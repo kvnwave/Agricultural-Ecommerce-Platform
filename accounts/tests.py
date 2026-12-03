@@ -3260,3 +3260,37 @@ class AuthLoggingTests(TestCase):
         self.assertIn("ip=10.9.8.7", logs.output[0])
         self.assertNotIn(self.user.email, logs.output[0])
         self.assertNotIn(self.user.username, logs.output[0])
+
+
+class PackagedAllauthPageTests(TestCase):
+    """allauth's own screens wear the marketplace markup, not bare HTML."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            "buyer", email="buyer@example.com", password="temporary-pass-1"
+        )
+        EmailAddress.objects.create(
+            user=self.user, email=self.user.email, verified=True, primary=True
+        )
+        self.client.force_login(self.user)
+
+    def test_the_email_page_renders_in_marketplace_markup(self):
+        response = self.client.get(reverse("account_email"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'class="allauth-h1"')
+        self.assertContains(response, 'class="allauth-form"')
+        self.assertContains(response, "allauth-button")
+
+    def test_the_password_page_renders_in_marketplace_markup(self):
+        response = self.client.get(reverse("account_change_password"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'class="allauth-field"')
+        self.assertContains(response, "allauth-button")
+
+    def test_the_mfa_page_renders_as_cards(self):
+        response = self.client.get(reverse("mfa_index"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "allauth-panel")

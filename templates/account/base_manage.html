@@ -16,7 +16,13 @@
 {% endcomment %}
 
 {% block title %}{% block head_title %}{% endblock head_title %}{% endblock title %}
-{% block content %}
-  <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 py-8">
+{% comment %}
+  The container lives in `frame`, not `content`: allauth's packaged pages
+  override `content` wholesale, so anything wrapped around it there would be
+  thrown away and the page would render edge to edge.
+{% endcomment %}
+{% block frame %}
+  <main id="main" tabindex="-1" class="mx-auto max-w-3xl px-4 py-8">
+    {% block content %}{% endblock content %}
   </main>
-{% endblock content %}
+{% endblock frame %}

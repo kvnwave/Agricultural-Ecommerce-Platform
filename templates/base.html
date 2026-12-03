@@ -75,7 +75,12 @@
       </div>
     </nav>
   </header>
-  {% block content %}{% endblock %}
+  {% comment %}
+    `frame` is the page container. Shells that own their layout (account
+    management) override it so a page's `content` lands inside it; pages that
+    render their own `<main>` leave it as the plain passthrough below.
+  {% endcomment %}
+  {% block frame %}{% block content %}{% endblock %}{% endblock %}
   <footer class="mt-10 border-t border-ink/10 bg-mist">
     <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4">
       <nav class="flex flex-wrap items-center gap-4 text-sm text-ink/70" aria-label="Legal">

@@ -1,0 +1,16 @@
+{% load allauth %}
+{% comment %}
+  A whole Django form. The default renders `form.as_p`, which no stylesheet
+  here can reach; this keeps the same labels and errors in marketplace markup.
+{% endcomment %}
+<div class="allauth-fields">
+    {% for field in attrs.form.hidden_fields %}{{ field }}{% endfor %}
+    {% for field in attrs.form.visible_fields %}
+        <div class="allauth-field">
+            {{ field.errors }}
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.help_text %}<p class="allauth-help">{{ field.help_text }}</p>{% endif %}
+        </div>
+    {% endfor %}
+</div>
