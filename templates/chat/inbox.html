@@ -4,7 +4,7 @@
 
 {% block content %}
   <main id="main" tabindex="-1" class="mx-auto max-w-3xl px-4 py-8">
-    <h1 class="text-h3 font-semibold text-ink">Messages</h1>
+    <h1 class="text-h3 font-semibold text-ink">{% translate "Messages" %}</h1>
 
     {% if conversations %}
       <ul class="mt-6 space-y-3">
@@ -19,14 +19,14 @@
                 </span>
                 {% if c.listing and c.listing.bulk_order %}
                   <span class="mt-1 inline-flex rounded-full bg-restock px-2 py-0.5 text-[11px] font-semibold text-ink"
-                        title="This listing accepts bulk orders, so the inquiry may be a large transaction">
-                    Bulk order
+                        title="{% translate 'This listing accepts bulk orders, so the inquiry may be a large transaction' %}">
+                    {% translate "Bulk order" %}
                   </span>
                 {% endif %}
               </span>
               {% if c.unread %}
-                <span class="shrink-0 rounded-full bg-leaf px-2.5 py-0.5 text-xs font-semibold text-white">
-                  {{ c.unread }} new
+                <span class="shrink-0 rounded-full bg-leaf-solid px-2.5 py-0.5 text-xs font-semibold text-white">
+                  {% blocktranslate count count=c.unread %}{{ count }} new{% plural %}{{ count }} new{% endblocktranslate %}
                 </span>
               {% endif %}
             </a>
@@ -34,7 +34,7 @@
         {% endfor %}
       </ul>
     {% else %}
-      <p class="mt-6 text-sm text-mute">No conversations yet.</p>
+      <p class="mt-6 text-sm text-mute">{% translate "No conversations yet." %}</p>
     {% endif %}
   </main>
 {% endblock %}

@@ -157,7 +157,8 @@ class ReviewTests(TestCase):
 
         self.assertContains(response, "4.5")
         self.assertContains(response, "2 reviews")
-        self.assertContains(response, "As a seller")
+        # Rated as a seller only, so no role heading is printed.
+        self.assertNotContains(response, "As a seller")
 
     def test_rating_of_each_role_is_kept_apart(self):
         other_buyer = create_user("buyer2", Profile.Role.BUYER)
@@ -200,7 +201,7 @@ class ReviewTests(TestCase):
         self.assertContains(response, "As a seller")
         self.assertContains(response, "As a buyer")
 
-    def test_farmer_without_buyer_history_shows_only_the_seller_section(self):
+    def test_a_single_role_needs_no_role_heading(self):
         self.review(
             self.deal, self.buyer, self.farmer, Review.Role.SELLER, rating=5
         )
@@ -209,7 +210,8 @@ class ReviewTests(TestCase):
             reverse("farmer_profile", args=[self.farmer.username])
         )
 
-        self.assertContains(response, "As a seller")
+        self.assertContains(response, "Buyer #2")
+        self.assertNotContains(response, "As a seller")
         self.assertNotContains(response, "As a buyer")
 
     def test_owner_profile_shows_the_buyer_section(self):
@@ -222,7 +224,8 @@ class ReviewTests(TestCase):
             reverse("profile"), {"tab": "reviews", "rrole": "buyer"}
         )
 
-        self.assertContains(response, "As a buyer")
+        # One section only, so the role is carried by the tab, not a heading.
+        self.assertNotContains(response, "As a buyer")
         self.assertEqual(response.context["review_role"], Review.Role.BUYER)
 
     def test_role_for_rejects_a_bystander(self):

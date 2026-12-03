@@ -1,3 +1,4 @@
+{% load i18n %}
 {% comment %}
   The profile's Listings panel. Owners see every status with edit and delete
   actions; public visitors see only active and sold-out listings. Expects
@@ -7,14 +8,14 @@
   <div class="flex flex-wrap items-baseline justify-between gap-2">
     <h2 class="text-h5 font-semibold text-ink">
       {% if is_owner %}
-        {{ listing_count }} listing{{ listing_count|pluralize }}
+        {% blocktranslate count count=listing_count %}{{ count }} listing{% plural %}{{ count }} listings{% endblocktranslate %}
       {% else %}
-        {{ listing_count }} product{{ listing_count|pluralize }}
+        {% blocktranslate count count=listing_count %}{{ count }} product{% plural %}{{ count }} products{% endblocktranslate %}
       {% endif %}
     </h2>
     {% if is_owner and profile_user.profile.role == 'farmer' %}
-      <a href="{% url 'listing_create' %}" class="rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
-        + Sell produce
+      <a href="{% url 'listing_create' %}" class="rounded-xl bg-leaf-solid px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-solid-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf-solid">
+        {% translate "+ Sell produce" %}
       </a>
     {% endif %}
   </div>
@@ -34,9 +35,9 @@
   {% else %}
     <p class="mt-4 rounded-2xl border border-dashed border-mist bg-paper px-4 py-8 text-center text-sm text-mute">
       {% if is_owner %}
-        You have not posted any listings yet.
+        {% translate "You have not posted any listings yet." %}
       {% else %}
-        This seller has no listings right now.
+        {% translate "This seller has no listings right now." %}
       {% endif %}
     </p>
   {% endif %}

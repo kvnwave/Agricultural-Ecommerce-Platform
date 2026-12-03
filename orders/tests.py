@@ -146,6 +146,80 @@ class OrderAdminTests(TestCase):
         self.assertFalse(model_admin.has_delete_permission(None))
 
 
+class ProfileSalesTabTests(TestCase):
+    """A farmer reads their own deals on their profile, not only off it."""
+
+    def setUp(self):
+        self.farmer = make_user("farmer", Profile.Role.FARMER)
+        self.buyer = make_user("buyer", Profile.Role.BUYER)
+
+    def deal(self):
+        listing = make_listing(self.farmer)
+        conversation = Conversation.objects.create(
+            listing=listing,
+            listing_title=listing.title,
+            buyer=self.buyer,
+            farmer=self.farmer,
+        )
+        offer = Offer.objects.create(
+            conversation=conversation,
+            buyer=self.buyer,
+            unit_price=Decimal("8.00"),
+            unit="kg",
+            quantity=Decimal("5.00"),
+            status=Offer.Status.ACCEPTED,
+            decided_at=timezone.now(),
+        )
+        return Order.record(offer)
+
+    def test_the_farmer_sees_a_sales_tab_with_income(self):
+        self.deal()
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(reverse("profile"), {"tab": "sales"})
+
+        self.assertContains(response, "?tab=sales")
+        self.assertContains(response, "Income")
+        self.assertContains(response, "₱40.00")
+        self.assertContains(response, self.buyer.profile.public_name)
+
+    def test_the_profile_tab_and_the_sales_page_share_their_figures(self):
+        self.deal()
+        self.client.force_login(self.farmer)
+
+        profile = self.client.get(reverse("profile"), {"tab": "sales"})
+        page = self.client.get(reverse("farmer_sales"))
+
+        self.assertEqual(profile.context["income"], page.context["income"])
+        self.assertEqual(
+            profile.context["sales_count"], page.context["page_obj"].paginator.count
+        )
+
+    def test_a_buyer_has_no_sales_tab(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("profile"))
+
+        self.assertNotContains(response, "?tab=sales")
+
+    def test_a_buyer_asking_for_sales_lands_on_listings(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("profile"), {"tab": "sales"})
+
+        self.assertEqual(response.context["tab"], "listings")
+
+    def test_the_public_shopfront_shows_no_sales(self):
+        self.deal()
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(
+            reverse("farmer_profile", args=[self.farmer.username])
+        )
+
+        self.assertNotContains(response, "?tab=sales")
+
+
 class SalesPageTests(TestCase):
     """The farmer's sales page reads the deals their offers produced."""
 

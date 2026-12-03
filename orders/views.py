@@ -64,17 +64,17 @@ def buyer_orders(request):
     return redirect(f"{reverse('profile')}?tab=orders")
 
 
-@farmer_required
-def sales(request):
-    """Completed, semi-completed and running deals, newest first.
+def sales_context(user, page_number=None):
+    """One farmer's deals, for the sales page and the profile's Sales tab.
 
-    The status is derived, so the page reads the review count once per row
+    The status is derived, so the context reads the review count once per row
     through ``reviews_count`` and totals in memory. That keeps one query for
-    the whole page; revisit it if a seller ever has thousands of deals.
+    the whole page; revisit it if a seller ever has thousands of deals. Both
+    surfaces render from here so their figures cannot drift.
     """
 
     orders = list(
-        Order.objects.filter(farmer=request.user)
+        Order.objects.filter(farmer=user)
         .select_related("buyer__profile", "listing")
         .annotate(
             reviews_count=Count("offer__reviews__reviewer", distinct=True)
@@ -93,16 +93,28 @@ def sales(request):
     for order in orders:
         counts[order.status] += 1
 
-    page_obj = Paginator(orders, PAGE_SIZE).get_page(request.GET.get("page"))
-    return render(
-        request,
-        "orders/sales.html",
-        {
-            "page_obj": page_obj,
-            "orders": page_obj.object_list,
-            "income": income,
-            "completed_count": counts[Order.Status.COMPLETED],
-            "semi_completed_count": counts[Order.Status.SEMI_COMPLETED],
-            "agreed_count": counts[Order.Status.AGREED],
-        },
-    )
+    page_obj = Paginator(orders, PAGE_SIZE).get_page(page_number)
+    return {
+        # Named for the panel, so the profile page can keep its own
+        # `page_obj` for the listings grid.
+        "sales_page_obj": page_obj,
+        "sales": page_obj.object_list,
+        "sales_count": len(orders),
+        "has_sales": bool(orders),
+        "income": income,
+        "completed_count": counts[Order.Status.COMPLETED],
+        "semi_completed_count": counts[Order.Status.SEMI_COMPLETED],
+        "agreed_count": counts[Order.Status.AGREED],
+    }
+
+
+@farmer_required
+def sales(request):
+    """Completed, semi-completed and running deals, newest first."""
+
+    context = sales_context(request.user, request.GET.get("page"))
+    # The page's own contract keeps `page_obj` and `orders`, which the shared
+    # pagination partial and the template read.
+    context["page_obj"] = context["sales_page_obj"]
+    context["orders"] = context["sales"]
+    return render(request, "orders/sales.html", context)

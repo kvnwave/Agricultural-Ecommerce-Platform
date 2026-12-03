@@ -1,23 +1,26 @@
 {% extends 'base.html' %}
+{% load i18n %}
 
 {% block title %}{{ listing.title }}{% endblock %}
 
 {% block content %}
-  <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 py-8">
-    <a href="{% url 'listings' %}" class="text-sm text-leaf-deep underline hover:text-leaf">← Back to listings</a>
+  {# No bottom padding: the seller footer ends where the site footer's own margin begins. #}
+  <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 pt-8 pb-0">
+    {# One column at every width: the photo, then the details, then the seller footer. #}
+    <div class="mx-auto max-w-3xl">
+      <a href="{% url 'listings' %}" class="text-sm text-leaf-deep underline hover:text-leaf">{% translate "← Back to listings" %}</a>
 
-    <div class="mt-6 grid gap-8 lg:grid-cols-2">
-      <section aria-label="Listing photos">
+      <section aria-label="{% translate 'Listing photos' %}" class="mt-4">
         {% with cover=listing.cover_image %}
           {% if cover %}
             <img
               src="{{ cover.image.url }}"
               alt="{{ cover.alt_text|default:listing.title }}"
-              class="h-96 w-full rounded-xl border border-mist object-cover"
+              class="aspect-[4/3] w-full rounded-xl border border-mist object-cover"
             >
           {% else %}
-            <div class="flex h-96 items-center justify-center rounded-xl border border-mist bg-mist text-sm text-mute">
-              No photo yet
+            <div class="flex aspect-[4/3] w-full items-center justify-center rounded-xl border border-mist bg-mist text-sm text-mute">
+              {% translate "No photo yet" %}
             </div>
           {% endif %}
         {% endwith %}
@@ -29,14 +32,14 @@
               {% if not forloop.first %}
                 <li>
                   <a href="{{ image.image.url }}" target="_blank" rel="noopener"
-                     title="View photo at full size"
+                     title="{% translate 'View photo at full size' %}"
                      class="block rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
                     <img
                       src="{% if image.thumbnail %}{{ image.thumbnail.url }}{% else %}{{ image.image.url }}{% endif %}"
                       alt="{{ image.alt_text|default:listing.title }}"
                       class="h-20 w-20 rounded-xl border border-mist object-cover transition hover:border-leaf"
                     >
-                    <span class="sr-only">View photo {{ forloop.counter }} at full size</span>
+                    <span class="sr-only">{% blocktranslate with number=forloop.counter %}View photo {{ number }} at full size{% endblocktranslate %}</span>
                   </a>
                 </li>
               {% endif %}
@@ -45,7 +48,7 @@
         {% endif %}
       </section>
 
-      <section class="rounded-2xl border border-mist bg-paper p-5 shadow-sm">
+      <section class="mt-6 rounded-2xl border border-mist bg-paper p-5 shadow-sm">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 class="text-h3 font-semibold text-ink">{{ listing.title }}</h1>
@@ -62,22 +65,21 @@
                 <circle cx="12" cy="10" r="3"/>
               </svg>
               <span>
-                {% if listing.meetup_location %}{{ listing.meetup_location }}{% else %}<span class="text-mute/60 italic">Location not set</span>{% endif %}
-                {% if listing.meetup_notes %}<span class="block text-xs">{{ listing.meetup_notes }}</span>{% endif %}
+                {% if listing.meetup_location %}{{ listing.meetup_location }}{% else %}<span class="text-mute/60 italic">{% translate "Location not set" %}</span>{% endif %}
               </span>
             </p>
           </div>
 
           {% if listing.is_sold_out %}
             <span class="rounded-full bg-mist px-2.5 py-0.5 text-xs font-medium text-ink">
-              Sold out
+              {% translate "Sold out" %}
             </span>
           {% endif %}
         </div>
 
         <p class="mt-5 text-h4 font-medium text-ink">
           {% if listing.is_free %}
-            Free
+            {% translate "Free" %}
           {% else %}
             ₱{{ listing.price|floatformat:2 }} / {{ listing.get_unit_display }}
           {% endif %}
@@ -86,44 +88,49 @@
         {% if reference %}
           <div class="mt-3 rounded-xl border border-leaf/30 bg-leaf/10 px-3 py-2">
             <p class="text-sm text-ink">
-              Market reference
+              {% translate "Market reference" %}
               <span class="font-semibold">₱{{ reference.low|floatformat:2 }}–₱{{ reference.high|floatformat:2 }} / {{ reference.unit }}</span>
             </p>
             <p class="text-xs text-mute">
-              {{ reference.sample_size }} listings · Source: active paid listings on this marketplace · recorded {{ reference.computed_at|date:"M j, Y H:i" }}
+              {% blocktranslate with count=reference.sample_size date=reference.computed_at|date:"M j, Y H:i" %}{{ count }} listings · Source: active paid listings on this marketplace · recorded {{ date }}{% endblocktranslate %}
             </p>
             {% if reference.is_outdated %}
               <p class="mt-1">
                 <span class="rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-900">
-                  Outdated — not updated today
+                  {% translate "Outdated — not updated today" %}
                 </span>
               </p>
             {% endif %}
             {% if listing.category %}
               <a href="{% url 'reference_history' %}?category={{ listing.category.slug }}&unit={{ reference.unit }}"
-                 class="mt-1 inline-block text-xs text-leaf-deep underline hover:text-leaf">Price history</a>
+                 class="mt-1 inline-block text-xs text-leaf-deep underline hover:text-leaf">{% translate "Price history" %}</a>
             {% endif %}
           </div>
         {% elif has_commodity %}
           <div class="mt-3 rounded-xl border border-mist bg-paper px-3 py-2">
             <p class="text-xs text-mute">
-              Not enough recent prices yet: fewer than {{ min_sample }} active paid listings for this commodity. No market reference is published.
+              {% blocktranslate with count=min_sample %}Not enough recent prices yet: fewer than {{ count }} active paid listings for this commodity. No market reference is published.{% endblocktranslate %}
             </p>
           </div>
         {% endif %}
 
-        <p class="mt-2 text-sm text-ink/70">
+        <p class="mt-2 text-sm text-mute-strong">
           {% if listing.is_sold_out %}
-            Sold out
+            {% translate "Sold out" %}
           {% else %}
-            Stock {{ listing.stock_quantity|floatformat:"-2" }} {{ listing.get_unit_display }}
+            {% blocktranslate with quantity=listing.stock_quantity|floatformat:"-2" unit=listing.get_unit_display %}Stock {{ quantity }} {{ unit }}{% endblocktranslate %}
           {% endif %}
-          {% if listing.bulk_order %}· Bulk orders welcome{% endif %}
+          {% if listing.bulk_order %}<span class="ml-1 rounded-full bg-mist px-2 py-0.5 text-xs font-medium text-ink/70">{% translate "Bulk orders welcome" %}</span>{% endif %}
         </p>
 
+        {# The readiness date is a fact about the batch, so it carries its own tinted row. #}
         {% if listing.available_on %}
-          <p class="mt-1 text-sm text-ink/70">
-            Available from {{ listing.available_on|date:"M j, Y" }}
+          <p class="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-leaf/30 bg-leaf/10 px-2.5 py-1 text-sm font-medium text-leaf-deep">
+            <svg aria-hidden="true" class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="5" width="18" height="16" rx="2"/>
+              <path d="M8 3v4M16 3v4M3 11h18"/>
+            </svg>
+            {% blocktranslate with date=listing.available_on|date:"M j, Y" %}Available from {{ date }}{% endblocktranslate %}
           </p>
         {% endif %}
 
@@ -134,113 +141,157 @@
           </p>
         {% endif %}
 
-        <div class="mt-6 text-sm text-ink/80">
+        {# The farmer's note to buyers is its own labelled row: beside the location it read as address text. #}
+        {% if listing.meetup_notes %}
+          <div class="mt-4 rounded-xl border border-mist bg-paper px-3 py-2">
+            <p class="text-[11px] font-semibold uppercase tracking-wide text-mute">{% translate "Note from the farmer" %}</p>
+            <p class="mt-0.5 text-sm leading-relaxed text-ink/80">{{ listing.meetup_notes|linebreaksbr }}</p>
+          </div>
+        {% endif %}
+
+        <h2 class="mt-6 text-h5 font-semibold text-ink">{% translate "Description" %}</h2>
+        <div class="mt-2 text-sm leading-relaxed text-ink/80">
           {{ listing.description|linebreaks }}
         </div>
 
-        <h2 class="mt-6 text-h5 font-semibold text-ink">Getting your order</h2>
-        <ul class="mt-2 space-y-2 text-sm text-ink/70">
-          <li>
-            <span class="font-medium text-ink">Pickup</span>{% if listing.meetup_location %} — {{ listing.meetup_location }}{% else %} — <span class="text-mute/60 italic">Location not set</span>{% endif %}
-            {% if listing.meetup_notes %}
-              <span class="mt-0.5 block text-xs text-mute">{{ listing.meetup_notes }}</span>
-            {% endif %}
-            {% if not listing.direct_to_market and not listing.delivery %}
-              <span class="mt-0.5 block text-xs text-mute">Contact the farmer to arrange pickup.</span>
-            {% endif %}
+        <h2 class="mt-6 text-h5 font-semibold text-ink">{% translate "Getting your order" %}</h2>
+        {# Three levels per method: the name, then where or how, then the note. #}
+        <ul class="mt-3 space-y-2 text-sm">
+          <li class="flex gap-3 rounded-xl border border-mist bg-paper p-3">
+            <span class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-leaf/10 text-leaf-deep" aria-hidden="true">
+              <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/>
+                <circle cx="12" cy="10" r="3"/>
+              </svg>
+            </span>
+            <div class="min-w-0">
+              <p class="font-semibold text-ink">{% translate "Pickup" %}</p>
+              <p class="mt-0.5 text-ink/70">
+                {% if listing.meetup_location %}{{ listing.meetup_location }}{% else %}<span class="text-mute/60 italic">Location not set</span>{% endif %}
+              </p>
+              {% if not listing.direct_to_market and not listing.delivery %}
+                <p class="mt-1 text-xs text-mute">{% translate "Contact the farmer to arrange pickup." %}</p>
+              {% endif %}
+            </div>
           </li>
           {% if listing.direct_to_market %}
-            <li>
-              <span class="font-medium text-ink">Direct to market</span>
-              {% with markets=listing.markets.all %}
-                {% if markets %}
-                  <ul class="mt-1.5 flex flex-wrap gap-1.5">
-                    {% for market in markets %}
-                      <li class="rounded-full border border-mist bg-mist px-2.5 py-0.5 text-[11px] font-medium text-mute">{{ market.name }}</li>
-                    {% endfor %}
-                  </ul>
-                {% endif %}
-              {% endwith %}
+            <li class="flex gap-3 rounded-xl border border-mist bg-paper p-3">
+              <span class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-leaf/10 text-leaf-deep" aria-hidden="true">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 10 4.8 5h14.4L21 10"/>
+                  <path d="M4 10v9h16v-9"/>
+                  <path d="M9.5 19v-5h5v5"/>
+                </svg>
+              </span>
+              <div class="min-w-0">
+                <p class="font-semibold text-ink">{% translate "Direct to market" %}</p>
+                {% with markets=listing.markets.all %}
+                  {% if markets %}
+                    <ul class="mt-1.5 flex flex-wrap gap-1.5">
+                      {% for market in markets %}
+                        <li class="rounded-full border border-mist bg-mist px-2.5 py-0.5 text-xs font-medium text-mute">{{ market.name }}</li>
+                      {% endfor %}
+                    </ul>
+                  {% endif %}
+                {% endwith %}
+              </div>
             </li>
           {% endif %}
           {% if listing.delivery %}
-            <li>
-              <span class="font-medium text-ink">Delivery</span> — arrange the drop-off with the farmer in chat once you agree.
+            <li class="flex gap-3 rounded-xl border border-mist bg-paper p-3">
+              <span class="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-leaf/10 text-leaf-deep" aria-hidden="true">
+                <svg class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 6h11v10H3z"/>
+                  <path d="M14 10h4l3 3v3h-7"/>
+                  <circle cx="7" cy="18" r="1.6"/>
+                  <circle cx="17.5" cy="18" r="1.6"/>
+                </svg>
+              </span>
+              <div class="min-w-0">
+                <p class="font-semibold text-ink">{% translate "Delivery" %}</p>
+                <p class="mt-0.5 text-ink/70">{% translate "You arrange the drop-off with the farmer in chat once you agree." %}</p>
+              </div>
             </li>
           {% endif %}
         </ul>
 
         <div class="mt-6 border-t border-mist pt-4 text-sm text-ink/70">
-          <p>
-            Seller:
-            <a href="{% url 'farmer_profile' listing.farmer.username %}" class="text-leaf-deep underline hover:text-leaf">{{ listing.farmer.profile.public_name }}</a>
-          </p>
           {% if user.is_authenticated %}
-            {% if can_message %}
-              <div class="mt-3 flex flex-wrap gap-2">
-                <form method="post" action="{% url 'chat_start' listing.public_id %}">
-                  {% csrf_token %}
-                  <button type="submit"
-                          class="rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep">
-                    Message seller
-                  </button>
-                </form>
-                <form method="post" action="{% url 'chat_start' listing.public_id %}">
-                  {% csrf_token %}
-                  <input type="hidden" name="intent" value="offer">
-                  <button type="submit"
-                          class="rounded-xl border border-leaf bg-paper px-4 py-2 text-sm font-semibold text-leaf-deep transition hover:bg-leaf/10">
-                    Make an offer
-                  </button>
-                </form>
+            {# Message, offer and save share one row: they are the three things a buyer does here. #}
+            {% if can_message or can_like %}
+              <div class="flex flex-wrap items-center gap-2">
+                {% if can_message %}
+                  <form method="post" action="{% url 'chat_start' listing.public_id %}">
+                    {% csrf_token %}
+                    <button type="submit"
+                            class="rounded-xl bg-leaf-solid px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-solid-hover">
+                      {% translate "Message seller" %}
+                    </button>
+                  </form>
+                  <form method="post" action="{% url 'chat_start' listing.public_id %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="intent" value="offer">
+                    <button type="submit"
+                            class="rounded-xl border border-leaf bg-paper px-4 py-2 text-sm font-semibold text-leaf-deep transition hover:bg-leaf/10">
+                      {% translate "Make an offer" %}
+                    </button>
+                  </form>
+                {% endif %}
+                {% if can_like %}
+                  {% include 'listings/_like_button.html' %}
+                {% endif %}
               </div>
             {% endif %}
-            {% if user.is_authenticated and not is_owner %}
-              <p class="mt-3 text-xs text-mute">
-                <a href="{% url 'report_create' %}?listing={{ listing.public_id }}" class="underline hover:text-ink">Report this listing</a>
-              </p>
-            {% endif %}
           {% else %}
-            <div class="mt-3 flex flex-wrap gap-2">
+            <div class="flex flex-wrap items-center gap-2">
               <a href="{% url 'account_login' %}?next={{ request.path|urlencode }}"
-                 class="rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep">
-                Log in to message the seller
+                 class="rounded-xl bg-leaf-solid px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-solid-hover">
+                {% translate "Log in to message the seller" %}
               </a>
               <a href="{% url 'account_login' %}?next={{ request.path|urlencode }}"
                  class="rounded-xl border border-leaf bg-paper px-4 py-2 text-sm font-semibold text-leaf-deep transition hover:bg-leaf/10">
-                Log in to make an offer
+                {% translate "Log in to make an offer" %}
+              </a>
+              <a href="{% url 'account_login' %}?next={{ request.path|urlencode }}"
+                 class="inline-flex items-center rounded-xl border border-mist bg-paper px-4 py-2 text-sm font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
+                {% translate "Log in to save this listing" %}
               </a>
             </div>
           {% endif %}
-          <div class="mt-3">
-            {% if user.is_authenticated %}
-              {% if can_like %}
-                {% include 'listings/_like_button.html' %}
-              {% endif %}
-            {% else %}
-              <a href="{% url 'account_login' %}?next={{ request.path|urlencode }}"
-                 class="inline-flex min-h-8 items-center rounded-xl border border-mist bg-paper px-4 py-2 text-sm font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
-                Log in to save this listing
-              </a>
-            {% endif %}
-          </div>
           {% if is_owner %}
             <div class="mt-4 flex flex-wrap items-center gap-3">
               <a href="{% url 'listing_update' listing.public_id %}"
                  class="rounded-lg bg-leaf/10 px-3 py-1.5 text-xs font-semibold text-leaf-deep transition hover:bg-leaf/20">
-                Edit listing
+                {% translate "Edit listing" %}
               </a>
               <a href="{% url 'listing_delete' listing.public_id %}"
                  class="rounded-lg bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-600 transition hover:bg-red-100">
-                Delete
+                {% translate "Delete" %}
               </a>
             </div>
             {% if listing.status != 'active' %}
-              <p class="mt-3">Your listing is currently {{ listing.get_status_display|lower }}.</p>
+              <p class="mt-3">{% blocktranslate with status=listing.get_status_display|lower %}Your listing is currently {{ status }}.{% endblocktranslate %}</p>
             {% endif %}
           {% endif %}
         </div>
       </section>
+
+      <footer class="mt-6 flex flex-col gap-3 rounded-2xl border border-mist bg-paper px-4 py-3 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+      <a href="{% url 'farmer_profile' listing.farmer.username %}"
+         class="flex min-h-11 items-center gap-3 rounded-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+        {% include 'partials/avatar.html' with avatar_user=listing.farmer avatar_class='h-11 w-11' %}
+        <span class="min-w-0">
+          <span class="block truncate text-sm font-semibold text-ink">{{ listing.farmer.profile.public_name }}</span>
+          <span class="block truncate text-xs text-mute-strong">@{{ listing.farmer.username }}</span>
+        </span>
+      </a>
+      {% if user.is_authenticated and not is_owner %}
+        <a href="{% url 'report_create' %}?listing={{ listing.public_id }}"
+           class="inline-flex min-h-11 items-center self-start rounded-lg px-1 text-xs font-medium text-red-600 underline underline-offset-2 transition hover:text-red-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600 sm:self-auto">
+          {% translate "Report this listing" %}
+        </a>
+      {% endif %}
+      </footer>
     </div>
   </main>
 {% endblock %}

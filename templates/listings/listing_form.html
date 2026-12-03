@@ -37,7 +37,7 @@
             <p id="listing-draft-message" class="min-w-0 flex-1 text-sm text-ink">We kept what you typed on this phone. Photos aren't saved.</p>
             <div class="flex shrink-0 gap-2">
               <button type="button" data-draft-restore
-                      class="rounded-lg bg-leaf px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-leaf-deep">
+                      class="rounded-lg bg-leaf-solid px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-leaf-solid-hover">
                 Restore
               </button>
               <button type="button" data-draft-discard
@@ -59,7 +59,7 @@
                 <path d="m21 15-3.5-3.5a2 2 0 0 0-2.8 0L6 20"/>
               </svg>
             </span>
-            <span class="inline-block rounded-full bg-leaf px-6 py-2 text-sm font-medium text-white">Select photos</span>
+            <span class="inline-block rounded-full bg-leaf-solid px-6 py-2 text-sm font-medium text-white">Select photos</span>
             <span class="mt-2 block text-xs text-mute">(Up to 5 photos)</span>
             {{ form.images }}
           </label>
@@ -104,9 +104,31 @@
         </section>
 
         <section class="space-y-4 px-5 py-6">
-          <div{% if form.category.errors %} class="field-error"{% endif %}>
+          {% comment %}
+            The button and panel are the scripted control; the select below is
+            what submits, and is the whole field without JavaScript.
+          {% endcomment %}
+          <div{% if form.category.errors %} class="field-error"{% endif %} data-category-picker>
             <label for="{{ form.category.id_for_label }}" class="mb-1.5 block text-sm font-medium">Category</label>
-            {{ form.category }}
+            <div class="picker relative">
+              <button type="button" id="category-trigger" data-picker-trigger
+                      aria-haspopup="dialog" aria-expanded="false" aria-controls="category-panel"
+                      class="w-full items-center justify-between gap-3 rounded-xl border border-mist bg-paper px-3.5 py-2.5 text-left text-sm text-ink transition hover:border-leaf focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+                <span data-category-label class="min-w-0 truncate text-mute">Select a category</span>
+                <svg aria-hidden="true" class="h-4 w-4 shrink-0 text-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="m6 9 6 6 6-6"/>
+                </svg>
+              </button>
+              {{ form.category }}
+              <div id="category-panel" class="picker-panel hidden" role="dialog" aria-label="Choose a category">
+                <label for="category-search" class="sr-only">Search categories</label>
+                <input id="category-search" type="search" autocomplete="off" data-picker-search
+                       placeholder="Search categories…"
+                       class="w-full rounded-lg border border-mist bg-paper px-3 py-2 text-sm text-ink placeholder:text-mute focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
+                <ul data-picker-list class="picker-list" role="listbox" aria-label="Categories"></ul>
+                <p data-picker-empty class="hidden px-2 py-3 text-sm text-mute" role="status">No categories match your search.</p>
+              </div>
+            </div>
             {% for error in form.category.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
           </div>
 
@@ -170,9 +192,25 @@
             </div>
           </div>
 
-          <div{% if form.available_on.errors %} class="field-error"{% endif %}>
+          {% comment %}
+            The button and calendar are the scripted control; the date input
+            below holds the value and is the whole field without JavaScript.
+          {% endcomment %}
+          <div{% if form.available_on.errors %} class="field-error"{% endif %} data-date-picker>
             <label for="{{ form.available_on.id_for_label }}" class="mb-1.5 block text-sm font-medium">Available from</label>
-            {{ form.available_on }}
+            <div class="picker relative">
+              <button type="button" id="available-on-trigger" data-picker-trigger
+                      aria-haspopup="dialog" aria-expanded="false" aria-controls="available-on-panel"
+                      class="w-full items-center justify-between gap-3 rounded-xl border border-mist bg-paper px-3.5 py-2.5 text-left text-sm text-ink transition hover:border-leaf focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+                <span data-date-label class="min-w-0 truncate text-mute">Pick a date</span>
+                <svg aria-hidden="true" class="h-4 w-4 shrink-0 text-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="3" y="5" width="18" height="16" rx="2"/>
+                  <path d="M8 3v4M16 3v4M3 11h18"/>
+                </svg>
+              </button>
+              {{ form.available_on }}
+              <div id="available-on-panel" class="picker-panel hidden" role="dialog" aria-label="Choose the day this produce is ready"></div>
+            </div>
             <p class="mt-1 text-xs text-mute">{{ form.available_on.help_text }}</p>
             {% for error in form.available_on.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
           </div>
@@ -299,7 +337,7 @@
 
         <footer class="px-5 py-5">
           <button type="submit"
-                  class="w-full rounded-xl bg-leaf px-4 py-3 text-sm font-semibold text-white transition hover:bg-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+                  class="w-full rounded-xl bg-leaf-solid px-4 py-3 text-sm font-semibold text-white transition hover:bg-leaf-solid-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf-solid">
             {% if is_edit %}Save changes{% else %}List now{% endif %}
           </button>
           <a href="{% url 'my_listings' %}" class="mt-3 block text-center text-sm text-mute hover:text-ink">Cancel</a>
@@ -311,6 +349,8 @@
 
 {% block extra_body %}
   <script src="{% static 'js/listing-draft.js' %}?v={{ draft_js_version }}" defer></script>
+  <script src="{% static 'js/category-picker.js' %}?v={{ category_js_version }}" defer></script>
+  <script src="{% static 'js/date-picker.js' %}?v={{ date_js_version }}" defer></script>
   <script nonce="{{ csp_nonce }}">
     (function () {
       var form = document.getElementById('listing-form');

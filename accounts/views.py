@@ -33,7 +33,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from config.throttling import allow as allow_request
 from listings.models import Listing
 from listings.views import LISTINGS_PER_PAGE, with_is_liked, with_likes_total
-from orders.views import purchases_context
+from orders.views import purchases_context, sales_context
 from reviews.models import Review
 
 from . import usernames
@@ -47,10 +47,11 @@ from .forms import (
 )
 from .models import Follow, Profile
 
-# Profile tabs are server-rendered and selected with `?tab=`. The settings and
-# orders tabs exist only on the owner page; the public page has listings and
-# about. Orders is a buyer's tab: a farmer has the sales page instead.
-PROFILE_TABS = ("listings", "about", "reviews", "orders", "settings")
+# Profile tabs are server-rendered and selected with `?tab=`. The settings,
+# sales and orders tabs exist only on the owner page; the public page has
+# listings and about. Sales is a farmer's own deals; Orders is a buyer's
+# purchase history, kept for a farmer who has bought something.
+PROFILE_TABS = ("listings", "about", "reviews", "sales", "orders", "settings")
 PUBLIC_PROFILE_TABS = ("listings", "about", "reviews")
 PUBLIC_LISTING_STATUSES = (Listing.Status.ACTIVE, Listing.Status.SOLD_OUT)
 # Reviews are prose, so fewer fit comfortably than a grid of cards.
@@ -254,6 +255,7 @@ def profile_view(request):
     # something before switching roles keeps it reachable, instead of losing
     # the Orders tab (and the history behind it) on the role change.
     purchases = purchases_context(request.user, request.GET.get("page"))
+    is_farmer = profile.role == Profile.Role.FARMER
     # A submitted form always belongs to the settings tab, even when the POST
     # target lost its query string, so validation errors are never hidden.
     if request.method == "POST":
@@ -267,6 +269,11 @@ def profile_view(request):
             and profile.role == Profile.Role.FARMER
             and not purchases["has_purchase_history"]
         ):
+            tab = "listings"
+        # Sales belongs to a seller: a buyer asking for it lands on their
+        # listings, exactly as a farmer asking for Orders without a purchase
+        # does above.
+        if tab == "sales" and not is_farmer:
             tab = "listings"
 
     if request.method == "POST":
@@ -310,6 +317,10 @@ def profile_view(request):
     context.update(_security_context(request))
     context.update(_review_context(request.user, request.GET))
     context.update(purchases)
+    if is_farmer:
+        # The farmer's own deals, on the profile they land on rather than a
+        # page away. The sales page renders the same context.
+        context.update(sales_context(request.user, request.GET.get("page")))
     context["follower_count"] = Follow.objects.filter(
         farmer=request.user
     ).count()

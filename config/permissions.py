@@ -99,3 +99,14 @@ def capability_required(capability):
         return wrapper
 
     return decorator
+
+
+def can_edit_translations(user):
+    """Rosetta's gate: a staff account, and nobody else, edits the catalog.
+
+    A native speaker given a staff account fixes the Filipino wording in the
+    browser; the translator group allauth's default asks for does not exist
+    here, and a bare ``is_staff`` would exclude the staff accounts that do.
+    """
+
+    return bool(user.is_authenticated and user.is_staff)

@@ -25,11 +25,15 @@
   <main class="auth-page">
     <div class="auth-card">
       {% include 'partials/logo.html' %}
-      <div class="mt-3 flex justify-center">
-        {% include 'partials/language_switch.html' %}
-      </div>
       {% block content %}{% endblock %}
     </div>
+    {% comment %}
+      The language switch is a page-level choice, not part of the form, so it
+      sits in a footer below the card instead of inside it.
+    {% endcomment %}
+    <footer class="auth-page-footer">
+      {% include 'partials/language_switch.html' %}
+    </footer>
   </main>
   {% block extra_body %}{% endblock %}
 </body>

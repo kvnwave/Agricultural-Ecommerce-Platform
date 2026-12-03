@@ -115,6 +115,12 @@ The development machines do not ship gettext. Edit the catalog, then build it:
 
 Commit both the `.po` and the `.mo`.
 
+A Filipino speaker can edit the wording in the browser instead: rosetta sits at
+`/control-panel/rosetta/files/project/` (staff only, behind the admin path) and
+writes `django.po` directly. It does not compile, so the command above still
+builds the `.mo`. A string only appears there once the page that prints it uses
+`{% translate %}`.
+
 ### Test and check
 
 ```bash
@@ -182,6 +188,8 @@ Use `python manage.py createsuperuser` for staff access.
 | `listings/data/public_markets.csv.gz` | OpenStreetMap public markets, loaded by `import_public_markets` |
 | `listings/management/commands/import_psgc.py` | Idempotent PSGC loader for `PhilippinePlace` |
 | `listings/management/commands/import_public_markets.py` | Idempotent market snapshot loader; `--fetch --save` refreshes it from Overpass |
+| `listings/management/commands/fetch_category_photos.py` | One Commons photograph per parent category into `Category.icon`, through the configured storage; skips a category that already has one unless `--overwrite`, and `--dry-run` reports first |
+| `listings/data/category_photo_credits.json` | Attribution for the category photographs that command stored (author, licence, file page) |
 | `listings/management/commands/seed_demo_listings.py` | Demo farmer (`demo-farmer@example.com`) with eight sample listings and real produce photos; `--drawn-photos` draws them instead; `delete_demo_listings` removes them |
 | `listings/management/commands/seed_simulation.py` | 50 simulated farms (`@sim.example.com`) with one listing each, Filipino display names, randomuser.me portraits and a real produce photo per listing; `--count`, `--keep`, `--no-avatars`, `--drawn-photos` |
 | `listings/management/commands/delete_simulation_data.py` | Deletes only the `@sim.example.com` accounts and their listings, photos and profiles; `--dry-run` reports first |
@@ -202,7 +210,9 @@ Use `python manage.py createsuperuser` for staff access.
 | `assets/css/input.css` | Tailwind source and theme tokens |
 | `static/css_output/output.css` | Built CSS; committed and CI-checked |
 | `static/js/htmx.min.js` | Vendored htmx |
+| `static/js/browse-scroll.js` | Browse only: appends the next page when the bottom comes near, leaving the Load more link for no-JS and keyboard use |
 | `static/js/listing-likes.js` | Live card save counts and saved-grid refresh |
+| `static/js/card-menu.js` | Card More options menu: closes on Escape/outside click, copies a listing link |
 | `static/js/flash.js` | Notification dismissal, auto-hide, and popups for failed htmx requests |
 | `static/js/security-dialogs.js` | Opens, focuses, and closes the Settings Email/Username/Password dialogs |
 | `static/js/profile-dialog.js` | Opens, focuses, and closes the edit-profile dialog; upgrades the server-rendered open dialog to a modal |
@@ -220,9 +230,11 @@ must live under `templates/` and extend `base.html`.
 | `base.html` | Every page | Header, navigation, messages, blocks |
 | `listings/listings.html` | `listings_view` | Browse and filters |
 | `listings/categories.html` | `category_index` | Parent categories, expandable subcategories, client-side search |
+| `listings/_category_tile.html` | `listings/categories.html` | 48px parent tile: the category's photograph, or its monogram when `icon` is empty; expects `category` |
 | `listings/category_detail.html` | `category_detail` | Shared category page: breadcrumb, title, product count, listing grid |
 | `listings/_listing_card.html` | Included by browse and saved pages | Expects `listing`; see "Browse and saved listing card" |
-| `listings/listing_detail.html` | `listing_detail` | Detail, photos, like button |
+| `listings/_card_menu.html` | Both listing cards | More options disclosure: Save/Remove save, Copy link, Report listing (red) |
+| `listings/listing_detail.html` | `listing_detail` | Detail, photos, one action row (message, offer, save), seller footer |
 | `listings/_like_button.html` | htmx response from `listing_like_toggle` | Expects `listing`, `is_liked`; `compact=True` renders the round card heart |
 | `listings/liked_listings.html` | `liked_listings` | Saved page shell; the grid lives in `_saved_results.html` |
 | `listings/_saved_results.html` | `liked_listings` and its fragment response | Saved grid, pagination and empty state; swapped in by `static/js/listing-likes.js` |
@@ -244,18 +256,20 @@ must live under `templates/` and extend `base.html`.
 | `pricing/_reference_panel.html` | `reference_lookup` (htmx) | Reference range, sample size and date under the listing form's category and unit, or the not-enough-data note |
 | `pricing/history.html` | `reference_history` | Date-range log of one commodity's daily snapshots |
 | `listings/listing_confirm_delete.html` | `listing_delete` | Delete confirmation |
-| `partials/pagination.html` | Browse, saved, dashboard | Expects `page_obj` |
+| `partials/pagination.html` | Saved, dashboard | Expects `page_obj`; numbered Previous/Next links |
+| `listings/_next_page.html` | `listings/_results.html` (browse) | Expects `page_obj`; one "Load more listings" link in `[data-listing-sentinel]` that `browse-scroll.js` follows, or the end line |
 | `partials/flash.html` | `base.html` and `account/base_auth.html` | Level-aware message stack in one fixed top-center slot; every message is rendered server-side, plus the icon sprite `flash.js` also references |
 | `partials/form_errors.html` | Listing, profile, username, review forms | Top-of-form error summary; expects `form` |
 | `partials/avatar.html` | Profile and seller displays | Expects `avatar_user` or current `user`; `avatar_class` overrides the default `h-10 w-10` |
-| `accounts/accounts.html` | `profile_view` | Owner shopfront: header, Listings / About / Reviews / Settings tabs, edit-profile dialog |
+| `accounts/accounts.html` | `profile_view` | Owner shopfront: header, Listings / About / Reviews / Sales / Orders / Settings tabs, edit-profile dialog |
 | `accounts/public_profile.html` | `farmer_profile` | Read-only seller shopfront: header, Listings / About / Reviews tabs, public listings |
 | `accounts/_profile_header.html` | Both profile pages | Banner, avatar, name, handle, joined, location, role, rating, follower count and Follow button; expects `profile_user`, `is_owner`, `about_location`, `profile_rating`, `profile_review_count`, `follower_count`, `is_following` |
-| `accounts/_profile_tabs.html` | Both profile pages | `?tab=` strip; Listings / About / Reviews, plus Settings for the owner |
+| `accounts/_profile_tabs.html` | Both profile pages | `?tab=` strip; Listings / About / Reviews, plus Sales for the owner who is a farmer, Orders for a buyer or a farmer with purchases, and Settings for the owner |
 | `accounts/_profile_listings.html` | Both profile pages | Listings grid, count, pagination and empty state |
 | `accounts/_about_panel.html` | Both profile pages | Joined, location, rating, role, listing count |
 | `accounts/_reviews_panel.html` | Both profile pages | Reviews tab: "As a seller" / "As a buyer" sections, entries, `?rpage=` pagination, empty state |
 | `accounts/_orders_panel.html` | `profile` (buyers) | Orders tab: spent, deal counts, accepted-offer list, `?page=` pagination, empty state |
+| `accounts/_sales_panel.html` | `profile` (farmers) | Sales tab: income, deal counts, accepted-offer list with the buyer's name, `?page=` pagination, empty state; renders the same `sales_context` as `orders/sales.html` |
 | `reviews/review_form.html` | `review_create` | Star pills and optional note for an accepted offer |
 | `accounts/_profile_form.html` | `accounts.html` | Edit-profile dialog body (`ProfileForm`; avatar, cover, preferences) |
 | `accounts/username_change.html` | `username_change` | Username form and cooldown (the no-JS page) |
@@ -277,7 +291,7 @@ must live under `templates/` and extend `base.html`.
 | `notifications/email/listing_expiring.txt` / `.html` | Delivery command | Listing-expiry reminder email; text part plus HTML alternative |
 | `notifications/email/price_change.txt` / `.html` | Delivery command | Market-price-change email to a farmer with a paid listing |
 | `notifications/email/saved_search.txt` / `.html` | Delivery command | Saved-search match email to the visitor who saved it |
-| `partials/language_switch.html` | Both shells | One POST button offering the other language |
+| `partials/language_switch.html` | Both shells | One green POST button offering the other language; the marketplace footer and the auth shell's page footer |
 | `locale/fil/LC_MESSAGES/django.po` / `.mo` | `compile_po.py` | Filipino catalog; edit the `.po`, then compile it |
 | `listings/saved_searches.html` | `saved_searches` | Create form plus the signed-in visitor's alerts and remove buttons |
 | `email/base_email.html` | Every email with an HTML part | Shared shell: brand bar, card, blocks `headline`, `lead`, `cta`, `fallback`, `footer` |
@@ -285,7 +299,7 @@ must live under `templates/` and extend `base.html`.
 | `account/email/<name>_subject.txt`, `<name>_message.txt` / `.html` | allauth | Subjects and bodies for the six account emails |
 | `accounts/email/email_change_code`, `_confirm`, `_done` (`.txt` / `.html`) | `accounts/emails.py` | Sign-in code, confirm-new-address and address-changed mails |
 | `home.html` | `home` | Landing page: hero, how it works, sell-produce call to action |
-| `privacy.html` | `privacy_notice` | RA 10173 notice: what is collected, why, retention, owner choices; signup links it |
+| `privacy.html` | `privacy_notice` | RA 10173 notice: what is collected, why, retention, a Security section, owner choices; signup and the footer link it |
 | `bare.html` | Error pages (500), allauth shells | Minimal shell without navigation |
 
 ## Non-negotiable product decisions
@@ -495,6 +509,8 @@ category median reads the same `median_price` helper through
   the row was measured from, the trading date and "from the marketplace"; the
   history page says the source in its introduction and dates every row; the
   staff price page adds each external row's source and date.
+- No other screen shows a reference price: browse, the saved grid, profile
+  pages and the farmer dashboard carry no reference, on the card or the body.
 
 ### Reviews and follows
 
@@ -570,7 +586,9 @@ Python scan.
   for those.
 - `page` is an integer. A non-integer falls back to page 1; an out-of-range
   number falls back to the last page.
-- Pagination is 24 items per page on browse, saved, and farmer dashboard.
+- Each page is 24 items on browse, saved, and the farmer dashboard. Browse
+  appends the next page as the visitor reaches the bottom (see Browse); saved
+  and the dashboard keep the numbered page links.
 - Ordering is newest first with `-id` as a tiebreaker so pagination stays
   stable. A signed-in visitor's browse feed puts the farmers they follow first
   (`-is_followed, -created_at, -id`); anonymous visitors and visitors with no
@@ -586,8 +604,9 @@ Python scan.
 
 ### Base template and blocks
 
-`base.html` owns the header, main navigation, logout form, and messages. It
-exposes these blocks:
+`base.html` owns the header, main navigation, footer, logout form, and
+messages. The footer carries the Privacy and Security links and the language
+switch; no page adds a second footer. It exposes these blocks:
 
 - `title`
 - `extra_head`
@@ -750,11 +769,14 @@ management, and social login under `/accounts/`.
 session/cookie, and `config.language.set_language` wraps Django's view: it
 sets the language as usual and, for a signed-in visitor, stores the choice on
 `Profile.language` so it follows them and so queued notification email can be
-rendered in it. An unknown language is ignored. Both shells show a single
-button for the other language (`partials/language_switch.html`).
+rendered in it. An unknown language is ignored. Each shell shows one button
+for the other language (`partials/language_switch.html`): the marketplace
+shell puts it in the site footer, and the auth shell puts it in a page footer
+below its card. It is not in the header nav.
 
-The catalog is `locale/fil/LC_MESSAGES/django.po`; development machines have
-no gettext, so `python scripts/compile_po.py <in.po> <out.mo>` builds the
+The catalog is `locale/fil/LC_MESSAGES/django.po`; a staff account edits it in
+the browser through rosetta (see "Compile translations"), and development
+machines have no gettext, so `python scripts/compile_po.py <in.po> <out.mo>` builds the
 `.mo` with a small dependency-free writer. Commit both files. English copy
 lives in the templates; wrap it in `{% translate %}` (templates) or
 `gettext` (Python) before adding a catalog entry. Queued notification email
@@ -798,8 +820,19 @@ has no controls of its own. The view still honours `q`, `category`,
 `condition`, `pricing`, `location`, `min_price`, `max_price`, and the
 `X-Listings-Fragment` fragment request, so a filter link elsewhere keeps
 working; only the form is absent. When the design lands, the controls build a
-plain GET form and `{% querystring %}` in the pagination partial already keeps
+plain GET form and `{% querystring %}` in the next-page link already keeps
 every filter across pages.
+
+Browse has no numbered page links: `listings/_next_page.html` renders one real
+"Load more listings" link inside `[data-listing-sentinel]`, and
+`static/js/browse-scroll.js` follows it with an `IntersectionObserver` when it
+comes within 600px of the viewport, appending the returned fragment's cards to
+`[data-listing-grid]` and swapping in the response's own sentinel. One request
+runs at a time and a detached sentinel stops a stale page from landing, so a
+filter change or a back navigation cannot append the wrong list. The link pages
+on its own without JavaScript, `?page=N` still renders that page alone, and the
+`role="status"` line reports each load. The saved grid and the dashboard keep
+`partials/pagination.html`.
 
 Use `{% url 'listing_detail' listing.public_id %}` for cards,
 `{% url 'liked_listings' %}` for saved, and `{% url 'my_listings' %}` for the
@@ -820,10 +853,15 @@ Context: `categories` — parent categories (`parent=None`), ordered by name,
 with `children` prefetched.
 
 The page is a mobile-first sheet: "All categories", a client-side search
-field, and one row per parent category with a monogram tile, the display name,
-and the subcategory count. A parent row expands to its subcategory links; a
-parent without children links straight through. There are no icons: "Close"
-is a text link and the subcategory count replaces the chevron.
+field, and one row per parent category with a photograph tile, the display
+name, and the subcategory count. A parent row expands to its subcategory
+links; a parent without children links straight through. The tile is
+`Category.icon`, a real Commons photograph seeded by `fetch_category_photos`
+and served through the configured media backend — Supabase Storage in
+production, `media/` locally; a parent without one keeps the older monogram,
+so an unseeded clone still reads. Subcategory links carry a dot marker rather
+than a tile of their own. There are no other icons: "Close" is a text link
+and the subcategory count replaces the chevron.
 
 Search runs in the browser against parent and subcategory display names
 (including the Tagalog text in parentheses). Matching a subcategory opens its
@@ -878,12 +916,17 @@ Anatomy, top to bottom:
   `focus-visible` outline (`outline-2 outline-offset-2 outline-white`) because
   a dark ring would vanish against a photo; the card image's hover zoom is
   switched off under `prefers-reduced-motion` (`motion-reduce:*`).
-- The save heart plus an inert three-dot "More options" button stacked in the
-  top-right corner. The dots have no action yet; they copy the reference
-  card design until a per-card menu exists. Both cover actions use the same
-  32px circle so the stack reads even. The save heart lives on the
-  image (the standard save placement on marketplace cards) so it is always
-  at the same spot above the card body.
+- The save heart plus the More options menu stacked in the top-right corner.
+  The menu (`listings/_card_menu.html`) is a `<details>` disclosure: Save/Remove
+  save (a normal POST with the state it wants, hidden for the listing's own
+  farmer), Copy link (`static/js/card-menu.js` writes the absolute URL to the
+  clipboard), and Report listing (red) for signed-in non-owners. The card
+  title is the only link to the listing, so the menu has no View listing item;
+  the owner card gets Copy link alone. Both cover
+  actions use the same 32px circle so the stack reads even, and the 4:3 box
+  clips its photo in an inner layer so an open menu is never cut off. The
+  save heart lives on the image (the standard save placement on marketplace
+  cards) so it is always at the same spot above the card body.
 - A full-width banner across the bottom of the cover for a sold-out listing:
   a `Sold out` label with the restock `status_note` alongside it in the same
   strip. The strip has no background of its own: the `Sold out` label is white
@@ -998,8 +1041,21 @@ Photos:
 {% endfor %}
 ```
 
-A signed-in non-owner sees "Report this listing" under the chat buttons, linking
-to `report_create?listing=<uuid>`.
+The panel closes with one action row (`flex flex-wrap items-center gap-2`):
+Message seller, Make an offer, and the Save pill side by side, so no action sits
+on a line of its own. Anonymous visitors get the three matching login links in
+the same row. An owner has neither chat nor save, so the row is not rendered.
+
+Below the two-column grid, a page footer carries the seller: the avatar, the
+public name and `@username` as one link to `farmer_profile`, with
+"Report this listing" (red) beside it for a signed-in non-owner, linking to
+`report_create?listing=<uuid>`. The report action is not in the panel.
+
+"Getting your order" is one bordered row per method (pin, storefront, truck
+icon tile), each with three levels: the method name (`font-semibold text-ink`),
+the place or instruction (`text-ink/70`), then the note (`text-xs text-mute`).
+The method name and its sentence stay in separate elements, because a test
+asserts that `Direct to market —` never appears as one string.
 
 Anonymous login link:
 
@@ -1144,6 +1200,13 @@ farmer who bought something before switching roles keeps both the tab and the
 history. The panel is only rendered when the tab can be reached; a farmer with
 no purchases carries no orders markup.
 
+A farmer's own profile also carries a **Sales** tab, which renders
+`sales_context` — the same figures as `/orders/sales/`, so the page and the tab
+cannot drift. It sits between Reviews and Orders, and only the owner page has
+it: `PUBLIC_PROFILE_TABS` is unchanged, so a shopfront still shows listings,
+about and reviews and never a deal. A buyer asking for `?tab=sales` falls back
+to listings, exactly as a farmer asking for Orders without a purchase does.
+
 ### Sales — `/orders/sales/`
 
 Farmer only (`farmer_required`, so a signed-in buyer gets 403). Context:
@@ -1157,7 +1220,8 @@ quantity and unit, unit price, total and a status badge.
 card instead of the money. The status comes from `Order.status`; the view
 annotates `reviews_count` so a page of deals costs one query, and totals are
 summed in Python — revisit if a seller ever holds thousands of deals. The page
-is reached from the Sales button on `/listings/mine/`.
+is reached from the Sales button on `/listings/mine/`, and the farmer's own
+profile shows the same context as its Sales tab.
 
 ### Staff audit log — `/staff/audit/`
 
@@ -1816,6 +1880,9 @@ database or storage, for the host's liveness probe.
 ## Pagination
 
 Browse, saved, and farmer dashboard provide `page_obj` with 24 items per page.
+Browse's links are the single "Load more" link in `listings/_next_page.html`,
+which `browse-scroll.js` follows as the visitor scrolls; the numbered strip in
+`partials/pagination.html` is used by saved and the dashboard.
 
 | Attribute | Meaning |
 | --- | --- |
@@ -2112,8 +2179,9 @@ product behavior; do not weaken them to make a UI change pass:
 - The signup page links Google through `social_signup_start` for each role.
 - Navigation shows "Sell produce" only for farmers; buyers see "Start selling"
   instead, and no role sees an "Orders" or "My listings" nav link. The buyer's
-  purchase history is the profile's Orders tab; the farmer's sales page is
-  reached from the Sales button on `/listings/mine/`.
+  purchase history is the profile's Orders tab; a farmer's own profile carries
+  the Sales tab, and `/orders/sales/` stays reachable from the Sales button on
+  `/listings/mine/`.
 
 ## Backend conventions
 

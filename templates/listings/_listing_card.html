@@ -1,31 +1,47 @@
-{% load listing_filters %}
+{% load i18n listing_filters %}
 <li class="h-full">
   <article class="group flex h-full flex-col rounded-2xl bg-paper p-3 shadow-sm transition-shadow hover:shadow-md" data-listing-card="{{ listing.public_id }}">
 
     {# ── Inset image — fixed 4:3 box, object-cover crops any aspect ratio ── #}
-    <div class="relative aspect-[4/3] overflow-hidden rounded-xl">
-      <a href="{% url 'listing_detail' listing.public_id %}" class="block h-full" tabindex="-1" aria-hidden="true">
-        {% with cover=listing.cover_image %}
-          {% if cover %}
-            <img
-              src="{% if cover.thumbnail %}{{ cover.thumbnail.url }}{% else %}{{ cover.image.url }}{% endif %}"
-              alt="{{ cover.alt_text|default:listing.title }}"
-              width="400"
-              height="300"
-              loading="lazy"
-              class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
-            >
-          {% else %}
-            <div class="flex h-full w-full items-center justify-center bg-mist">
-              <svg class="h-10 w-10 text-mute/30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
-                <rect x="3" y="3" width="18" height="18" rx="2"/>
-                <circle cx="8.5" cy="8.5" r="1.5"/>
-                <path d="m21 15-5-5L5 21"/>
-              </svg>
-            </div>
-          {% endif %}
-        {% endwith %}
-      </a>
+    <div class="relative aspect-[4/3]">
+      {# The clipped layer keeps the photo and its banner inside the rounded corners. #}
+      {# The cover actions sit above it, so the menu is not cut off by overflow. #}
+      <div class="absolute inset-0 overflow-hidden rounded-xl">
+        <a href="{% url 'listing_detail' listing.public_id %}" class="block h-full" tabindex="-1" aria-hidden="true">
+          {% with cover=listing.cover_image %}
+            {% if cover %}
+              <img
+                src="{% if cover.thumbnail %}{{ cover.thumbnail.url }}{% else %}{{ cover.image.url }}{% endif %}"
+                alt="{{ cover.alt_text|default:listing.title }}"
+                width="400"
+                height="300"
+                loading="lazy"
+                class="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
+              >
+            {% else %}
+              <div class="flex h-full w-full items-center justify-center bg-mist">
+                <svg class="h-10 w-10 text-mute/30" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                  <rect x="3" y="3" width="18" height="18" rx="2"/>
+                  <circle cx="8.5" cy="8.5" r="1.5"/>
+                  <path d="m21 15-5-5L5 21"/>
+                </svg>
+              </div>
+            {% endif %}
+          {% endwith %}
+        </a>
+
+        {# Bottom banner: sold-out with the restock note alongside it, full width so the note wraps on a phone #}
+        {% if listing.is_sold_out %}
+          <div class="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 px-2 py-1">
+            <span class="shrink-0 text-[10px] font-semibold uppercase tracking-wide {% if listing.cover_image %}text-white photo-text{% else %}text-ink{% endif %}">{% translate "Sold out" %}</span>
+            {% if listing.status_note %}
+              <span class="min-w-0 truncate rounded bg-restock px-1.5 text-[10px] font-medium leading-snug text-ink" title="{{ listing.status_note }}">
+                {{ listing.status_note }}
+              </span>
+            {% endif %}
+          </div>
+        {% endif %}
+      </div>
 
       {# Top-left: timestamp, bounded clear of the 32px cover actions #}
       <div class="pointer-events-none absolute left-2 right-12 top-2">
@@ -34,44 +50,22 @@
         </span>
       </div>
 
-      {# Top-right: save + three-dot #}
+      {# Top-right: save + the card's More options menu #}
       <div class="absolute right-2 top-2 flex flex-col items-end gap-1">
         {% if user.is_authenticated %}
           {% include 'listings/_like_button.html' with listing=listing is_liked=listing.is_liked compact=True %}
         {% else %}
           <a href="{% url 'account_login' %}?next={% url 'listing_detail' listing.public_id %}"
-             aria-label="Save {{ listing.title }}"
+             aria-label="{% blocktranslate with title=listing.title %}Save {{ title }}{% endblocktranslate %}"
              class="inline-flex h-8 w-8 items-center justify-center rounded-full bg-black/30 text-white backdrop-blur-sm transition hover:bg-black/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
-            <span class="sr-only">♡ Save</span>
+            <span class="sr-only">{% translate "♡ Save" %}</span>
             <svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
             </svg>
           </a>
         {% endif %}
-        <button
-          type="button"
-          aria-label="More options for {{ listing.title }}"
-          class="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-black/30 text-white backdrop-blur-sm transition hover:bg-black/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-        >
-          <svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
-            <circle cx="12" cy="5" r="1.75"/>
-            <circle cx="12" cy="12" r="1.75"/>
-            <circle cx="12" cy="19" r="1.75"/>
-          </svg>
-        </button>
+        {% include 'listings/_card_menu.html' %}
       </div>
-
-      {# Bottom banner: sold-out with the restock note alongside it, full width so the note wraps on a phone #}
-      {% if listing.is_sold_out %}
-        <div class="pointer-events-none absolute inset-x-0 bottom-0 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 px-2 py-1">
-          <span class="shrink-0 text-[10px] font-semibold uppercase tracking-wide {% if listing.cover_image %}text-white photo-text{% else %}text-ink{% endif %}">Sold out</span>
-          {% if listing.status_note %}
-            <span class="min-w-0 truncate rounded bg-restock px-1.5 text-[10px] font-medium leading-snug text-ink" title="{{ listing.status_note }}">
-              {{ listing.status_note }}
-            </span>
-          {% endif %}
-        </div>
-      {% endif %}
     </div>
 
     {# ── Card body ── #}
@@ -85,7 +79,7 @@
           </a>
         </h2>
         <span class="shrink-0 self-start rounded-full bg-leaf/15 px-2 py-0.5 text-xs font-bold text-leaf-deep ring-1 ring-leaf/20 sm:self-auto">
-          {% if listing.is_free %}Free{% else %}₱{{ listing.price|floatformat:2 }} / {{ listing.unit }}{% endif %}
+          {% if listing.is_free %}{% translate "Free" %}{% else %}₱{{ listing.price|floatformat:2 }} / {{ listing.unit }}{% endif %}
         </span>
       </div>
 
@@ -98,7 +92,7 @@
         {% if listing.meetup_location %}
           <span class="min-w-0 truncate" title="{{ listing.meetup_location }}">{{ listing.meetup_location }}</span>
         {% else %}
-          <span class="min-w-0 truncate text-mute/60 italic">Location not set</span>
+          <span class="min-w-0 truncate text-mute/60 italic">{% translate "Location not set" %}</span>
         {% endif %}
       </p>
 
@@ -122,7 +116,7 @@
           {% include 'partials/avatar.html' with avatar_user=listing.farmer avatar_class='h-6 w-6' %}
           <a href="{% url 'farmer_profile' listing.farmer.username %}" class="inline-flex min-h-6 min-w-0 items-center truncate text-xs text-mute-strong hover:text-leaf-deep">{{ listing.farmer.profile.public_name }}</a>
         </span>
-        <span class="shrink-0 text-xs text-mute-strong" data-listing-saves="{{ listing.public_id }}" aria-live="polite">{{ listing.likes_total }} save{{ listing.likes_total|pluralize }}</span>
+        <span class="shrink-0 text-xs text-mute-strong" data-listing-saves="{{ listing.public_id }}" aria-live="polite">{% blocktranslate count count=listing.likes_total %}{{ count }} save{% plural %}{{ count }} saves{% endblocktranslate %}</span>
       </div>
     </div>
 

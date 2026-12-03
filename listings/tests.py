@@ -247,6 +247,28 @@ class CategoryIndexTests(TestCase):
             ),
         )
 
+    def test_a_parent_category_shows_its_photograph(self):
+        media_root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, media_root, ignore_errors=True)
+        with override_settings(MEDIA_ROOT=media_root):
+            vegetables = Category.objects.get(slug="vegetables")
+            vegetables.icon = SimpleUploadedFile(
+                "vegetables.jpg", image_bytes(), content_type="image/jpeg"
+            )
+            vegetables.save()
+
+            response = self.client.get(reverse("category_index"))
+
+            self.assertContains(response, 'data-category-icon="photo"')
+            self.assertContains(response, vegetables.icon.url)
+
+    def test_a_parent_without_a_photograph_keeps_its_monogram(self):
+        # The tile is additive: a category added before its photo exists still
+        # reads, and a clone that never ran the fetch command is not broken.
+        response = self.client.get(reverse("category_index"))
+
+        self.assertContains(response, 'data-category-icon="monogram"')
+
 
 class ListingModelTests(TestCase):
     def setUp(self):
@@ -867,6 +889,24 @@ class ListingFormTests(TestCase):
 
         self.assertTrue(form.is_valid(), form.errors)
 
+    def test_the_ready_date_opens_a_branded_calendar(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(reverse("listing_create"))
+        html = response.content.decode()
+
+        # The date input still holds the submitted value and is the whole
+        # field without JavaScript; the button and calendar are drawn over it.
+        self.assertRegex(
+            html,
+            r'<input[^>]*(?:type="date"[^>]*name="available_on"'
+            r'|name="available_on"[^>]*type="date")',
+        )
+        self.assertContains(response, "data-date-picker")
+        self.assertContains(response, 'id="available-on-trigger"')
+        self.assertContains(response, 'aria-controls="available-on-panel"')
+        self.assertContains(response, "js/date-picker.js")
+
     def test_create_requires_the_available_date(self):
         data = self.valid_data()
         data.pop("available_on")
@@ -1351,6 +1391,20 @@ class ListingViewTests(TestCase):
         self.assertIn('value="True"', html)
         self.assertNotIn('type="checkbox" name="is_free"', html)
 
+    def test_the_category_field_can_be_searched(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(reverse("listing_create"))
+
+        # The field's own button opens a panel holding the search box; the
+        # select still holds the value that submits, so the POST contract is
+        # unchanged and the panel is an enhancement over it.
+        self.assertContains(response, "data-category-picker")
+        self.assertContains(response, 'id="category-trigger"')
+        self.assertContains(response, 'aria-controls="category-panel"')
+        self.assertContains(response, 'id="category-search"')
+        self.assertContains(response, "js/category-picker.js")
+
     def test_choosing_for_sale_keeps_the_listing_paid(self):
         form = ListingForm(
             data=self.valid_data(is_free="False"),
@@ -1359,6 +1413,15 @@ class ListingViewTests(TestCase):
 
         self.assertTrue(form.is_valid(), form.errors)
         self.assertFalse(form.cleaned_data["is_free"])
+
+    def test_the_form_prints_no_template_comment_markers(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(reverse("listing_create"))
+        html = response.content.decode()
+
+        # `{# ... #}` is a single-line comment; a wrapped one is body text.
+        self.assertNotIn("{#", html)
 
     def test_the_reference_hook_does_not_print_its_comment(self):
         self.client.force_login(self.farmer)
@@ -2169,6 +2232,81 @@ class ListingBrowseTests(TestCase):
 
         self.assertContains(response, "0 saves")
 
+    def test_browse_card_menu_offers_copy_and_a_save_link(self):
+        response = self.client.get(reverse("listings"))
+
+        html = response.content.decode()
+
+        self.assertIn('aria-label="More options for ', html)
+        self.assertNotIn("View listing", html)
+        self.assertIn("Copy link", html)
+        self.assertIn("Save listing", html)
+        self.assertNotIn("Report listing", html)
+        self.assertIn(
+            'data-copy-link="{}"'.format(
+                reverse("listing_detail", args=[self.active.public_id])
+            ),
+            html,
+        )
+
+    def test_card_menu_reports_a_listing_to_a_signed_in_non_owner(self):
+        buyer = create_farmer("card-menu-reporter")
+        self.client.force_login(buyer)
+
+        response = self.client.get(reverse("listings"))
+
+        self.assertContains(response, "Report listing")
+        self.assertContains(
+            response,
+            "{}?listing={}".format(
+                reverse("report_create"), self.active.public_id
+            ),
+        )
+        self.assertContains(
+            response,
+            "block px-3 py-2 text-red-600 hover:bg-red-50",
+        )
+
+    def test_card_menu_save_carries_the_state_it_wants(self):
+        buyer = create_farmer("card-menu-saver")
+        ListingLike.objects.create(user=buyer, listing=self.active)
+        self.client.force_login(buyer)
+
+        response = self.client.get(reverse("listings"))
+
+        self.assertContains(response, "Remove save")
+        self.assertContains(response, 'name="liked" value="0"')
+        self.assertContains(
+            response,
+            reverse("listing_like_toggle", args=[self.active.public_id]),
+        )
+
+    def test_owner_card_menu_omits_save_and_report(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(reverse("my_listings"))
+
+        self.assertContains(response, "More options for")
+        self.assertNotContains(response, "View listing")
+        self.assertContains(response, "Copy link")
+        self.assertNotContains(response, "Report listing")
+        self.assertNotContains(response, "Save listing")
+
+    def test_cards_never_carry_a_market_reference(self):
+        """The reference price belongs to the form and its stated screens.
+
+        Browse, the saved grid and the farmer dashboard show the asking price
+        only; the listing detail keeps its panel (asserted in pricing tests).
+        """
+
+        response = self.client.get(reverse("listings"))
+        self.assertNotContains(response, "Market reference")
+
+        self.client.force_login(self.farmer)
+        for name in ("my_listings", "liked_listings"):
+            response = self.client.get(reverse(name))
+            self.assertNotContains(response, "Market reference", msg_prefix=name)
+
     def test_search_matches_title_description_and_category(self):
         cases = (
             ("tomatoes", self.active.title),
@@ -2496,6 +2634,28 @@ class ListingBrowseTests(TestCase):
         self.assertEqual(first_page.context["page_obj"].paginator.count, 28)
         self.assertEqual(len(first_page.context["page_obj"]), 24)
         self.assertEqual(len(second_page.context["page_obj"]), 4)
+
+    def test_browse_offers_the_next_page_instead_of_page_links(self):
+        for index in range(25):
+            self.make_listing(f"Bulk listing {index}")
+
+        first_page = self.client.get(reverse("listings"), {"q": "Bulk"})
+
+        self.assertContains(first_page, "data-listing-sentinel")
+        self.assertContains(first_page, "?q=Bulk&amp;page=2")
+        self.assertNotContains(first_page, "Page 1 of")
+
+    def test_the_last_browse_page_offers_nothing_more(self):
+        for index in range(25):
+            self.make_listing(f"Bulk listing {index}")
+
+        last_page = self.client.get(
+            reverse("listings"), {"q": "Bulk", "page": 2}
+        )
+
+        self.assertNotContains(last_page, "data-listing-sentinel")
+        self.assertContains(last_page, "data-listing-end")
+        self.assertContains(last_page, "seen every listing")
 
     def test_browse_count_does_not_join_likes(self):
         with CaptureQueriesContext(connection) as queries:

@@ -1,0 +1,24 @@
+{% load i18n %}
+{% comment %}
+  Browse's stand-in for the numbered page links.
+
+  One real link to the next page sits inside `[data-listing-sentinel]`.
+  `static/js/browse-scroll.js` follows it when it comes near the bottom of the
+  window and appends the page it returns, so the list reads as one continuous
+  scroll; without JavaScript the same link pages the old way. The status line
+  is the live region that reports each load. The link is built with
+  `{% querystring %}`, so it keeps every filter and only moves `page`.
+{% endcomment %}
+{% if page_obj.has_next %}
+  <div class="mt-8 flex flex-col items-center gap-2" data-listing-sentinel>
+    <a
+      href="{% querystring page=page_obj.next_page_number %}"
+      class="rounded-full border border-mist bg-paper px-5 py-2 text-sm font-medium text-ink transition hover:bg-mist"
+    >{% translate "Load more listings" %}</a>
+    <p class="text-xs text-mute" role="status" data-listing-status></p>
+  </div>
+{% else %}
+  <p class="mt-8 text-center text-sm text-mute" data-listing-end>
+    {% translate "You've seen every listing." %}
+  </p>
+{% endif %}

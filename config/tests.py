@@ -31,6 +31,7 @@ from config.database import (
     database_config,
     direct_database_config,
     encode_url_password,
+    is_supabase_database_url,
     uses_transaction_pooler,
 )
 from config.storage import supabase_storage_options
@@ -523,6 +524,38 @@ class DatabaseConfigTests(SimpleTestCase):
                 "aws-0-ap-southeast-1.pooler.supabase.com:5432/postgres"
             )
         )
+
+
+class SupabaseDatabaseUrlTests(SimpleTestCase):
+    def test_supabase_hosts_are_recognised(self):
+        self.assertTrue(is_supabase_database_url(POOLER_URL))
+        self.assertTrue(is_supabase_database_url(DIRECT_URL))
+        self.assertTrue(
+            is_supabase_database_url(
+                "postgresql://postgres:secret@db.abcdefghijklmno.supabase.co:5432/postgres"
+            )
+        )
+
+    def test_a_lookalike_host_is_not_supabase(self):
+        self.assertFalse(
+            is_supabase_database_url(
+                "postgresql://postgres:secret@supabase.com.example/db"
+            )
+        )
+        self.assertFalse(
+            is_supabase_database_url("postgresql://postgres:secret@notsupabase.com/db")
+        )
+
+    def test_the_vendor_name_in_the_password_does_not_count(self):
+        self.assertFalse(
+            is_supabase_database_url(
+                "postgresql://postgres:supabase.com@db.example.com/postgres"
+            )
+        )
+
+    def test_sqlite_and_empty_urls_are_not_supabase(self):
+        self.assertFalse(is_supabase_database_url("sqlite:///db.sqlite3"))
+        self.assertFalse(is_supabase_database_url(""))
 
 
 class DirectDatabaseConfigTests(SimpleTestCase):
@@ -1202,3 +1235,32 @@ class FilipinoCatalogTests(TestCase):
                 translation.gettext("No reports for this farmer yet."),
                 "Wala pang ulat para sa magsasakang ito.",
             )
+
+
+class TemplateCommentTests(SimpleTestCase):
+    """A `{# ... #}` comment is single-line; a wrapped one prints as text.
+
+    Django only strips the marker when the closing `#}` is on the same line,
+    so a comment spread over two lines lands in the page. The check reads the
+    templates rather than one page, because the mistake is easy to repeat in
+    any of them.
+    """
+
+    def test_no_template_comment_spans_lines(self):
+        templates = Path(settings.BASE_DIR) / "templates"
+        offenders = []
+
+        for path in sorted(templates.rglob("*.html")):
+            for number, line in enumerate(
+                path.read_text(encoding="utf-8").splitlines(), 1
+            ):
+                start = line.find("{#")
+                if start != -1 and line.find("#}", start) == -1:
+                    offenders.append(f"{path.relative_to(templates)}:{number}")
+
+        self.assertEqual(
+            offenders,
+            [],
+            "these lines open a {# comment that does not close on the line; "
+            "use {% comment %} ... {% endcomment %} instead",
+        )

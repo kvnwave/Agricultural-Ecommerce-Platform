@@ -19,7 +19,7 @@ from django.utils.csp import CSP
 from PIL import Image
 
 from config.channels import channel_layer_settings
-from config.database import database_config
+from config.database import database_config, is_supabase_database_url
 from config.env import env_bool, load_env_file
 from config.storage import supabase_storage_options
 
@@ -137,6 +137,9 @@ INSTALLED_APPS = [
     # apps' models and owns none of its own.
     'staffpanel',
     "auditlog",
+    # The Filipino catalog is edited in the browser by a native speaker.
+    # Staff-only, mounted under the admin path; it ships no models.
+    'rosetta',
 ]
 
 # Django cannot change the user model after auth tables exist, so this must be
@@ -379,9 +382,7 @@ DATABASES = {
 # browsing. Writes are therefore refused in that combination unless they are
 # enabled deliberately with LOCAL_DB_WRITES=1. SQLite development and any
 # DEBUG=False deployment are untouched.
-REMOTE_DATABASE = "sqlite" not in DATABASE_URL and (
-    "supabase.co" in DATABASE_URL or "supabase.com" in DATABASE_URL
-)
+REMOTE_DATABASE = is_supabase_database_url(DATABASE_URL)
 LOCAL_DB_WRITES = env_bool("LOCAL_DB_WRITES")
 LOCAL_READ_ONLY = DEBUG and REMOTE_DATABASE and not LOCAL_DB_WRITES
 
@@ -447,6 +448,19 @@ LANGUAGES = [
 ]
 
 LOCALE_PATHS = [BASE_DIR / 'locale']
+
+# Rosetta writes locale/fil/LC_MESSAGES/django.po straight from the browser, so
+# the wording can be fixed by someone who speaks Filipino without git or
+# gettext. It is staff-gated and lives under the admin path (see config/urls.py).
+ROSETTA_LANGUAGES = [('fil', 'Filipino')]
+ROSETTA_MAIN_LANGUAGE = 'en'
+ROSETTA_SHOW_AT_ADMIN_PANEL = True
+# Staff accounts edit the catalog; rosetta's own default asks for a superuser,
+# which no one here is.
+ROSETTA_ACCESS_CONTROL_FUNCTION = 'config.permissions.can_edit_translations'
+# The development machines have no gettext, so compiling the catalog stays with
+# scripts/compile_po.py rather than rosetta shelling out to msgfmt.
+ROSETTA_AUTO_COMPILE = False
 
 TIME_ZONE = 'Asia/Manila'
 

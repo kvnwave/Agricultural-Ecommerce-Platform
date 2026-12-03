@@ -1,9 +1,10 @@
 # Filipino translation catalog.
-
 # Source language: English. Compile with scripts/compile_po.py.
-
 msgid ""
-msgstr "Content-Type: text/plain; charset=UTF-8\nLanguage: fil\n"
+msgstr ""
+"Language: fil\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
 msgid "Account"
 msgstr "Account"
@@ -254,8 +255,12 @@ msgstr "Mga kasunduan"
 msgid "Farmer report"
 msgstr "Ulat ng magsasaka"
 
-msgid "Figures are a snapshot taken when Generate is pressed; later edits never restate"
-msgstr "Ang mga numero ay larawan sa sandaling pindutin ang Generate; hindi na ito mababago ng mga susunod na edit"
+msgid ""
+"Figures are a snapshot taken when Generate is pressed; later edits never "
+"restate"
+msgstr ""
+"Ang mga numero ay larawan sa sandaling pindutin ang Generate; hindi na ito "
+"mababago ng mga susunod na edit"
 
 msgid "From"
 msgstr "Mula"
@@ -289,3 +294,407 @@ msgstr "Pinagmulan"
 
 msgid "To"
 msgstr "Hanggang"
+
+msgid "Remove save"
+msgstr "Alisin ang save"
+
+msgid "Save listing"
+msgstr "I-save ang listing"
+
+msgid "Copy link"
+msgstr "Kopyahin ang link"
+
+msgid "Report listing"
+msgstr "I-report ang listing"
+
+msgid "More options for %(title)s"
+msgstr "Higit pang opsyon para sa %(title)s"
+
+msgid "♥ Saved"
+msgstr "♥ Naka-save"
+
+msgid "♡ Save"
+msgstr "♡ I-save"
+
+msgid "%(count)s save"
+msgid_plural "%(count)s saves"
+msgstr[0] "%(count)s save"
+msgstr[1] "%(count)s save"
+
+msgid "Sold out"
+msgstr "Ubos na"
+
+msgid "Free"
+msgstr "Libre"
+
+msgid "Location not set"
+msgstr "Walang lokasyon"
+
+msgid "Save %(title)s"
+msgstr "I-save ang %(title)s"
+
+msgid "Browse:"
+msgstr "Tingnan:"
+
+msgid "Save this search"
+msgstr "I-save ang paghahanap na ito"
+
+msgid "No exact matches. Try a different spelling."
+msgstr "Walang eksaktong tugma. Subukan ang ibang baybay."
+
+msgid "No listings match your search."
+msgstr "Walang listing na tumutugma sa paghahanap mo."
+
+msgid "No produce listed yet. Check back soon."
+msgstr "Wala pang nakalistang produkto. Bumalik ka mamaya."
+
+msgid "← Back to listings"
+msgstr "← Bumalik sa mga listing"
+
+msgid "Listing photos"
+msgstr "Mga larawan ng listing"
+
+msgid "No photo yet"
+msgstr "Wala pang larawan"
+
+msgid "View photo at full size"
+msgstr "Tingnan ang larawan sa buong laki"
+
+msgid "Market reference"
+msgstr "Sanggunian sa palengke"
+
+msgid "Outdated — not updated today"
+msgstr "Luma na — hindi na-update ngayon"
+
+msgid "Price history"
+msgstr "Kasaysayan ng presyo"
+
+msgid "Bulk orders welcome"
+msgstr "Tumatanggap ng bultong order"
+
+msgid "Note from the farmer"
+msgstr "Paalala mula sa magsasaka"
+
+msgid "Description"
+msgstr "Paglalarawan"
+
+msgid "Getting your order"
+msgstr "Paano makukuha ang order"
+
+msgid "Pickup"
+msgstr "Pickup"
+
+msgid "Contact the farmer to arrange pickup."
+msgstr "Makipag-ugnayan sa magsasaka para sa pickup."
+
+msgid "Direct to market"
+msgstr "Direkta sa palengke"
+
+msgid "Delivery"
+msgstr "Delivery"
+
+msgid "You arrange the drop-off with the farmer in chat once you agree."
+msgstr ""
+"Pag-uusapan ninyo ng magsasaka sa chat ang paghahatid kapag nagkasundo na."
+
+msgid "Message seller"
+msgstr "I-message ang nagbebenta"
+
+msgid "Make an offer"
+msgstr "Mag-alok ng presyo"
+
+msgid "Log in to message the seller"
+msgstr "Mag-log in para i-message ang nagbebenta"
+
+msgid "Log in to make an offer"
+msgstr "Mag-log in para mag-alok"
+
+msgid "Log in to save this listing"
+msgstr "Mag-log in para i-save ang listing na ito"
+
+msgid "Edit listing"
+msgstr "I-edit ang listing"
+
+msgid "Delete"
+msgstr "Burahin"
+
+msgid "Report this listing"
+msgstr "I-report ang listing na ito"
+
+msgid "View photo %(number)s at full size"
+msgstr "Tingnan ang larawan %(number)s sa buong laki"
+
+msgid ""
+"%(count)s listings · Source: active paid listings on this marketplace · "
+"recorded %(date)s"
+msgstr ""
+"%(count)s listing · Pinagmulan: mga aktibong bayad na listing sa marketplace"
+" na ito · naitala %(date)s"
+
+msgid ""
+"Not enough recent prices yet: fewer than %(count)s active paid listings for "
+"this commodity. No market reference is published."
+msgstr ""
+"Kulang pa ang mga bagong presyo: mas kaunti sa %(count)s aktibong bayad na "
+"listing para sa produktong ito. Walang naipalathalang sanggunian sa "
+"palengke."
+
+msgid "Stock %(quantity)s %(unit)s"
+msgstr "Stock %(quantity)s %(unit)s"
+
+msgid "Available from %(date)s"
+msgstr "Available simula %(date)s"
+
+msgid "Your listing is currently %(status)s."
+msgstr "Kasalukuyang %(status)s ang listing mo."
+
+msgid "No reviews yet"
+msgstr "Wala pang review"
+
+msgid "Following"
+msgstr "Sinusundan"
+
+msgid "Follow"
+msgstr "Sundan"
+
+msgid "Log in to follow"
+msgstr "Mag-log in para sundan"
+
+msgid "Edit profile"
+msgstr "I-edit ang profile"
+
+msgid "Next change: %(date)s"
+msgstr "Susunod na pagbabago: %(date)s"
+
+msgid "%(rating)s · %(count)s review"
+msgid_plural "%(rating)s · %(count)s reviews"
+msgstr[0] "%(rating)s · %(count)s review"
+msgstr[1] "%(rating)s · %(count)s review"
+
+msgid "No %(role)s reviews yet"
+msgstr "Wala pang review bilang %(role)s"
+
+msgid "Joined %(date)s"
+msgstr "Sumali noong %(date)s"
+
+msgid "%(count)s follower"
+msgid_plural "%(count)s followers"
+msgstr[0] "%(count)s follower"
+msgstr[1] "%(count)s follower"
+
+msgid "+ Sell produce"
+msgstr "+ Magbenta ng produkto"
+
+msgid "You have not posted any listings yet."
+msgstr "Wala ka pang naipost na listing."
+
+msgid "This seller has no listings right now."
+msgstr "Walang listing ang nagbebenta ngayon."
+
+msgid "%(count)s listing"
+msgid_plural "%(count)s listings"
+msgstr[0] "%(count)s listing"
+msgstr[1] "%(count)s listing"
+
+msgid "%(count)s product"
+msgid_plural "%(count)s products"
+msgstr[0] "%(count)s produkto"
+msgstr[1] "%(count)s produkto"
+
+msgid "Profile sections"
+msgstr "Mga seksyon ng profile"
+
+msgid "About"
+msgstr "Tungkol"
+
+msgid "Orders"
+msgstr "Mga order"
+
+msgid "Settings"
+msgstr "Mga setting"
+
+msgid "Not shared"
+msgstr "Hindi ibinahagi"
+
+msgid "Location"
+msgstr "Lokasyon"
+
+msgid "Rating"
+msgstr "Rating"
+
+msgid "Account type"
+msgstr "Uri ng account"
+
+msgid "Your listings"
+msgstr "Mga listing mo"
+
+msgid "This is what buyers see when they open your profile."
+msgstr "Ito ang nakikita ng mga mamimili kapag binuksan nila ang profile mo."
+
+msgid "Edit your profile"
+msgstr "I-edit ang profile mo"
+
+msgid "About %(name)s"
+msgstr "Tungkol kay %(name)s"
+
+msgid "%(rating)s ★ · %(count)s review"
+msgid_plural "%(rating)s ★ · %(count)s reviews"
+msgstr[0] "%(rating)s ★ · %(count)s review"
+msgstr[1] "%(rating)s ★ · %(count)s review"
+
+msgid "Review roles"
+msgstr "Mga papel sa review"
+
+msgid "Review pages"
+msgstr "Mga pahina ng review"
+
+msgid "Previous"
+msgstr "Nakaraan"
+
+msgid "Next"
+msgstr "Susunod"
+
+msgid "You have not received any reviews yet."
+msgstr "Wala ka pang natatanggap na review."
+
+msgid "This seller has no reviews yet."
+msgstr "Wala pang review ang nagbebenta."
+
+msgid "A review opens once an offer is accepted."
+msgstr "Magbubukas ang review kapag may naipasang alok."
+
+msgid "Page %(number)s of %(total)s"
+msgstr "Pahina %(number)s ng %(total)s"
+
+msgid "No %(role)s reviews yet."
+msgstr "Wala pang review bilang %(role)s."
+
+msgid "Completed and semi-completed deals count toward what you spent."
+msgstr ""
+"Ang mga natapos at kalahating natapos na transaksyon ang binibilang sa "
+"ginastos mo."
+
+msgid "Spent"
+msgstr "Ginastos"
+
+msgid "Completed"
+msgstr "Natapos"
+
+msgid "Semi-completed"
+msgstr "Kalahating natapos"
+
+msgid "In progress"
+msgstr "Kasalukuyan"
+
+msgid "Order pages"
+msgstr "Mga pahina ng order"
+
+msgid ""
+"No orders yet. Agree a price with a farmer in a conversation and the deal "
+"appears here."
+msgstr ""
+"Wala pang order. Magkasundo sa presyo sa usapan at lalabas dito ang "
+"transaksyon."
+
+msgid "%(count)s order"
+msgid_plural "%(count)s orders"
+msgstr[0] "%(count)s order"
+msgstr[1] "%(count)s order"
+
+msgid "%(quantity)s %(unit)s at ₱%(price)s"
+msgstr "%(quantity)s %(unit)s sa ₱%(price)s"
+
+msgid "Completed and semi-completed deals count toward your income."
+msgstr ""
+"Ang mga natapos at kalahating natapos na transaksyon ang binibilang sa "
+"kinita mo."
+
+msgid "Income"
+msgstr "Kinita"
+
+msgid "Sales pages"
+msgstr "Mga pahina ng benta"
+
+msgid ""
+"No sales yet. When you accept an offer in a conversation, the deal appears "
+"here."
+msgstr ""
+"Wala pang benta. Kapag tinanggap mo ang alok sa usapan, lalabas dito ang "
+"transaksyon."
+
+msgid "%(count)s sale"
+msgid_plural "%(count)s sales"
+msgstr[0] "%(count)s benta"
+msgstr[1] "%(count)s benta"
+
+msgid ""
+"This listing accepts bulk orders, so the inquiry may be a large transaction"
+msgstr ""
+"Tumatanggap ng bultong order ang listing na ito, kaya maaaring malaking "
+"transaksyon ang tanong"
+
+msgid "Bulk order"
+msgstr "Bultong order"
+
+msgid "No conversations yet."
+msgstr "Wala pang usapan."
+
+msgid "%(count)s new"
+msgstr "%(count)s bago"
+
+msgid "← All messages"
+msgstr "← Lahat ng mensahe"
+
+msgid "View listing"
+msgstr "Tingnan ang listing"
+
+msgid "Listing removed"
+msgstr "Tinanggal ang listing"
+
+msgid "Conversation"
+msgstr "Usapan"
+
+msgid "Load older messages"
+msgstr "I-load ang lumang mensahe"
+
+msgid "Message"
+msgstr "Mensahe"
+
+msgid "Write a message"
+msgstr "Sumulat ng mensahe"
+
+msgid "Send"
+msgstr "Ipadala"
+
+msgid ""
+"Keep personal contact details out of chat until you agree on a meet-up."
+msgstr ""
+"Huwag munang ilagay ang personal na contact sa chat hanggang magkasundo sa "
+"tagpuan."
+
+msgid "%(title)s · Messages"
+msgstr "%(title)s · Mga mensahe"
+
+msgid "With %(name)s"
+msgstr "Kausap si %(name)s"
+
+msgid "%(rating)s ★ (%(count)s) as a %(role)s"
+msgstr "%(rating)s ★ (%(count)s) bilang %(role)s"
+
+msgid ""
+"No notifications yet. Messages from buyers and farmers will appear here."
+msgstr ""
+"Wala pang notification. Lilitaw dito ang mga mensahe mula sa mamimili at "
+"magsasaka."
+
+msgid "%(count)s total"
+msgstr "%(count)s kabuuan"
+
+msgid "Listing pages"
+msgstr "Mga pahina ng listing"
+
+msgid "Load more listings"
+msgstr "I-load ang iba pang listing"
+
+msgid "You've seen every listing."
+msgstr "Nakita mo na ang lahat ng listing."

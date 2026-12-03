@@ -101,7 +101,7 @@
             Manage two-factor authentication
           </a>
         {% else %}
-          <a href="{% url 'mfa_activate_totp' %}" class="shrink-0 rounded-xl bg-leaf px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-deep">
+          <a href="{% url 'mfa_activate_totp' %}" class="shrink-0 rounded-xl bg-leaf-solid px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-solid-hover">
             Set up two-factor authentication
           </a>
         {% endif %}
@@ -116,7 +116,10 @@
         {% if provider.id == "google" %}
           <div class="flex flex-wrap items-start justify-between gap-3 border-t border-mist pt-4">
             <div class="min-w-0">
-              <h3 class="text-sm font-semibold text-ink">Google account</h3>
+              <h3 class="flex items-center gap-2 text-sm font-semibold text-ink">
+                {% include 'partials/google_icon.html' %}
+                Google account
+              </h3>
               <p class="mt-0.5 text-sm text-ink/70">
                 {% if google_connected %}
                   Connected. You can sign in with Google as well as your email.

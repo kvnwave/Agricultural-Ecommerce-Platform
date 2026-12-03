@@ -1,3 +1,4 @@
+{% load i18n %}
 {% comment %}
   The profile's Orders panel. A buyer always has it; a farmer keeps it when
   the account has purchases, because a role change must not hide them.
@@ -6,26 +7,26 @@
 <section class="mt-6{% if tab != 'orders' %} hidden{% endif %}">
   <div class="flex flex-wrap items-baseline justify-between gap-2">
     <h2 class="text-h5 font-semibold text-ink">
-      {{ order_page_obj.paginator.count }} order{{ order_page_obj.paginator.count|pluralize }}
+      {% blocktranslate count count=order_page_obj.paginator.count %}{{ count }} order{% plural %}{{ count }} orders{% endblocktranslate %}
     </h2>
-    <p class="text-xs text-mute">Completed and semi-completed deals count toward what you spent.</p>
+    <p class="text-xs text-mute">{% translate "Completed and semi-completed deals count toward what you spent." %}</p>
   </div>
 
   <dl class="mt-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
     <div class="rounded-2xl border border-mist bg-paper p-4 shadow-sm">
-      <dt class="text-xs font-medium text-mute">Spent</dt>
+      <dt class="text-xs font-medium text-mute">{% translate "Spent" %}</dt>
       <dd class="mt-1 text-h4 font-semibold text-ink">₱{{ spent|floatformat:2 }}</dd>
     </div>
     <div class="rounded-2xl border border-mist bg-paper p-4 shadow-sm">
-      <dt class="text-xs font-medium text-mute">Completed</dt>
+      <dt class="text-xs font-medium text-mute">{% translate "Completed" %}</dt>
       <dd class="mt-1 text-h4 font-semibold text-ink">{{ completed_count }}</dd>
     </div>
     <div class="rounded-2xl border border-mist bg-paper p-4 shadow-sm">
-      <dt class="text-xs font-medium text-mute">Semi-completed</dt>
+      <dt class="text-xs font-medium text-mute">{% translate "Semi-completed" %}</dt>
       <dd class="mt-1 text-h4 font-semibold text-ink">{{ semi_completed_count }}</dd>
     </div>
     <div class="rounded-2xl border border-mist bg-paper p-4 shadow-sm">
-      <dt class="text-xs font-medium text-mute">In progress</dt>
+      <dt class="text-xs font-medium text-mute">{% translate "In progress" %}</dt>
       <dd class="mt-1 text-h4 font-semibold text-ink">{{ agreed_count }}</dd>
     </div>
   </dl>
@@ -50,7 +51,7 @@
             <div class="text-right">
               <p class="text-sm font-semibold text-ink">₱{{ order.total|floatformat:2 }}</p>
               <p class="mt-0.5 text-xs text-mute">
-                {{ order.quantity|floatformat:"-2" }} {{ order.unit }} at ₱{{ order.unit_price|floatformat:2 }}
+                {% blocktranslate with quantity=order.quantity|floatformat:"-2" unit=order.unit price=order.unit_price|floatformat:2 %}{{ quantity }} {{ unit }} at ₱{{ price }}{% endblocktranslate %}
               </p>
             </div>
           </div>
@@ -64,21 +65,21 @@
     </ul>
 
     {% if order_page_obj.paginator.num_pages > 1 %}
-      <nav class="mt-6 flex flex-wrap items-center justify-center gap-2 text-sm" aria-label="Order pages">
+      <nav class="mt-6 flex flex-wrap items-center justify-center gap-2 text-sm" aria-label="{% translate 'Order pages' %}">
         {% if order_page_obj.has_previous %}
-          <a href="{% querystring page=order_page_obj.previous_page_number %}" class="rounded-lg border border-mist bg-paper px-3 py-1.5 text-ink transition hover:bg-mist">Previous</a>
+          <a href="{% querystring page=order_page_obj.previous_page_number %}" class="rounded-lg border border-mist bg-paper px-3 py-1.5 text-ink transition hover:bg-mist">{% translate "Previous" %}</a>
         {% endif %}
-        <span class="rounded-lg bg-leaf px-3 py-1.5 font-medium text-white" aria-current="page">
-          Page {{ order_page_obj.number }} of {{ order_page_obj.paginator.num_pages }}
+        <span class="rounded-lg bg-leaf-solid px-3 py-1.5 font-medium text-white" aria-current="page">
+          {% blocktranslate with number=order_page_obj.number total=order_page_obj.paginator.num_pages %}Page {{ number }} of {{ total }}{% endblocktranslate %}
         </span>
         {% if order_page_obj.has_next %}
-          <a href="{% querystring page=order_page_obj.next_page_number %}" class="rounded-lg border border-mist bg-paper px-3 py-1.5 text-ink transition hover:bg-mist">Next</a>
+          <a href="{% querystring page=order_page_obj.next_page_number %}" class="rounded-lg border border-mist bg-paper px-3 py-1.5 text-ink transition hover:bg-mist">{% translate "Next" %}</a>
         {% endif %}
       </nav>
     {% endif %}
   {% else %}
     <p class="mt-4 rounded-2xl border border-dashed border-mist bg-paper px-4 py-8 text-center text-sm text-mute">
-      No orders yet. Agree a price with a farmer in a conversation and the deal appears here.
+      {% translate "No orders yet. Agree a price with a farmer in a conversation and the deal appears here." %}
     </p>
   {% endif %}
 </section>

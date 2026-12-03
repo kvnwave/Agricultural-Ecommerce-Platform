@@ -1,0 +1,69 @@
+{% load i18n %}
+{% comment %}
+  The listing card's More options menu, shared by both cards.
+
+  A <details> disclosure, so it opens without JavaScript. `static/js/card-menu.js`
+  closes it on Escape or a click outside and turns the copy item into a
+  clipboard write. The save item is a normal POST with the state it wants, so
+  the reload re-renders the menu and the cover heart from the same server
+  state; `listing_like_toggle` already refuses a farmer's own listing.
+
+  The owner card includes this too. For the listing's own farmer the save and
+  report items disappear, leaving only Copy link.
+{% endcomment %}
+<details class="card-menu relative h-8 w-8 shrink-0">
+  <summary
+    aria-label="{% blocktranslate with title=listing.title %}More options for {{ title }}{% endblocktranslate %}"
+    class="inline-flex h-8 w-8 cursor-pointer list-none items-center justify-center rounded-full bg-black/30 text-white backdrop-blur-sm transition hover:bg-black/50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white [&::-webkit-details-marker]:hidden"
+  >
+    <svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 24 24" fill="currentColor">
+      <circle cx="12" cy="5" r="1.75"/>
+      <circle cx="12" cy="12" r="1.75"/>
+      <circle cx="12" cy="19" r="1.75"/>
+    </svg>
+  </summary>
+  {% comment %}
+    The panel hangs from the button at every width, right-aligned and with a
+    small gap. The narrow phone width keeps it inside the viewport.
+  {% endcomment %}
+  <div class="absolute right-0 top-full z-30 mt-2 w-32 overflow-hidden rounded-xl border border-mist bg-paper py-1 text-sm text-ink shadow-lg sm:w-44">
+    <ul>
+      {% if user.is_authenticated %}
+        {% if user.pk != listing.farmer_id %}
+          <li>
+            <form method="post" action="{% url 'listing_like_toggle' listing.public_id %}">
+              {% csrf_token %}
+              <input type="hidden" name="next" value="{{ request.get_full_path }}">
+              <input type="hidden" name="liked" value="{% if listing.is_liked %}0{% else %}1{% endif %}">
+              <button type="submit"
+                      class="block w-full px-3 py-2 text-left hover:bg-mist focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+                {% if listing.is_liked %}{% translate "Remove save" %}{% else %}{% translate "Save listing" %}{% endif %}
+              </button>
+            </form>
+          </li>
+        {% endif %}
+      {% else %}
+        <li>
+          <a href="{% url 'account_login' %}?next={% url 'listing_detail' listing.public_id %}"
+             class="block px-3 py-2 hover:bg-mist focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+            {% translate "Save listing" %}
+          </a>
+        </li>
+      {% endif %}
+      <li>
+        <button type="button" data-copy-link="{% url 'listing_detail' listing.public_id %}"
+                class="block w-full px-3 py-2 text-left hover:bg-mist focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+          <span data-copy-label>{% translate "Copy link" %}</span>
+        </button>
+      </li>
+      {% if user.is_authenticated and user.pk != listing.farmer_id %}
+        <li>
+          <a href="{% url 'report_create' %}?listing={{ listing.public_id }}"
+             class="block px-3 py-2 text-red-600 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600">
+            {% translate "Report listing" %}
+          </a>
+        </li>
+      {% endif %}
+    </ul>
+  </div>
+</details>

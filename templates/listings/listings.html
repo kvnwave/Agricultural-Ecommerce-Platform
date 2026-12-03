@@ -1,13 +1,17 @@
 {% extends 'base.html' %}
-{% load i18n %}
+{% load static i18n %}
 {% block title %}{% translate "Browse produce" %}{% endblock %}
 
 {% block content %}
   <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 py-8">
-    <h1 class="text-h3 font-semibold text-ink">Browse produce</h1>
+    <h1 class="text-h3 font-semibold text-ink">{% translate "Browse produce" %}</h1>
 
     <div id="listing-results">
       {% include 'listings/_results.html' %}
     </div>
   </main>
+{% endblock %}
+
+{% block extra_body %}
+  <script src="{% static 'js/browse-scroll.js' %}?v={{ scroll_js_version }}" defer></script>
 {% endblock %}

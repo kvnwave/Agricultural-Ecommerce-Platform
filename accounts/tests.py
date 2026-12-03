@@ -1570,6 +1570,73 @@ class BaseNavigationTests(TestCase):
         self.assertContains(response, "Log out")
 
 
+class LanguageSwitchPlacementTests(TestCase):
+    """The switch belongs at the footer, not in the header nav."""
+
+    def test_marketplace_shell_puts_the_switch_in_the_footer(self):
+        response = self.client.get(reverse("listings"))
+
+        html = response.content.decode()
+        nav = html.split("<nav", 1)[1].split("</nav>", 1)[0]
+        footer = html.split("<footer", 1)[1].split("</footer>", 1)[0]
+
+        self.assertEqual(html.count(reverse("set_language")), 1)
+        self.assertNotIn(reverse("set_language"), nav)
+        self.assertIn(reverse("set_language"), footer)
+
+    def test_auth_shell_renders_a_single_switch(self):
+        response = self.client.get(reverse("account_login"))
+
+        html = response.content.decode()
+
+        self.assertEqual(html.count(reverse("set_language")), 1)
+
+    def test_auth_shell_puts_the_switch_in_the_page_footer(self):
+        response = self.client.get(reverse("account_login"))
+
+        html = response.content.decode()
+        before_footer = html.split('class="auth-page-footer"', 1)[0]
+        footer = html.split('class="auth-page-footer"', 1)[1].split(
+            "</footer>", 1
+        )[0]
+
+        self.assertNotIn(reverse("set_language"), before_footer)
+        self.assertIn(reverse("set_language"), footer)
+
+    def test_footer_links_the_privacy_and_security_notices(self):
+        response = self.client.get(reverse("listings"))
+
+        html = response.content.decode()
+        footer = html.split("<footer", 1)[1].split("</footer>", 1)[0]
+
+        self.assertIn(">Privacy<", footer)
+        self.assertIn(">Security<", footer)
+        self.assertIn(
+            'href="{}#security"'.format(reverse("privacy_notice")), footer
+        )
+
+    def test_the_switch_names_the_other_language_in_its_own_word(self):
+        self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = "fil"
+
+        response = self.client.get(reverse("listings"))
+        html = response.content.decode()
+        footer = html.split("<footer", 1)[1].split("</footer>", 1)[0]
+
+        # "English" is the language's own name, not a word to translate into
+        # the language the page happens to be in.
+        self.assertIn("English", footer)
+        self.assertNotIn("Ingles", footer)
+
+    def test_language_switch_is_a_green_pill(self):
+        response = self.client.get(reverse("listings"))
+
+        html = response.content.decode()
+        footer = html.split("<footer", 1)[1].split("</footer>", 1)[0]
+
+        self.assertIn("bg-leaf", footer)
+        self.assertIn("text-white", footer)
+
+
 class TwoFactorTests(TestCase):
     password = "temporary-pass-1"
 
@@ -1918,6 +1985,23 @@ class SecurityDialogTests(TestCase):
         # One verified address leaves nothing to submit in the email dialog.
         email = self.client.get(reverse("security_email"), headers=self.htmx())
         self.assertNotContains(email, "<form")
+
+    @override_settings(
+        SOCIALACCOUNT_PROVIDERS={
+            "google": {"APP": {"client_id": "test", "secret": "test"}}
+        }
+    )
+    def test_the_google_mark_names_the_google_account(self):
+        SocialAccount.objects.create(
+            user=self.user, provider="google", uid="google-1", extra_data={}
+        )
+
+        settings_tab = self.client.get(reverse("profile"), {"tab": "settings"})
+        dialog = self.client.get(reverse("security_google"), headers=self.htmx())
+
+        self.assertContains(settings_tab, "Google account")
+        self.assertContains(settings_tab, "#4285F4")
+        self.assertContains(dialog, "#4285F4")
 
     def test_google_dialog_lists_the_connected_account(self):
         SocialAccount.objects.create(
@@ -2853,6 +2937,18 @@ class PrivacyNoticeTests(TestCase):
         self.assertContains(response, reverse("privacy_notice"))
         self.assertContains(response, "privacy notice")
 
+    def test_the_notice_explains_how_the_account_is_protected(self):
+        response = self.client.get(reverse("privacy_notice"))
+
+        self.assertContains(response, 'id="security"')
+        for phrase in (
+            "lock it for 15 minutes",
+            "two-factor authenticator",
+            "HTTPS",
+        ):
+            with self.subTest(phrase=phrase):
+                self.assertContains(response, phrase)
+
 
 class DeleteAccountTests(TestCase):
     """Deleting hides the person and keeps the deal readable."""
@@ -3188,3 +3284,73 @@ class AuthLoggingTests(TestCase):
         self.assertIn("ip=10.9.8.7", logs.output[0])
         self.assertNotIn(self.user.email, logs.output[0])
         self.assertNotIn(self.user.username, logs.output[0])
+
+
+class PackagedAllauthPageTests(TestCase):
+    """allauth's own screens wear the marketplace markup, not bare HTML."""
+
+    def setUp(self):
+        self.user = User.objects.create_user(
+            "buyer", email="buyer@example.com", password="temporary-pass-1"
+        )
+        EmailAddress.objects.create(
+            user=self.user, email=self.user.email, verified=True, primary=True
+        )
+        self.client.force_login(self.user)
+
+    def test_the_email_page_renders_in_marketplace_markup(self):
+        response = self.client.get(reverse("account_email"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'class="allauth-h1"')
+        self.assertContains(response, 'class="allauth-form"')
+        self.assertContains(response, "allauth-button")
+
+    def test_the_password_page_renders_in_marketplace_markup(self):
+        response = self.client.get(reverse("account_change_password"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'class="allauth-field"')
+        self.assertContains(response, "allauth-button")
+
+    def test_the_mfa_page_renders_as_cards(self):
+        response = self.client.get(reverse("mfa_index"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "allauth-panel")
+
+
+class TranslationEditorTests(TestCase):
+    """The Filipino catalog is edited in the browser, by staff only."""
+
+    def setUp(self):
+        self.staff = User.objects.create_user(
+            "translator",
+            email="translator@example.com",
+            password="temporary-pass-1",
+            is_staff=True,
+        )
+        self.buyer = User.objects.create_user(
+            "browser", email="browser@example.com", password="temporary-pass-1"
+        )
+
+    def catalog_url(self):
+        # Built from the route name: the admin path changes with settings.
+        return reverse("rosetta-file-list", kwargs={"po_filter": "project"})
+
+    @override_settings(STAFF_MFA_REQUIRED=False)
+    def test_a_staff_account_opens_the_catalog(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(self.catalog_url())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "django.po")
+
+    def test_a_buyer_is_sent_to_the_login_page(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(self.catalog_url())
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/accounts/login/", response["Location"])
