@@ -1,0 +1,20 @@
+{% comment %}
+  The 48px tile beside a parent category: its photograph, or the monogram the
+  index drew before photographs existed. Expects `category`. The picture is
+  decorative — the row's name carries the meaning — so it has an empty alt.
+{% endcomment %}
+{% if category.icon %}
+  <img src="{{ category.icon.url }}"
+       alt=""
+       width="48"
+       height="48"
+       loading="lazy"
+       data-category-icon="photo"
+       class="h-12 w-12 shrink-0 rounded-2xl bg-mist object-cover">
+{% else %}
+  <span aria-hidden="true"
+        data-category-icon="monogram"
+        class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-ink/60 text-base font-semibold text-paper">
+    {{ category.name|slice:":1" }}
+  </span>
+{% endif %}

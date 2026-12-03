@@ -33,6 +33,17 @@ def generate_category_id():
     return secrets.token_urlsafe(CATEGORY_ID_BYTES)
 
 
+def category_icon_upload_path(instance, filename):
+    """Store a category photo under its slug with a random name.
+
+    The random name means replacing a photo never writes over the object the
+    old row pointed at, which a storage backend may still be serving.
+    """
+
+    suffix = Path(filename).suffix.lower() or ".jpg"
+    return f"categories/{instance.slug or 'category'}/{uuid.uuid4().hex}{suffix}"
+
+
 class Category(models.Model):
     """Produce type used to group listings and compare prices.
 
@@ -58,6 +69,11 @@ class Category(models.Model):
         null=True,
         blank=True,
     )
+    # The tile on the category index: a photograph of this kind of produce.
+    # Only parents carry one; a subcategory row shows a dot instead. It goes
+    # through the configured media backend, so a configured deployment serves
+    # it from Supabase Storage and a bare clone from `media/`.
+    icon = models.ImageField(upload_to=category_icon_upload_path, blank=True)
 
     class Meta:
         ordering = ["name"]

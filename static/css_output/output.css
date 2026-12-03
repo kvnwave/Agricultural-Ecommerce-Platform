@@ -455,6 +455,9 @@
   .aspect-\[4\/3\] {
     aspect-ratio: 4/3;
   }
+  .h-1 {
+    height: var(--spacing);
+  }
   .h-3 {
     height: calc(var(--spacing) * 3);
   }
@@ -517,6 +520,9 @@
   }
   .min-h-screen {
     min-height: 100vh;
+  }
+  .w-1 {
+    width: var(--spacing);
   }
   .w-3 {
     width: calc(var(--spacing) * 3);
@@ -950,6 +956,9 @@
     @supports (color: color-mix(in lab, red, red)) {
       background-color: color-mix(in oklab, var(--color-mist) 60%, transparent);
     }
+  }
+  .bg-mute {
+    background-color: var(--color-mute);
   }
   .bg-page {
     background-color: var(--color-page);

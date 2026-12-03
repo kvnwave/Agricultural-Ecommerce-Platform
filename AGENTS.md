@@ -182,6 +182,8 @@ Use `python manage.py createsuperuser` for staff access.
 | `listings/data/public_markets.csv.gz` | OpenStreetMap public markets, loaded by `import_public_markets` |
 | `listings/management/commands/import_psgc.py` | Idempotent PSGC loader for `PhilippinePlace` |
 | `listings/management/commands/import_public_markets.py` | Idempotent market snapshot loader; `--fetch --save` refreshes it from Overpass |
+| `listings/management/commands/fetch_category_photos.py` | One Commons photograph per parent category into `Category.icon`, through the configured storage; skips a category that already has one unless `--overwrite`, and `--dry-run` reports first |
+| `listings/data/category_photo_credits.json` | Attribution for the category photographs that command stored (author, licence, file page) |
 | `listings/management/commands/seed_demo_listings.py` | Demo farmer (`demo-farmer@example.com`) with eight sample listings and real produce photos; `--drawn-photos` draws them instead; `delete_demo_listings` removes them |
 | `listings/management/commands/seed_simulation.py` | 50 simulated farms (`@sim.example.com`) with one listing each, Filipino display names, randomuser.me portraits and a real produce photo per listing; `--count`, `--keep`, `--no-avatars`, `--drawn-photos` |
 | `listings/management/commands/delete_simulation_data.py` | Deletes only the `@sim.example.com` accounts and their listings, photos and profiles; `--dry-run` reports first |
@@ -221,6 +223,7 @@ must live under `templates/` and extend `base.html`.
 | `base.html` | Every page | Header, navigation, messages, blocks |
 | `listings/listings.html` | `listings_view` | Browse and filters |
 | `listings/categories.html` | `category_index` | Parent categories, expandable subcategories, client-side search |
+| `listings/_category_tile.html` | `listings/categories.html` | 48px parent tile: the category's photograph, or its monogram when `icon` is empty; expects `category` |
 | `listings/category_detail.html` | `category_detail` | Shared category page: breadcrumb, title, product count, listing grid |
 | `listings/_listing_card.html` | Included by browse and saved pages | Expects `listing`; see "Browse and saved listing card" |
 | `listings/_card_menu.html` | Both listing cards | More options disclosure: Save/Remove save, Copy link, Report listing (red) |
@@ -827,10 +830,15 @@ Context: `categories` — parent categories (`parent=None`), ordered by name,
 with `children` prefetched.
 
 The page is a mobile-first sheet: "All categories", a client-side search
-field, and one row per parent category with a monogram tile, the display name,
-and the subcategory count. A parent row expands to its subcategory links; a
-parent without children links straight through. There are no icons: "Close"
-is a text link and the subcategory count replaces the chevron.
+field, and one row per parent category with a photograph tile, the display
+name, and the subcategory count. A parent row expands to its subcategory
+links; a parent without children links straight through. The tile is
+`Category.icon`, a real Commons photograph seeded by `fetch_category_photos`
+and served through the configured media backend — Supabase Storage in
+production, `media/` locally; a parent without one keeps the older monogram,
+so an unseeded clone still reads. Subcategory links carry a dot marker rather
+than a tile of their own. There are no other icons: "Close" is a text link
+and the subcategory count replaces the chevron.
 
 Search runs in the browser against parent and subcategory display names
 (including the Tagalog text in parentheses). Matching a subcategory opens its

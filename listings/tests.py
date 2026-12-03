@@ -247,6 +247,28 @@ class CategoryIndexTests(TestCase):
             ),
         )
 
+    def test_a_parent_category_shows_its_photograph(self):
+        media_root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, media_root, ignore_errors=True)
+        with override_settings(MEDIA_ROOT=media_root):
+            vegetables = Category.objects.get(slug="vegetables")
+            vegetables.icon = SimpleUploadedFile(
+                "vegetables.jpg", image_bytes(), content_type="image/jpeg"
+            )
+            vegetables.save()
+
+            response = self.client.get(reverse("category_index"))
+
+            self.assertContains(response, 'data-category-icon="photo"')
+            self.assertContains(response, vegetables.icon.url)
+
+    def test_a_parent_without_a_photograph_keeps_its_monogram(self):
+        # The tile is additive: a category added before its photo exists still
+        # reads, and a clone that never ran the fetch command is not broken.
+        response = self.client.get(reverse("category_index"))
+
+        self.assertContains(response, 'data-category-icon="monogram"')
+
 
 class ListingModelTests(TestCase):
     def setUp(self):

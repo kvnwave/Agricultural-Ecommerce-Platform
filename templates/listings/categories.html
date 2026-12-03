@@ -31,9 +31,7 @@
                 {% if children %}
                   <details>
                     <summary class="flex cursor-pointer list-none items-center gap-3 px-5 py-3 hover:bg-mist/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-leaf/40 [&::-webkit-details-marker]:hidden">
-                      <span aria-hidden="true" class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-ink/60 text-base font-semibold text-paper">
-                        {{ category.name|slice:":1" }}
-                      </span>
+                      {% include 'listings/_category_tile.html' %}
                       <span class="min-w-0 flex-1 text-base font-medium leading-snug text-ink">
                         {{ category.name }}
                       </span>
@@ -47,7 +45,8 @@
                       </li>
                       {% for child in children %}
                         <li data-category-child data-search="{{ child.name }}">
-                          <a href="{% url 'category_detail' child.public_id child.slug %}" class="block rounded-lg px-2 py-1.5 text-sm text-ink/80 hover:bg-mist/60 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+                          <a href="{% url 'category_detail' child.public_id child.slug %}" class="flex items-center gap-2 rounded-lg px-2 py-1.5 text-sm text-ink/80 hover:bg-mist/60 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+                            <span aria-hidden="true" class="h-1 w-1 shrink-0 rounded-full bg-mute"></span>
                             {{ child.name }}
                           </a>
                         </li>
@@ -56,9 +55,7 @@
                   </details>
                 {% else %}
                   <a href="{% url 'category_detail' category.public_id category.slug %}" class="flex items-center gap-3 px-5 py-3 hover:bg-mist/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-leaf/40">
-                    <span aria-hidden="true" class="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-ink/60 text-base font-semibold text-paper">
-                      {{ category.name|slice:":1" }}
-                    </span>
+                    {% include 'listings/_category_tile.html' %}
                     <span class="min-w-0 flex-1 text-base font-medium leading-snug text-ink">
                       {{ category.name }}
                     </span>
