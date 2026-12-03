@@ -1,65 +1,82 @@
-/* Searchable category picker ---------------------------------------------
+/* Branded category picker ------------------------------------------------
    The listing form's Category field is one native select over the whole
-   taxonomy, which is a long scroll on a phone. A search box above it narrows
-   that list: the options already in the DOM are the only source, so there is
-   no second copy of the taxonomy and no request while typing. Choosing a
-   match writes the select's value and fires `change`, so the reference panel
-   still refreshes. Without JavaScript the select behaves as it always has.
+   taxonomy, which is a long scroll on a phone. The visible control is a
+   button showing the chosen category; it opens a panel with a search field
+   and the matches. The options already in the select are the only source, so
+   there is no second copy of the taxonomy and no request while typing.
+   Choosing writes the select's value and fires `change`, so the reference
+   panel still refreshes. Without JavaScript the select is shown untouched.
 */
 (function () {
-  var select = document.getElementById('id_category');
-  var input = document.getElementById('category-search');
-  var list = document.getElementById('category-options');
+  var field = document.querySelector('[data-category-picker]');
+  if (!field) return;
 
-  if (!select || !input || !list) return;
+  var select = field.querySelector('select');
+  var trigger = field.querySelector('[data-picker-trigger]');
+  var label = field.querySelector('[data-category-label]');
+  var panel = field.querySelector('.picker-panel');
+  var search = field.querySelector('[data-picker-search]');
+  var list = field.querySelector('[data-picker-list]');
+  var empty = field.querySelector('[data-picker-empty]');
 
-  var MAX_RESULTS = 8;
+  if (!select || !trigger || !label || !panel || !search || !list) return;
 
-  // One entry per real option: the empty "---------" choice is not a category.
+  // The list scrolls, so opening shows a readable slice and typing narrows it.
+  var DEFAULT_RESULTS = 30;
+
   var entries = [];
   Array.prototype.forEach.call(select.options, function (option) {
     if (!option.value) return;
-    var group = option.parentNode && option.parentNode.tagName === 'OPTGROUP'
-      ? option.parentNode.label
-      : '';
     entries.push({
       value: option.value,
       label: option.textContent.trim(),
-      group: group,
-      search: (option.textContent + ' ' + group).toLowerCase(),
+      search: option.textContent.toLowerCase(),
     });
   });
 
-  function close() {
-    list.classList.add('hidden');
-    list.textContent = '';
-    input.setAttribute('aria-expanded', 'false');
-    input.removeAttribute('aria-activedescendant');
+  function optionFor(value) {
+    for (var index = 0; index < select.options.length; index += 1) {
+      if (select.options[index].value === value) return select.options[index];
+    }
+    return null;
+  }
+
+  function syncLabel() {
+    var chosen = select.options[select.selectedIndex];
+    if (chosen && chosen.value) {
+      label.textContent = chosen.textContent.trim();
+      label.classList.remove('text-mute');
+    } else {
+      label.textContent = 'Select a category';
+      label.classList.add('text-mute');
+    }
+  }
+
+  function close(returnFocus) {
+    panel.classList.add('hidden');
+    trigger.setAttribute('aria-expanded', 'false');
+    if (returnFocus) trigger.focus();
+  }
+
+  function markActive(button) {
+    Array.prototype.forEach.call(list.querySelectorAll('button'), function (other) {
+      other.classList.remove('is-active');
+      other.setAttribute('aria-selected', 'false');
+    });
+    if (!button) {
+      search.removeAttribute('aria-activedescendant');
+      return;
+    }
+    button.classList.add('is-active');
+    button.setAttribute('aria-selected', 'true');
+    search.setAttribute('aria-activedescendant', button.id);
   }
 
   function choose(entry) {
     select.value = entry.value;
     select.dispatchEvent(new Event('change', { bubbles: true }));
-    input.value = '';
-    close();
-    input.focus();
-  }
-
-  function markActive(button) {
-    Array.prototype.forEach.call(
-      list.querySelectorAll('button'),
-      function (other) {
-        other.classList.remove('is-active');
-        other.setAttribute('aria-selected', 'false');
-      }
-    );
-    if (!button) {
-      input.removeAttribute('aria-activedescendant');
-      return;
-    }
-    button.classList.add('is-active');
-    button.setAttribute('aria-selected', 'true');
-    input.setAttribute('aria-activedescendant', button.id);
+    syncLabel();
+    close(true);
   }
 
   function render(matches) {
@@ -69,55 +86,68 @@
       var button = document.createElement('button');
       button.type = 'button';
       button.id = 'category-option-' + index;
+      button.className = 'picker-option';
+      button.dataset.value = entry.value;
       button.setAttribute('role', 'option');
       button.setAttribute('aria-selected', 'false');
-
-      var name = document.createElement('span');
-      name.className = 'block text-sm font-medium';
-      name.textContent = entry.label;
-      button.appendChild(name);
-
-      if (entry.group) {
-        var parent = document.createElement('span');
-        parent.className = 'block text-xs text-mute';
-        parent.textContent = entry.group;
-        button.appendChild(parent);
-      }
-
+      button.textContent = entry.label;
       button.addEventListener('click', function () {
         choose(entry);
       });
-
       item.appendChild(button);
       list.appendChild(item);
     });
-
-    list.classList.remove('hidden');
-    input.setAttribute('aria-expanded', 'true');
+    list.classList.toggle('hidden', matches.length === 0);
+    if (empty) empty.classList.toggle('hidden', matches.length !== 0);
     markActive(null);
   }
 
-  input.addEventListener('input', function () {
-    var query = input.value.trim().toLowerCase();
-    if (!query) {
-      close();
-      return;
+  function open() {
+    search.value = '';
+    render(entries.slice(0, DEFAULT_RESULTS));
+    panel.classList.remove('hidden');
+    trigger.setAttribute('aria-expanded', 'true');
+    // A saved choice is where the farmer left off, so it starts highlighted.
+    var chosen = select.options[select.selectedIndex];
+    if (chosen && chosen.value) {
+      var current = list.querySelector('[data-value="' + chosen.value + '"]');
+      if (current) {
+        markActive(current);
+        current.scrollIntoView({ block: 'nearest' });
+      }
     }
-    var matches = entries.filter(function (entry) {
-      return entry.search.indexOf(query) !== -1;
-    }).slice(0, MAX_RESULTS);
-    if (!matches.length) {
-      close();
-      return;
+    search.focus();
+  }
+
+  trigger.addEventListener('click', function () {
+    if (panel.classList.contains('hidden')) {
+      open();
+    } else {
+      close(true);
     }
-    render(matches);
   });
 
-  input.addEventListener('keydown', function (event) {
+  search.addEventListener('input', function () {
+    var query = search.value.trim().toLowerCase();
+    if (!query) {
+      render(entries.slice(0, DEFAULT_RESULTS));
+      return;
+    }
+    render(
+      entries
+        .filter(function (entry) {
+          return entry.search.indexOf(query) !== -1;
+        })
+        .slice(0, DEFAULT_RESULTS)
+    );
+  });
+
+  search.addEventListener('keydown', function (event) {
     var buttons = list.querySelectorAll('button');
 
     if (event.key === 'Escape') {
-      close();
+      event.preventDefault();
+      close(true);
       return;
     }
 
@@ -133,8 +163,7 @@
       event.preventDefault();
       index = (index - 1 + buttons.length) % buttons.length;
     } else if (event.key === 'Enter') {
-      // Never submit the listing while the picker is open; one match is
-      // chosen directly, otherwise the arrow keys pick the row first.
+      // Never submit the listing while the picker is open.
       event.preventDefault();
       if (index < 0 && buttons.length === 1) index = 0;
       if (index >= 0) buttons[index].click();
@@ -147,6 +176,21 @@
   });
 
   document.addEventListener('click', function (event) {
-    if (event.target !== input && !list.contains(event.target)) close();
+    if (!field.contains(event.target)) close(false);
   });
+
+  // The visible button owns the field label once the panel is in play.
+  var fieldLabel = field.querySelector('label[for="' + select.id + '"]');
+  if (fieldLabel) fieldLabel.setAttribute('for', trigger.id);
+
+  // A required control that is visually hidden blocks the browser's own submit
+  // check and cannot show its message; the server still requires the category,
+  // so the button announces the requirement instead.
+  select.required = false;
+  trigger.setAttribute('aria-required', 'true');
+  select.setAttribute('tabindex', '-1');
+  select.setAttribute('aria-hidden', 'true');
+  var picker = trigger.closest('.picker');
+  if (picker) picker.classList.add('is-enhanced');
+  syncLabel();
 })();

@@ -889,17 +889,23 @@ class ListingFormTests(TestCase):
 
         self.assertTrue(form.is_valid(), form.errors)
 
-    def test_the_ready_date_uses_the_browser_calendar(self):
+    def test_the_ready_date_opens_a_branded_calendar(self):
         self.client.force_login(self.farmer)
 
         response = self.client.get(reverse("listing_create"))
         html = response.content.decode()
 
+        # The date input still holds the submitted value and is the whole
+        # field without JavaScript; the button and calendar are drawn over it.
         self.assertRegex(
             html,
             r'<input[^>]*(?:type="date"[^>]*name="available_on"'
             r'|name="available_on"[^>]*type="date")',
         )
+        self.assertContains(response, "data-date-picker")
+        self.assertContains(response, 'id="available-on-trigger"')
+        self.assertContains(response, 'aria-controls="available-on-panel"')
+        self.assertContains(response, "js/date-picker.js")
 
     def test_create_requires_the_available_date(self):
         data = self.valid_data()
@@ -1390,11 +1396,13 @@ class ListingViewTests(TestCase):
 
         response = self.client.get(reverse("listing_create"))
 
-        # A search box narrows the long category list; the select still holds
-        # the value that submits, so the POST contract is unchanged.
+        # The field's own button opens a panel holding the search box; the
+        # select still holds the value that submits, so the POST contract is
+        # unchanged and the panel is an enhancement over it.
+        self.assertContains(response, "data-category-picker")
+        self.assertContains(response, 'id="category-trigger"')
+        self.assertContains(response, 'aria-controls="category-panel"')
         self.assertContains(response, 'id="category-search"')
-        self.assertContains(response, 'aria-controls="category-options"')
-        self.assertContains(response, 'id="category-options"')
         self.assertContains(response, "js/category-picker.js")
 
     def test_choosing_for_sale_keeps_the_listing_paid(self):
