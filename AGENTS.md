@@ -253,14 +253,15 @@ must live under `templates/` and extend `base.html`.
 | `partials/flash.html` | `base.html` and `account/base_auth.html` | Level-aware message stack in one fixed top-center slot; every message is rendered server-side, plus the icon sprite `flash.js` also references |
 | `partials/form_errors.html` | Listing, profile, username, review forms | Top-of-form error summary; expects `form` |
 | `partials/avatar.html` | Profile and seller displays | Expects `avatar_user` or current `user`; `avatar_class` overrides the default `h-10 w-10` |
-| `accounts/accounts.html` | `profile_view` | Owner shopfront: header, Listings / About / Reviews / Settings tabs, edit-profile dialog |
+| `accounts/accounts.html` | `profile_view` | Owner shopfront: header, Listings / About / Reviews / Sales / Orders / Settings tabs, edit-profile dialog |
 | `accounts/public_profile.html` | `farmer_profile` | Read-only seller shopfront: header, Listings / About / Reviews tabs, public listings |
 | `accounts/_profile_header.html` | Both profile pages | Banner, avatar, name, handle, joined, location, role, rating, follower count and Follow button; expects `profile_user`, `is_owner`, `about_location`, `profile_rating`, `profile_review_count`, `follower_count`, `is_following` |
-| `accounts/_profile_tabs.html` | Both profile pages | `?tab=` strip; Listings / About / Reviews, plus Settings for the owner |
+| `accounts/_profile_tabs.html` | Both profile pages | `?tab=` strip; Listings / About / Reviews, plus Sales for the owner who is a farmer, Orders for a buyer or a farmer with purchases, and Settings for the owner |
 | `accounts/_profile_listings.html` | Both profile pages | Listings grid, count, pagination and empty state |
 | `accounts/_about_panel.html` | Both profile pages | Joined, location, rating, role, listing count |
 | `accounts/_reviews_panel.html` | Both profile pages | Reviews tab: "As a seller" / "As a buyer" sections, entries, `?rpage=` pagination, empty state |
 | `accounts/_orders_panel.html` | `profile` (buyers) | Orders tab: spent, deal counts, accepted-offer list, `?page=` pagination, empty state |
+| `accounts/_sales_panel.html` | `profile` (farmers) | Sales tab: income, deal counts, accepted-offer list with the buyer's name, `?page=` pagination, empty state; renders the same `sales_context` as `orders/sales.html` |
 | `reviews/review_form.html` | `review_create` | Star pills and optional note for an accepted offer |
 | `accounts/_profile_form.html` | `accounts.html` | Edit-profile dialog body (`ProfileForm`; avatar, cover, preferences) |
 | `accounts/username_change.html` | `username_change` | Username form and cooldown (the no-JS page) |
@@ -1177,6 +1178,13 @@ farmer who bought something before switching roles keeps both the tab and the
 history. The panel is only rendered when the tab can be reached; a farmer with
 no purchases carries no orders markup.
 
+A farmer's own profile also carries a **Sales** tab, which renders
+`sales_context` — the same figures as `/orders/sales/`, so the page and the tab
+cannot drift. It sits between Reviews and Orders, and only the owner page has
+it: `PUBLIC_PROFILE_TABS` is unchanged, so a shopfront still shows listings,
+about and reviews and never a deal. A buyer asking for `?tab=sales` falls back
+to listings, exactly as a farmer asking for Orders without a purchase does.
+
 ### Sales — `/orders/sales/`
 
 Farmer only (`farmer_required`, so a signed-in buyer gets 403). Context:
@@ -1190,7 +1198,8 @@ quantity and unit, unit price, total and a status badge.
 card instead of the money. The status comes from `Order.status`; the view
 annotates `reviews_count` so a page of deals costs one query, and totals are
 summed in Python — revisit if a seller ever holds thousands of deals. The page
-is reached from the Sales button on `/listings/mine/`.
+is reached from the Sales button on `/listings/mine/`, and the farmer's own
+profile shows the same context as its Sales tab.
 
 ### Staff audit log — `/staff/audit/`
 
@@ -2145,8 +2154,9 @@ product behavior; do not weaken them to make a UI change pass:
 - The signup page links Google through `social_signup_start` for each role.
 - Navigation shows "Sell produce" only for farmers; buyers see "Start selling"
   instead, and no role sees an "Orders" or "My listings" nav link. The buyer's
-  purchase history is the profile's Orders tab; the farmer's sales page is
-  reached from the Sales button on `/listings/mine/`.
+  purchase history is the profile's Orders tab; a farmer's own profile carries
+  the Sales tab, and `/orders/sales/` stays reachable from the Sales button on
+  `/listings/mine/`.
 
 ## Backend conventions
 

@@ -18,6 +18,14 @@
      {% if tab == 'reviews' %}aria-current="page"{% endif %}>
     Reviews
   </a>
+  {# A farmer's own deals; the same figures as the standalone sales page. #}
+  {% if is_owner and profile_user.profile.role == 'farmer' %}
+    <a href="?tab=sales"
+       class="shrink-0 border-b-2 px-4 py-2.5 text-sm font-semibold transition {% if tab == 'sales' %}border-leaf text-ink{% else %}border-transparent text-mute hover:text-ink{% endif %}"
+       {% if tab == 'sales' %}aria-current="page"{% endif %}>
+      Sales
+    </a>
+  {% endif %}
   {# Buyers always see Orders; a farmer keeps it once there is a purchase to show. #}
   {% if is_owner and has_purchase_history or is_owner and profile_user.profile.role != 'farmer' %}
     <a href="?tab=orders"
