@@ -2713,6 +2713,25 @@ class ListingBrowseTests(TestCase):
 
         self.assertContains(response, "Available from Dec 1, 2026")
 
+    def test_the_owner_reads_owner_facing_delivery_copy(self):
+        Listing.objects.filter(pk=self.active.pk).update(delivery=True)
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(
+            reverse("listing_detail", args=[self.active.public_id])
+        )
+
+        self.assertContains(response, "drop-off with the buyer")
+
+    def test_a_visitor_reads_buyer_facing_delivery_copy(self):
+        Listing.objects.filter(pk=self.active.pk).update(delivery=True)
+
+        response = self.client.get(
+            reverse("listing_detail", args=[self.active.public_id])
+        )
+
+        self.assertContains(response, "drop-off with the farmer")
+
     def test_owner_can_preview_an_expired_listing(self):
         Listing.objects.filter(pk=self.active.pk).update(
             status=Listing.Status.EXPIRED

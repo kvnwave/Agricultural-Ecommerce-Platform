@@ -247,7 +247,13 @@
               </span>
               <div class="min-w-0">
                 <p class="font-semibold text-ink">{% translate "Delivery" %}</p>
-                <p class="mt-0.5 text-ink/70">{% translate "You arrange the drop-off with the farmer in chat once you agree." %}</p>
+                <p class="mt-0.5 text-ink/70">
+                  {% if is_owner %}
+                    {% translate "You arrange the drop-off with the buyer in chat once you agree." %}
+                  {% else %}
+                    {% translate "You arrange the drop-off with the farmer in chat once you agree." %}
+                  {% endif %}
+                </p>
               </div>
             </li>
           {% endif %}
