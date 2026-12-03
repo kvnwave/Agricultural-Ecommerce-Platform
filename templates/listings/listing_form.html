@@ -106,7 +106,16 @@
         <section class="space-y-4 px-5 py-6">
           <div{% if form.category.errors %} class="field-error"{% endif %}>
             <label for="{{ form.category.id_for_label }}" class="mb-1.5 block text-sm font-medium">Category</label>
+            <div class="relative">
+              <label for="category-search" class="sr-only">Search categories</label>
+              <input id="category-search" type="search" autocomplete="off"
+                     role="combobox" aria-expanded="false" aria-controls="category-options"
+                     aria-autocomplete="list" placeholder="Search categories…"
+                     class="mb-2 w-full rounded-xl border border-mist bg-paper px-3.5 py-2.5 text-sm text-ink placeholder:text-mute focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
+              <ul id="category-options" class="location-suggestions hidden" role="listbox" aria-label="Categories"></ul>
+            </div>
             {{ form.category }}
+            <p class="mt-1 text-xs text-mute">Type to narrow the list, then pick a category.</p>
             {% for error in form.category.errors %}<p class="mt-1.5 text-sm text-red-600" role="alert">{{ error }}</p>{% endfor %}
           </div>
 
@@ -311,6 +320,7 @@
 
 {% block extra_body %}
   <script src="{% static 'js/listing-draft.js' %}?v={{ draft_js_version }}" defer></script>
+  <script src="{% static 'js/category-picker.js' %}?v={{ category_js_version }}" defer></script>
   <script nonce="{{ csp_nonce }}">
     (function () {
       var form = document.getElementById('listing-form');

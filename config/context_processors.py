@@ -27,4 +27,5 @@ def asset_versions(request):
         "js_version": _version("static/js/flash.js"),
         "draft_js_version": _version("static/js/listing-draft.js"),
         "card_menu_js_version": _version("static/js/card-menu.js"),
+        "category_js_version": _version("static/js/category-picker.js"),
     }

@@ -1373,6 +1373,18 @@ class ListingViewTests(TestCase):
         self.assertIn('value="True"', html)
         self.assertNotIn('type="checkbox" name="is_free"', html)
 
+    def test_the_category_field_can_be_searched(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(reverse("listing_create"))
+
+        # A search box narrows the long category list; the select still holds
+        # the value that submits, so the POST contract is unchanged.
+        self.assertContains(response, 'id="category-search"')
+        self.assertContains(response, 'aria-controls="category-options"')
+        self.assertContains(response, 'id="category-options"')
+        self.assertContains(response, "js/category-picker.js")
+
     def test_choosing_for_sale_keeps_the_listing_paid(self):
         form = ListingForm(
             data=self.valid_data(is_free="False"),
