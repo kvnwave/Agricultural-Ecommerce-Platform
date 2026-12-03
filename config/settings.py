@@ -55,26 +55,6 @@ elif not DEBUG and SECRET_KEY.startswith("django-insecure-"):
 
 ALLOWED_HOSTS = [h.strip() for h in os.getenv("ALLOWED_HOSTS", "").split(",") if h.strip()]
 
-# Vercel assigns every deployment a hostname and gives the project its own
-# production domain, so the platform's values are accepted as they are. Listed
-# one by one rather than as a ".vercel.app" wildcard: the Host header is
-# client-controlled, and an exact host cannot be claimed by someone else's
-# preview URL. Nothing here is read from a request.
-VERCEL_HOSTS = []
-for _vercel_url in (
-    os.getenv("VERCEL_PROJECT_PRODUCTION_URL", ""),
-    os.getenv("VERCEL_URL", ""),
-):
-    _vercel_host = (
-        _vercel_url.strip()
-        .removeprefix("https://")
-        .removeprefix("http://")
-        .strip("/")
-    )
-    if _vercel_host and _vercel_host not in VERCEL_HOSTS:
-        VERCEL_HOSTS.append(_vercel_host)
-ALLOWED_HOSTS += [host for host in VERCEL_HOSTS if host not in ALLOWED_HOSTS]
-
 # Move the admin off the default path. Set a deployment-specific value and
 # restrict it at the proxy; obscurity alone is not access control.
 _admin_path = os.getenv("DJANGO_ADMIN_PATH", "").strip("/")
@@ -96,11 +76,6 @@ CSRF_TRUSTED_ORIGINS = [
     origin.strip()
     for origin in os.getenv("CSRF_TRUSTED_ORIGINS", "").split(",")
     if origin.strip()
-]
-CSRF_TRUSTED_ORIGINS += [
-    origin
-    for origin in (f"https://{host}" for host in VERCEL_HOSTS)
-    if origin not in CSRF_TRUSTED_ORIGINS
 ]
 
 # HTTPS and cookie security. Production is expected to sit behind a proxy that
@@ -401,24 +376,6 @@ DATABASES = {
     # pooler's client limit.
     "default": database_config(DATABASE_URL, ssl_require=DB_SSL_REQUIRE),
 }
-
-# Vercel's function filesystem is read-only and does not survive a deployment.
-# SQLite there works during the build (the build's migrate creates the file and
-# Vercel bundles it) and then fails on the first write, such as the session row
-# a sign-in stores, with "attempt to write a readonly database". Refusing the
-# combination at import turns that into a build that names the setting to fix.
-# DEBUG is not consulted: a deployment carrying a local .env would otherwise
-# skip the check and serve the same read-only database.
-if (
-    os.getenv("VERCEL")
-    and urlparse(DATABASE_URL).scheme in {"sqlite", "sqlite3"}
-):
-    raise ImproperlyConfigured(
-        "Vercel cannot run on SQLite: its function filesystem is read-only, so "
-        "sessions and sign-ins fail with 'attempt to write a readonly "
-        "database'. Set DATABASE_URL to the Supabase transaction pooler "
-        "(port 6543) and DIRECT_URL to the session pooler (port 5432)."
-    )
 
 # A local server pointed at the shared Supabase database shows the same data as
 # the preview, but a stray click would also edit what other people are

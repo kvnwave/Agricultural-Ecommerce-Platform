@@ -286,52 +286,6 @@ person picks buyer or farmer before Google sends them back.
 9. Run `python manage.py check --deploy`. `W005` and `W021` are expected until
    every subdomain is HTTPS-only.
 
-### Vercel
-
-Vercel detects Django from `manage.py` and, because both `WSGI_APPLICATION` and
-`ASGI_APPLICATION` are set, loads the ASGI app (`config.asgi:application`) as a
-single function. `vercel.json` runs `build.py`, which collects static files and,
-on a production deployment only, applies migrations over `DIRECT_URL`.
-`.python-version` pins Python 3.14, the version CI and local development use.
-`.vercelignore` keeps `.venv/`, `node_modules/`, uploads and `.env` out of the
-upload.
-
-Set these project environment variables before the first build:
-
-| Variable | Value on Vercel |
-| --- | --- |
-| `SECRET_KEY`, `DJANGO_ADMIN_PATH` | As in production; settings refuse to load without them when `DEBUG` is false. |
-| `DEBUG` | `False` |
-| `ALLOWED_HOSTS` | Only extra hosts: the deployment URL and the project's production domain Vercel assigns are accepted automatically. |
-| `CSRF_TRUSTED_ORIGINS` | Those Vercel origins are added automatically too; list a custom domain here. |
-| `DATABASE_URL` | Supabase transaction pooler (port 6543). |
-| `DIRECT_URL` | Supabase session pooler (port 5432); production builds migrate here. |
-| `REDIS_URL` | Chat: the in-memory channel layer only coordinates one function instance. |
-| `SUPABASE_S3_*`, `SUPABASE_BUCKET` | Photos; the function filesystem is ephemeral. |
-| `MAILJET_API_KEY`, `MAILJET_SECRET_KEY` | Account mail, over HTTPS rather than SMTP. |
-
-Differences from the `Procfile` host:
-
-- Static files are collected at build time and served from the CDN; WhiteNoise
-  covers local development.
-- SQLite cannot work: the function filesystem is read-only, so a database file
-  accepts the build's migrations and then refuses the first session write. The
-  build stops with an explanation unless `DATABASE_URL` is the Supabase
-  transaction pooler (and `DIRECT_URL` the session pooler). Pointing both hosts
-  at the database the other deployment already uses is the whole migration; no
-  data has to be copied.
-- The filesystem is writable only at `/tmp` and does not survive a deployment,
-  so SQLite, `media/` and anything else written to disk are gone after the next
-  one.
-- Every request and WebSocket connection runs in a function instance. The
-  scheduled commands (`send_notification_emails`, `snapshot_reference_prices`,
-  `expire_listings`) need Vercel Cron or another scheduler; the build does not
-  start them.
-- A preview deployment skips migrations by design, because it shares the
-  production database. Run
-  `python manage.py migrate --settings=config.settings_direct` by hand when a
-  preview needs newer tables.
-
 ## Security
 
 - allauth throttles login, signup, password reset and email confirmation through
