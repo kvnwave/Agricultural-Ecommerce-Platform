@@ -250,7 +250,7 @@ must live under `templates/` and extend `base.html`.
 | `staffpanel/analytics.html` | `staff_analytics` | System report: users, products, prices and transactions over 7/30/90 days |
 | `staffpanel/audit.html` | `staff_audit` | Staff action log, newest first, filtered by action, staff member and date range |
 | `staffpanel/admin_report.html` | `staff_admin_report` | Commodity price entries per admin over a date range, with a summary and detail rows |
-| `staffpanel/report_form.html` | `report_create` | Reporter-facing form: subject summary plus one message box |
+| `staffpanel/report_form.html` | `report_create` | Reporter-facing form: subject summary plus one message box; a report with no target reads "Report a problem" |
 | `listings/_owner_listing_card.html` | `my_listings`, profile listings panel | Owner card: status banner, stock/saves pills, Edit/Delete footer |
 | `listings/listing_form.html` | `listing_create`, `listing_update` | Create/edit form; the price section fetches the reference panel |
 | `pricing/_reference_panel.html` | `reference_lookup` (htmx) | Reference range, sample size and date under the listing form's category and unit, or the not-enough-data note |

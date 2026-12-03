@@ -353,6 +353,24 @@ class ReportTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertFalse(Report.objects.exists())
 
+    def test_a_generic_report_reads_as_a_problem(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("report_create"))
+
+        self.assertContains(response, "Report a problem")
+        self.assertNotContains(response, "Report report")
+        self.assertNotContains(response, "You are reporting")
+
+    def test_a_listing_report_still_names_the_listing(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(self.url)
+
+        self.assertContains(response, "Report listing")
+        self.assertContains(response, "You are reporting")
+        self.assertContains(response, "Reported okra")
+
     def test_an_anonymous_visitor_is_sent_to_login(self):
         response = self.client.get(self.url)
 

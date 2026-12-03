@@ -358,7 +358,9 @@ def report_create(request):
         kind_label = "account"
     else:
         kind, subject = Report.Kind.OTHER, "General report"
-        kind_label = "report"
+        # No target to name: the form reads "Report a problem" and its lead
+        # drops the doubled subject.
+        kind_label = ""
 
     if request.method == "POST":
         form = ReportForm(request.POST)
