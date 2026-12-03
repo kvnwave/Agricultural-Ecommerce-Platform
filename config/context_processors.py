@@ -30,5 +30,6 @@ def asset_versions(request):
         "category_js_version": _version("static/js/category-picker.js"),
         "date_js_version": _version("static/js/date-picker.js"),
         "scroll_js_version": _version("static/js/browse-scroll.js"),
+        "search_js_version": _version("static/js/browse-search.js"),
         "gallery_js_version": _version("static/js/listing-gallery.js"),
     }

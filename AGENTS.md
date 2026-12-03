@@ -211,6 +211,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `static/css_output/output.css` | Built CSS; committed and CI-checked |
 | `static/js/htmx.min.js` | Vendored htmx |
 | `static/js/browse-scroll.js` | Browse only: appends the next page when the bottom comes near, leaving the Load more link for no-JS and keyboard use |
+| `static/js/browse-search.js` | Browse only: debounced instant results, search suggestions, and the search box plus filter `<dialog>` controls |
 | `static/js/listing-likes.js` | Live card save counts and saved-grid refresh |
 | `static/js/card-menu.js` | Card More options menu: closes on Escape/outside click, copies a listing link |
 | `static/js/flash.js` | Notification dismissal, auto-hide, and popups for failed htmx requests |
@@ -229,7 +230,7 @@ must live under `templates/` and extend `base.html`.
 | Template | Used by | Notes |
 | --- | --- | --- |
 | `base.html` | Every page | Header, navigation, messages, blocks |
-| `listings/listings.html` | `listings_view` | Browse and filters |
+| `listings/listings.html` | `listings_view` | Browse: search box, filter dialog, results fragment |
 | `listings/categories.html` | `category_index` | Parent categories, expandable subcategories, client-side search |
 | `listings/_category_tile.html` | `listings/categories.html` | 48px parent tile: the category's photograph, or its monogram when `icon` is empty; expects `category` |
 | `listings/category_detail.html` | `category_detail` | Shared category page: breadcrumb, title, product count, listing grid |

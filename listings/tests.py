@@ -2749,6 +2749,27 @@ class ListingBrowseTests(TestCase):
 
         self.assertContains(response, "Available from Dec 1, 2026")
 
+    def test_browse_offers_a_search_box_and_a_filter_dialog(self):
+        response = self.client.get(reverse("listings"))
+
+        self.assertContains(response, 'id="browse-filters"')
+        self.assertContains(response, 'id="search-input"')
+        self.assertContains(response, 'id="filter-dialog"')
+        self.assertContains(response, "browse-search.js")
+        self.assertContains(response, "All categories")
+
+    def test_the_search_box_keeps_the_query(self):
+        response = self.client.get(reverse("listings"), {"q": "tomato"})
+
+        self.assertContains(response, 'value="tomato"')
+
+    def test_the_filter_dialog_keeps_its_choices(self):
+        response = self.client.get(reverse("listings"), {"condition": "fresh"})
+
+        self.assertContains(
+            response, '<option value="fresh" selected>Fresh Harvest</option>'
+        )
+
     def test_the_owner_reads_owner_facing_delivery_copy(self):
         Listing.objects.filter(pk=self.active.pk).update(delivery=True)
         self.client.force_login(self.farmer)

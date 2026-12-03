@@ -12,9 +12,34 @@
   var suggestions = document.getElementById("search-suggestions");
   var results = document.getElementById("listing-results");
   var status = document.getElementById("search-status");
+  var dialog = document.getElementById("filter-dialog");
+  var openFilters = document.querySelector("[data-open-filters]");
 
   if (!form || !input || !suggestions || !results) {
     return;
+  }
+
+  // The filters live in a native dialog; the same form submits either way.
+  function closeFilters() {
+    if (dialog && dialog.open) dialog.close();
+  }
+
+  if (dialog) {
+    if (openFilters) {
+      openFilters.addEventListener("click", function () {
+        if (!dialog.open) dialog.showModal();
+      });
+    }
+    Array.prototype.forEach.call(
+      dialog.querySelectorAll("[data-close-filters]"),
+      function (button) {
+        button.addEventListener("click", closeFilters);
+      }
+    );
+    // A click on the backdrop lands on the dialog element itself.
+    dialog.addEventListener("click", function (event) {
+      if (event.target === dialog) closeFilters();
+    });
   }
 
   var suggestUrl = input.getAttribute("data-suggest-url");
@@ -27,7 +52,15 @@
   function searchUrl() {
     var url = new URL(window.location.href);
     var data = new FormData(form);
-    ["q", "category", "condition", "pricing"].forEach(function (name) {
+    [
+      "q",
+      "category",
+      "condition",
+      "pricing",
+      "location",
+      "min_price",
+      "max_price",
+    ].forEach(function (name) {
       var value = (data.get(name) || "").toString().trim();
       if (value) {
         url.searchParams.set(name, value);
@@ -225,6 +258,7 @@
   form.addEventListener("submit", function (event) {
     event.preventDefault();
     hideSuggestions();
+    closeFilters();
     refreshResults();
   });
 })();
