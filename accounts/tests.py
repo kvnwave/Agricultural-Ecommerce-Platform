@@ -1591,6 +1591,18 @@ class LanguageSwitchPlacementTests(TestCase):
 
         self.assertEqual(html.count(reverse("set_language")), 1)
 
+    def test_auth_shell_puts_the_switch_in_the_page_footer(self):
+        response = self.client.get(reverse("account_login"))
+
+        html = response.content.decode()
+        before_footer = html.split('class="auth-page-footer"', 1)[0]
+        footer = html.split('class="auth-page-footer"', 1)[1].split(
+            "</footer>", 1
+        )[0]
+
+        self.assertNotIn(reverse("set_language"), before_footer)
+        self.assertIn(reverse("set_language"), footer)
+
     def test_footer_links_the_privacy_and_security_notices(self):
         response = self.client.get(reverse("listings"))
 
