@@ -889,6 +889,18 @@ class ListingFormTests(TestCase):
 
         self.assertTrue(form.is_valid(), form.errors)
 
+    def test_the_ready_date_uses_the_browser_calendar(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(reverse("listing_create"))
+        html = response.content.decode()
+
+        self.assertRegex(
+            html,
+            r'<input[^>]*(?:type="date"[^>]*name="available_on"'
+            r'|name="available_on"[^>]*type="date")',
+        )
+
     def test_create_requires_the_available_date(self):
         data = self.valid_data()
         data.pop("available_on")

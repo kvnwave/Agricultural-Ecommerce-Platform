@@ -221,6 +221,13 @@ class ListingForm(forms.ModelForm):
             choices=[(False, "For Sale"), (True, "For Free")]
         )
 
+        # "Available from" is a day to pick, not a string to type, so the
+        # browser's own calendar opens on it. The value it writes is ISO, which
+        # is what the field validates and what every stored row holds.
+        self.fields["available_on"].widget = forms.DateInput(
+            attrs={"type": "date"}, format="%Y-%m-%d"
+        )
+
         # The idle sweep owns expiry, so the form never offers it. An expired
         # row opens as active: a successful save puts it back on the market.
         self.fields["status"].choices = [
