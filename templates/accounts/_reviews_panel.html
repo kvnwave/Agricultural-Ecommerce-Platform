@@ -5,9 +5,12 @@
   `review_role`, `reviews`, `review_page_obj`, and `is_owner`.
 {% endcomment %}
 <section class="mt-6{% if tab != 'reviews' %} hidden{% endif %}">
-  {% if review_sections|length == 1 %}
-    <h2 class="text-h5 font-semibold text-ink">{{ review_sections.0.label }}</h2>
-  {% endif %}
+  {% comment %}
+    No heading for a single section: a person's role is already stated by the
+    page they are on, and "As a seller" above a farmer's only reviews reads
+    like a label that was left switched on. The pills below carry the role
+    when there are two sections to tell apart.
+  {% endcomment %}
   {% if review_sections|length > 1 %}
     <nav class="flex flex-wrap gap-2" aria-label="Review roles">
       {% for section in review_sections %}
