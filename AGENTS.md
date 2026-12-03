@@ -2213,6 +2213,11 @@ Only change Python when the task requires it. Follow the existing patterns.
   the saved page hardcodes `is_liked=True` instead.
 - **Transactions:** use `transaction.atomic` and `select_for_update` for
   limits, edits, and multi-row writes. Do not check a limit outside the lock.
+  Never `select_related` a nullable foreign key on the locked queryset: the
+  join is an outer join, and Postgres answers `FOR UPDATE cannot be applied to
+  the nullable side of an outer join`. SQLite, which development and the test
+  suite use, ignores `FOR UPDATE`, so the suite cannot catch it. Read the
+  related rows lazily inside the lock instead (`chat/views.py`).
 - **Validation:** put rules in forms and models; database constraints are the
   backstop. Do not bypass `full_clean` or the constraints from scripts.
 - **Files:** delete replaced or removed files with `transaction.on_commit` and
