@@ -1603,6 +1603,17 @@ html.js .flash-dismiss {
     color-scheme: light;
   }
 
+  /* A page's `<main>` is a flex item of the column `body` that keeps the footer
+     at the bottom of a short page. `margin-inline: auto` switches off the
+     item's stretch, so without an explicit width the container sizes to its
+     content: the profile page changed width from tab to tab, and on a phone
+     the container outgrew the frame and the page was cut off on the right.
+     Percentages resolve against the frame, so `mx-auto` still centres a capped
+     page and `max-w-*` still caps it. */
+  main {
+    width: 100%;
+  }
+
   @media (max-width: 640px) {
     body {
       padding: 10px;

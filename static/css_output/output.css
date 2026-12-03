@@ -3026,6 +3026,9 @@ html.js .flash-dismiss {
   html {
     color-scheme: light;
   }
+  main {
+    width: 100%;
+  }
   @media (max-width: 640px) {
     body {
       padding: 10px;
