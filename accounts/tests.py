@@ -1615,6 +1615,18 @@ class LanguageSwitchPlacementTests(TestCase):
             'href="{}#security"'.format(reverse("privacy_notice")), footer
         )
 
+    def test_the_switch_names_the_other_language_in_its_own_word(self):
+        self.client.cookies[settings.LANGUAGE_COOKIE_NAME] = "fil"
+
+        response = self.client.get(reverse("listings"))
+        html = response.content.decode()
+        footer = html.split("<footer", 1)[1].split("</footer>", 1)[0]
+
+        # "English" is the language's own name, not a word to translate into
+        # the language the page happens to be in.
+        self.assertIn("English", footer)
+        self.assertNotIn("Ingles", footer)
+
     def test_language_switch_is_a_green_pill(self):
         response = self.client.get(reverse("listings"))
 

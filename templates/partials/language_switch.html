@@ -5,13 +5,14 @@
   <input type="hidden" name="next" value="{{ request.get_full_path }}">
   {% if LANGUAGE_CODE == 'fil' %}
     <input type="hidden" name="language" value="en">
+    {# A language is named in its own words; translating it reads as "Ingles". #}
     <button type="submit" class="rounded-full bg-leaf-solid px-3 py-1 text-xs font-semibold text-white transition hover:bg-leaf-solid-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf-solid">
-      {% translate "English" %}
+      English
     </button>
   {% else %}
     <input type="hidden" name="language" value="fil">
     <button type="submit" class="rounded-full bg-leaf-solid px-3 py-1 text-xs font-semibold text-white transition hover:bg-leaf-solid-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf-solid">
-      {% translate "Filipino" %}
+      Filipino
     </button>
   {% endif %}
 </form>
