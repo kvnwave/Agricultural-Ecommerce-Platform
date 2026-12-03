@@ -318,8 +318,8 @@ msgstr "♡ I-save"
 
 msgid "%(count)s save"
 msgid_plural "%(count)s saves"
-msgstr[0] "%(count)s save"
-msgstr[1] "%(count)s save"
+msgstr[0] "%(count)s nag-save"
+msgstr[1] "%(count)s nag-save"
 
 msgid "Sold out"
 msgstr "Ubos na"
@@ -710,3 +710,39 @@ msgstr "Nakaraang larawan"
 
 msgid "Next photo"
 msgstr "Susunod na larawan"
+
+msgid "just now"
+msgstr "ngayon lang"
+
+msgid "%(n)s minute ago"
+msgid_plural "%(n)s minutes ago"
+msgstr[0] "%(n)s minuto ang nakalipas"
+msgstr[1] "%(n)s minuto ang nakalipas"
+
+msgid "%(n)s hour ago"
+msgid_plural "%(n)s hours ago"
+msgstr[0] "%(n)s oras ang nakalipas"
+msgstr[1] "%(n)s oras ang nakalipas"
+
+msgid "%(n)s day ago"
+msgid_plural "%(n)s days ago"
+msgstr[0] "%(n)s araw ang nakalipas"
+msgstr[1] "%(n)s araw ang nakalipas"
+
+msgid "%(n)s week ago"
+msgid_plural "%(n)s weeks ago"
+msgstr[0] "%(n)s linggo ang nakalipas"
+msgstr[1] "%(n)s linggo ang nakalipas"
+
+msgid "%(n)s month ago"
+msgid_plural "%(n)s months ago"
+msgstr[0] "%(n)s buwan ang nakalipas"
+msgstr[1] "%(n)s buwan ang nakalipas"
+
+msgid "%(n)s year ago"
+msgid_plural "%(n)s years ago"
+msgstr[0] "%(n)s taon ang nakalipas"
+msgstr[1] "%(n)s taon ang nakalipas"
+
+msgid "You arrange the drop-off with the buyer in chat once you agree."
+msgstr "Ikaw ang mag-aayos ng paghahatid sa buyer sa chat kapag nagkasundo na kayo."

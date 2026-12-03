@@ -782,7 +782,8 @@ below its card. It is not in the header nav.
 The catalog is `locale/fil/LC_MESSAGES/django.po`; a staff account edits it in
 the browser through rosetta (see "Compile translations"), and development
 machines have no gettext, so `python scripts/compile_po.py <in.po> <out.mo>` builds the
-`.mo` with a small dependency-free writer. Commit both files. English copy
+`.mo` with a small dependency-free writer that keeps `msgid_plural` entries
+(a count-aware string reaches the page in English otherwise). Commit both files. English copy
 lives in the templates; wrap it in `{% translate %}` (templates) or
 `gettext` (Python) before adding a catalog entry. Queued notification email
 renders in the recipient's `Profile.language` (the delivery command wraps the

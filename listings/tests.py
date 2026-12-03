@@ -22,7 +22,8 @@ from django.core.management.base import CommandError
 from django.db import IntegrityError, connection, transaction
 from django.db.models import ProtectedError
 from django.test import TestCase, override_settings
-from django.utils import timezone
+from django.utils import timezone, translation
+from django.utils.translation import ngettext
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -2107,6 +2108,41 @@ class ListingAgeFilterTests(TestCase):
 
         self.assertContains(response, "1 day ago")
         self.assertNotContains(response, "1 day, 3 hours ago")
+
+    def test_age_since_speaks_filipino(self):
+        now = timezone.now()
+
+        with translation.override("fil"):
+            self.assertEqual(
+                age_since(now - timedelta(seconds=30)), "ngayon lang"
+            )
+            self.assertEqual(
+                age_since(now - timedelta(minutes=5)),
+                "5 minuto ang nakalipas",
+            )
+            self.assertEqual(
+                age_since(now - timedelta(days=3)), "3 araw ang nakalipas"
+            )
+
+
+class FilipinoCatalogTests(TestCase):
+    """The committed .mo carries the plural forms the templates ask for.
+
+    A compiled catalog that drops plurals falls back to English silently, so
+    this reads the shipped file through Django's own loader.
+    """
+
+    def test_save_counts_translate(self):
+        with translation.override("fil"):
+            one = ngettext("%(count)s save", "%(count)s saves", 1) % {
+                "count": 1
+            }
+            many = ngettext("%(count)s save", "%(count)s saves", 3) % {
+                "count": 3
+            }
+
+        self.assertEqual(one, "1 nag-save")
+        self.assertEqual(many, "3 nag-save")
 
 
 class ListingBrowseTests(TestCase):
