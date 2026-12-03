@@ -629,6 +629,15 @@
   .resize {
     resize: both;
   }
+  .snap-x {
+    scroll-snap-type: x var(--tw-scroll-snap-strictness);
+  }
+  .snap-mandatory {
+    --tw-scroll-snap-strictness: mandatory;
+  }
+  .snap-center {
+    scroll-snap-align: center;
+  }
   .scroll-mt-6 {
     scroll-margin-top: calc(var(--spacing) * 6);
   }
@@ -778,6 +787,9 @@
   }
   .overflow-y-auto {
     overflow-y: auto;
+  }
+  .scroll-smooth {
+    scroll-behavior: smooth;
   }
   .rounded {
     border-radius: 0.25rem;
@@ -1494,6 +1506,14 @@
     @supports (color: color-mix(in lab, red, red)) {
       .hover\:bg-black\/50:hover {
         background-color: color-mix(in oklab, var(--color-black) 50%, transparent);
+      }
+    }
+    .hover\:bg-black\/60:hover {
+      background-color: color-mix(in srgb, #000 60%, transparent);
+    }
+    @supports (color: color-mix(in lab, red, red)) {
+      .hover\:bg-black\/60:hover {
+        background-color: color-mix(in oklab, var(--color-black) 60%, transparent);
       }
     }
     .hover\:bg-ink\/80:hover {
@@ -3022,6 +3042,19 @@ html.js .flash-dismiss {
   max-height: none;
   margin: 1.5rem 0 0;
 }
+.gallery-track {
+  scrollbar-width: thin;
+}
+.gallery-nav[hidden] {
+  display: none;
+}
+.gallery-thumb {
+  border: 1px solid var(--color-mist);
+  transition: border-color 0.15s ease;
+}
+.gallery-thumb:hover, .gallery-thumb[aria-current="true"] {
+  border-color: var(--color-leaf);
+}
 @layer base {
   html {
     color-scheme: light;
@@ -3075,6 +3108,11 @@ html.js .flash-dismiss {
 @property --tw-skew-y {
   syntax: "*";
   inherits: false;
+}
+@property --tw-scroll-snap-strictness {
+  syntax: "*";
+  inherits: false;
+  initial-value: proximity;
 }
 @property --tw-space-y-reverse {
   syntax: "*";
@@ -3292,6 +3330,7 @@ html.js .flash-dismiss {
       --tw-rotate-z: initial;
       --tw-skew-x: initial;
       --tw-skew-y: initial;
+      --tw-scroll-snap-strictness: proximity;
       --tw-space-y-reverse: 0;
       --tw-divide-y-reverse: 0;
       --tw-border-style: solid;

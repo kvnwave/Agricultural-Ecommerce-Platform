@@ -2763,7 +2763,7 @@ class ListingBrowseTests(TestCase):
         self.assertContains(response, image.image.url)
         self.assertTrue(image.image.url.startswith("/media/"))
 
-    def test_detail_gallery_links_extra_photos_and_skips_cover(self):
+    def test_detail_gallery_shows_every_photo_in_one_strip(self):
         cover = ListingImage.objects.create(
             listing=self.active,
             image=uploaded_image("cover.png"),
@@ -2779,11 +2779,38 @@ class ListingBrowseTests(TestCase):
             reverse("listing_detail", args=[self.active.public_id])
         )
 
-        # The strip holds the second photo only and links to the full file.
-        self.assertContains(response, f'href="{second.image.url}"', count=1)
-        self.assertContains(response, second.thumbnail.url)
-        # The cover is above the strip, so its thumbnail is never repeated.
-        self.assertNotContains(response, cover.thumbnail.url)
+        # Both photos are slides in the one track, cover included.
+        self.assertContains(response, 'id="photo-1"', count=1)
+        self.assertContains(response, 'id="photo-2"', count=1)
+        self.assertContains(response, second.image.url)
+        # The index under the track repeats the cover's thumbnail, because the
+        # cover now shares the track instead of sitting above it.
+        self.assertContains(response, cover.thumbnail.url, count=1)
+        self.assertContains(response, second.thumbnail.url, count=1)
+        # A thumbnail anchors to its own slide, so the index works without the
+        # script that adds the arrows.
+        self.assertContains(response, 'href="#photo-1"', count=1)
+        self.assertContains(response, 'href="#photo-2"', count=1)
+        # The counter opens on the first photo, and the full-size link follows
+        # it.
+        self.assertContains(response, "1 / 2")
+        self.assertContains(response, f'href="{cover.image.url}"', count=1)
+
+    def test_detail_single_photo_has_no_strip_controls(self):
+        ListingImage.objects.create(
+            listing=self.active,
+            image=uploaded_image("only.png"),
+            position=0,
+        )
+
+        response = self.client.get(
+            reverse("listing_detail", args=[self.active.public_id])
+        )
+
+        # One photo has nothing to move between: no arrows, no counter, no
+        # index.
+        self.assertNotContains(response, "data-gallery-prev")
+        self.assertNotContains(response, "data-gallery-counter")
 
     def test_card_shows_a_placeholder_when_location_is_missing(self):
         self.make_listing("No location squash", meetup_location="")

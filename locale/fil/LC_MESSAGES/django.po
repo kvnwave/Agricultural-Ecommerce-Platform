@@ -698,3 +698,15 @@ msgstr "I-load ang iba pang listing"
 
 msgid "You've seen every listing."
 msgstr "Nakita mo na ang lahat ng listing."
+
+msgid "View full size"
+msgstr "Tingnan ang buong laki"
+
+msgid "Show photo %(number)s"
+msgstr "Ipakita ang larawan %(number)s"
+
+msgid "Previous photo"
+msgstr "Nakaraang larawan"
+
+msgid "Next photo"
+msgstr "Susunod na larawan"
