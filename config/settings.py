@@ -407,9 +407,10 @@ DATABASES = {
 # Vercel bundles it) and then fails on the first write, such as the session row
 # a sign-in stores, with "attempt to write a readonly database". Refusing the
 # combination at import turns that into a build that names the setting to fix.
+# DEBUG is not consulted: a deployment carrying a local .env would otherwise
+# skip the check and serve the same read-only database.
 if (
     os.getenv("VERCEL")
-    and not DEBUG
     and urlparse(DATABASE_URL).scheme in {"sqlite", "sqlite3"}
 ):
     raise ImproperlyConfigured(
