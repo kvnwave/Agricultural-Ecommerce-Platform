@@ -314,6 +314,12 @@ Differences from the `Procfile` host:
 
 - Static files are collected at build time and served from the CDN; WhiteNoise
   covers local development.
+- SQLite cannot work: the function filesystem is read-only, so a database file
+  accepts the build's migrations and then refuses the first session write. The
+  build stops with an explanation unless `DATABASE_URL` is the Supabase
+  transaction pooler (and `DIRECT_URL` the session pooler). Pointing both hosts
+  at the database the other deployment already uses is the whole migration; no
+  data has to be copied.
 - The filesystem is writable only at `/tmp` and does not survive a deployment,
   so SQLite, `media/` and anything else written to disk are gone after the next
   one.
