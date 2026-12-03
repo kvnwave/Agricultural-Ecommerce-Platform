@@ -49,6 +49,9 @@ urlpatterns = [
         TemplateView.as_view(template_name='privacy.html'),
         name='privacy_notice',
     ),
+    # Before the admin include: the admin registers a catch-all under this
+    # prefix and would swallow the catalog editor.
+    path(f"{settings.DJANGO_ADMIN_PATH}rosetta/", include("rosetta.urls")),
     path(settings.DJANGO_ADMIN_PATH, admin.site.urls),
     path('accounts/', accounts_views.profile_view, name='profile'),
     # Public seller shopfront. Usernames are the only handle exposed publicly.

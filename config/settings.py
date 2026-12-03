@@ -137,6 +137,9 @@ INSTALLED_APPS = [
     # apps' models and owns none of its own.
     'staffpanel',
     "auditlog",
+    # The Filipino catalog is edited in the browser by a native speaker.
+    # Staff-only, mounted under the admin path; it ships no models.
+    'rosetta',
 ]
 
 # Django cannot change the user model after auth tables exist, so this must be
@@ -447,6 +450,19 @@ LANGUAGES = [
 ]
 
 LOCALE_PATHS = [BASE_DIR / 'locale']
+
+# Rosetta writes locale/fil/LC_MESSAGES/django.po straight from the browser, so
+# the wording can be fixed by someone who speaks Filipino without git or
+# gettext. It is staff-gated and lives under the admin path (see config/urls.py).
+ROSETTA_LANGUAGES = [('fil', 'Filipino')]
+ROSETTA_MAIN_LANGUAGE = 'en'
+ROSETTA_SHOW_AT_ADMIN_PANEL = True
+# Staff accounts edit the catalog; rosetta's own default asks for a superuser,
+# which no one here is.
+ROSETTA_ACCESS_CONTROL_FUNCTION = 'config.permissions.can_edit_translations'
+# The development machines have no gettext, so compiling the catalog stays with
+# scripts/compile_po.py rather than rosetta shelling out to msgfmt.
+ROSETTA_AUTO_COMPILE = False
 
 TIME_ZONE = 'Asia/Manila'
 

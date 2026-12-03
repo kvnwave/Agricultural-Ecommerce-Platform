@@ -1,29 +1,30 @@
+{% load i18n %}
 {% comment %}
   Section tabs. Switching is a query parameter, so every panel is reachable
   without JavaScript and the back button works. Expects `tab` and `is_owner`.
 {% endcomment %}
-<nav class="mt-6 flex gap-1 overflow-x-auto border-b border-mist" aria-label="Profile sections">
+<nav class="mt-6 flex gap-1 overflow-x-auto border-b border-mist" aria-label="{% translate 'Profile sections' %}">
   <a href="?tab=listings"
      class="shrink-0 border-b-2 px-4 py-2.5 text-sm font-semibold transition {% if tab == 'listings' %}border-leaf text-ink{% else %}border-transparent text-mute hover:text-ink{% endif %}"
      {% if tab == 'listings' %}aria-current="page"{% endif %}>
-    Listings
+    {% translate "Listings" %}
   </a>
   <a href="?tab=about"
      class="shrink-0 border-b-2 px-4 py-2.5 text-sm font-semibold transition {% if tab == 'about' %}border-leaf text-ink{% else %}border-transparent text-mute hover:text-ink{% endif %}"
      {% if tab == 'about' %}aria-current="page"{% endif %}>
-    About
+    {% translate "About" %}
   </a>
   <a href="?tab=reviews"
      class="shrink-0 border-b-2 px-4 py-2.5 text-sm font-semibold transition {% if tab == 'reviews' %}border-leaf text-ink{% else %}border-transparent text-mute hover:text-ink{% endif %}"
      {% if tab == 'reviews' %}aria-current="page"{% endif %}>
-    Reviews
+    {% translate "Reviews" %}
   </a>
   {# A farmer's own deals; the same figures as the standalone sales page. #}
   {% if is_owner and profile_user.profile.role == 'farmer' %}
     <a href="?tab=sales"
        class="shrink-0 border-b-2 px-4 py-2.5 text-sm font-semibold transition {% if tab == 'sales' %}border-leaf text-ink{% else %}border-transparent text-mute hover:text-ink{% endif %}"
        {% if tab == 'sales' %}aria-current="page"{% endif %}>
-      Sales
+      {% translate "Sales" %}
     </a>
   {% endif %}
   {# Buyers always see Orders; a farmer keeps it once there is a purchase to show. #}
@@ -31,14 +32,14 @@
     <a href="?tab=orders"
        class="shrink-0 border-b-2 px-4 py-2.5 text-sm font-semibold transition {% if tab == 'orders' %}border-leaf text-ink{% else %}border-transparent text-mute hover:text-ink{% endif %}"
        {% if tab == 'orders' %}aria-current="page"{% endif %}>
-      Orders
+      {% translate "Orders" %}
     </a>
   {% endif %}
   {% if is_owner %}
     <a href="?tab=settings"
        class="shrink-0 border-b-2 px-4 py-2.5 text-sm font-semibold transition {% if tab == 'settings' %}border-leaf text-ink{% else %}border-transparent text-mute hover:text-ink{% endif %}"
        {% if tab == 'settings' %}aria-current="page"{% endif %}>
-      Settings
+      {% translate "Settings" %}
     </a>
   {% endif %}
 </nav>

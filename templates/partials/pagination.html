@@ -1,3 +1,4 @@
+{% load i18n %}
 {% comment %}
   Shared page navigation for paginated listing pages.
 
@@ -6,22 +7,22 @@
   keeps the current filters and only replaces `page`.
 {% endcomment %}
 {% if page_obj.paginator.num_pages > 1 %}
-  <nav class="mt-8 flex flex-wrap items-center justify-center gap-2 text-sm" aria-label="Listing pages">
+  <nav class="mt-8 flex flex-wrap items-center justify-center gap-2 text-sm" aria-label="{% translate 'Listing pages' %}">
     {% if page_obj.has_previous %}
       <a href="{% querystring page=page_obj.previous_page_number %}" class="rounded-lg border border-mist bg-paper px-3 py-1.5 text-ink transition hover:bg-mist">
-        Previous
+        {% translate "Previous" %}
       </a>
     {% else %}
       <span></span>
     {% endif %}
 
     <span class="rounded-lg bg-leaf px-3 py-1.5 font-medium text-white" aria-current="page">
-      Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}
+      {% blocktranslate with number=page_obj.number total=page_obj.paginator.num_pages %}Page {{ number }} of {{ total }}{% endblocktranslate %}
     </span>
 
     {% if page_obj.has_next %}
       <a href="{% querystring page=page_obj.next_page_number %}" class="rounded-lg border border-mist bg-paper px-3 py-1.5 text-ink transition hover:bg-mist">
-        Next
+        {% translate "Next" %}
       </a>
     {% else %}
       <span></span>

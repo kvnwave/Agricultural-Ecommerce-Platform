@@ -1,3 +1,4 @@
+{% load i18n %}
 {% comment %}
   Results for the browse page, also rendered on its own for instant search.
 
@@ -7,7 +8,7 @@
 {% endcomment %}
 {% if category_banners %}
   <div class="mt-6 flex flex-wrap items-center gap-2 text-sm" data-search-banners>
-    <span class="text-mute">Browse:</span>
+    <span class="text-mute">{% translate "Browse:" %}</span>
     {% for category in category_banners %}
       <a
         href="{% url 'category_detail' category.public_id category.slug %}"
@@ -29,7 +30,7 @@
     <input type="hidden" name="min_price" value="{{ min_price|default_if_none:'' }}">
     <input type="hidden" name="max_price" value="{{ max_price|default_if_none:'' }}">
     <button type="submit" class="rounded-full border border-leaf/40 bg-leaf/10 px-4 py-1.5 text-sm font-medium text-leaf-deep transition hover:bg-leaf/20">
-      Save this search
+      {% translate "Save this search" %}
     </button>
   </form>
 {% endif %}
@@ -45,11 +46,11 @@
 {% else %}
   <p class="mt-8 rounded-2xl border border-dashed border-mist bg-paper px-4 py-8 text-center text-sm text-mute">
     {% if fuzzy_applied %}
-      No exact matches. Try a different spelling.
+      {% translate "No exact matches. Try a different spelling." %}
     {% elif query or selected_category or selected_condition or selected_pricing or selected_location or min_price or max_price %}
-      No listings match your search.
+      {% translate "No listings match your search." %}
     {% else %}
-      No produce listed yet. Check back soon.
+      {% translate "No produce listed yet. Check back soon." %}
     {% endif %}
   </p>
 {% endif %}

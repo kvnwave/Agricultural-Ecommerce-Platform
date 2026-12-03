@@ -3306,3 +3306,39 @@ class PackagedAllauthPageTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, "allauth-panel")
+
+
+class TranslationEditorTests(TestCase):
+    """The Filipino catalog is edited in the browser, by staff only."""
+
+    def setUp(self):
+        self.staff = User.objects.create_user(
+            "translator",
+            email="translator@example.com",
+            password="temporary-pass-1",
+            is_staff=True,
+        )
+        self.buyer = User.objects.create_user(
+            "browser", email="browser@example.com", password="temporary-pass-1"
+        )
+
+    def catalog_url(self):
+        # Built from the route name: the admin path changes with settings.
+        return reverse("rosetta-file-list", kwargs={"po_filter": "project"})
+
+    @override_settings(STAFF_MFA_REQUIRED=False)
+    def test_a_staff_account_opens_the_catalog(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(self.catalog_url())
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "django.po")
+
+    def test_a_buyer_is_sent_to_the_login_page(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(self.catalog_url())
+
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/accounts/login/", response["Location"])

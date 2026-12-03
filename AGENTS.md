@@ -115,6 +115,12 @@ The development machines do not ship gettext. Edit the catalog, then build it:
 
 Commit both the `.po` and the `.mo`.
 
+A Filipino speaker can edit the wording in the browser instead: rosetta sits at
+`/control-panel/rosetta/files/project/` (staff only, behind the admin path) and
+writes `django.po` directly. It does not compile, so the command above still
+builds the `.mo`. A string only appears there once the page that prints it uses
+`{% translate %}`.
+
 ### Test and check
 
 ```bash
@@ -283,7 +289,7 @@ must live under `templates/` and extend `base.html`.
 | `notifications/email/listing_expiring.txt` / `.html` | Delivery command | Listing-expiry reminder email; text part plus HTML alternative |
 | `notifications/email/price_change.txt` / `.html` | Delivery command | Market-price-change email to a farmer with a paid listing |
 | `notifications/email/saved_search.txt` / `.html` | Delivery command | Saved-search match email to the visitor who saved it |
-| `partials/language_switch.html` | Both shells | One green POST button offering the other language; marketplace footer and auth-card bottom strip |
+| `partials/language_switch.html` | Both shells | One green POST button offering the other language; the marketplace footer and the auth shell's page footer |
 | `locale/fil/LC_MESSAGES/django.po` / `.mo` | `compile_po.py` | Filipino catalog; edit the `.po`, then compile it |
 | `listings/saved_searches.html` | `saved_searches` | Create form plus the signed-in visitor's alerts and remove buttons |
 | `email/base_email.html` | Every email with an HTML part | Shared shell: brand bar, card, blocks `headline`, `lead`, `cta`, `fallback`, `footer` |
@@ -761,11 +767,12 @@ sets the language as usual and, for a signed-in visitor, stores the choice on
 `Profile.language` so it follows them and so queued notification email can be
 rendered in it. An unknown language is ignored. Each shell shows one button
 for the other language (`partials/language_switch.html`): the marketplace
-shell puts it in the site footer, and the auth shell puts it in a strip at the
-bottom of its card. It is not in the header nav.
+shell puts it in the site footer, and the auth shell puts it in a page footer
+below its card. It is not in the header nav.
 
-The catalog is `locale/fil/LC_MESSAGES/django.po`; development machines have
-no gettext, so `python scripts/compile_po.py <in.po> <out.mo>` builds the
+The catalog is `locale/fil/LC_MESSAGES/django.po`; a staff account edits it in
+the browser through rosetta (see "Compile translations"), and development
+machines have no gettext, so `python scripts/compile_po.py <in.po> <out.mo>` builds the
 `.mo` with a small dependency-free writer. Commit both files. English copy
 lives in the templates; wrap it in `{% translate %}` (templates) or
 `gettext` (Python) before adding a catalog entry. Queued notification email

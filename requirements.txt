@@ -5,6 +5,7 @@ certifi==2026.10.23
 charset-normalizer==3.5.2
 dj-database-url==3.1.2
 django-allauth[socialaccount,mfa]==65.22.0
+django-rosetta==0.10.4
 django-storages==1.14.6
 Django==6.1.3
 # allauth.mfa imports its WebAuthn modules at URL load, so fido2 must be
@@ -14,6 +15,7 @@ gunicorn==23.0.0
 idna==3.20
 jmespath==1.1.0
 pillow==13.0.0
+polib==1.2.0
 psycopg-binary==3.3.9
 psycopg==3.3.9
 python-dateutil==2.9.0.post0
