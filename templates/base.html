@@ -30,7 +30,11 @@
   <script src="{% static 'js/flash.js' %}?v={{ js_version }}" defer></script>
   {% block extra_head %}{% endblock %}
 </head>
-<body class="bg-mist text-ink">
+{% comment %}
+    A column at least as tall as the screen: a short page leaves the footer at
+    the bottom of the viewport, a long one pushes it below the content.
+  {% endcomment %}
+<body class="flex min-h-dvh flex-col bg-mist text-ink">
   {# First focusable element on every marketplace page: jumps past the header nav. #}
   <a href="#main" class="skip-link">{% translate "Skip to content" %}</a>
   {# Same notification stack as the auth shell: first in the body, one fixed spot. #}
@@ -81,7 +85,7 @@
     render their own `<main>` leave it as the plain passthrough below.
   {% endcomment %}
   {% block frame %}{% block content %}{% endblock %}{% endblock %}
-  <footer class="mt-10 border-t border-ink/10 bg-mist">
+  <footer class="mt-auto border-t border-ink/10 bg-mist">
     <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-4">
       <nav class="flex flex-wrap items-center gap-4 text-sm text-ink/70" aria-label="Legal">
         <a href="{% url 'privacy_notice' %}" class="hover:text-ink">{% translate "Privacy" %}</a>
