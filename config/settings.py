@@ -19,7 +19,7 @@ from django.utils.csp import CSP
 from PIL import Image
 
 from config.channels import channel_layer_settings
-from config.database import database_config
+from config.database import database_config, is_supabase_database_url
 from config.env import env_bool, load_env_file
 from config.storage import supabase_storage_options
 
@@ -382,9 +382,7 @@ DATABASES = {
 # browsing. Writes are therefore refused in that combination unless they are
 # enabled deliberately with LOCAL_DB_WRITES=1. SQLite development and any
 # DEBUG=False deployment are untouched.
-REMOTE_DATABASE = "sqlite" not in DATABASE_URL and (
-    "supabase.co" in DATABASE_URL or "supabase.com" in DATABASE_URL
-)
+REMOTE_DATABASE = is_supabase_database_url(DATABASE_URL)
 LOCAL_DB_WRITES = env_bool("LOCAL_DB_WRITES")
 LOCAL_READ_ONLY = DEBUG and REMOTE_DATABASE and not LOCAL_DB_WRITES
 

@@ -28,6 +28,11 @@ SUPPORTED_SCHEMES = POSTGRES_SCHEMES | SQLITE_SCHEMES
 TRANSACTION_POOLER_PORT = 6543
 POOLER_HOST_SUFFIX = "pooler.supabase.com"
 
+# Every Supabase database endpoint is a subdomain of one of these: the pooler at
+# ``*.pooler.supabase.com`` and a project's database at ``db.<ref>.supabase.co``.
+SUPABASE_HOSTS = ("supabase.co", "supabase.com")
+SUPABASE_HOST_SUFFIXES = tuple(f".{host}" for host in SUPABASE_HOSTS)
+
 # Characters that cannot appear raw inside the password portion of a
 # connection URL. Password managers hand these out unescaped, and CPython then
 # reports a misleading "does not appear to be an IPv4 or IPv6 address" error
@@ -183,6 +188,24 @@ def uses_transaction_pooler(url):
         return parsed.port == TRANSACTION_POOLER_PORT
 
     return (parsed.hostname or "").endswith(POOLER_HOST_SUFFIX)
+
+
+def is_supabase_database_url(url):
+    """Whether ``url`` points at a Supabase database host.
+
+    The local write guard keys off this, so it compares the *parsed* hostname
+    instead of looking for the vendor name anywhere in the string: a password
+    containing ``supabase.com`` must not make a local database look remote, and
+    a lookalike host such as ``supabase.com.example`` must not either. A SQLite
+    URL has no host to match, which is why the scheme is checked first.
+    """
+
+    parsed = _parse_url_or_none(encode_url_password((url or "").strip()))
+    if parsed is None or parsed.scheme not in POSTGRES_SCHEMES:
+        return False
+
+    host = (parsed.hostname or "").lower()
+    return host in SUPABASE_HOSTS or host.endswith(SUPABASE_HOST_SUFFIXES)
 
 
 def direct_database_config(database_url, direct_url, *, ssl_require):
