@@ -450,12 +450,12 @@ def chat_offer_create(request, public_id):
 
     with transaction.atomic():
         # Lock the thread so a double submit cannot create two pending offers
-        # or slip past the decline cap.
-        locked = (
-            Conversation.objects.select_for_update()
-            .select_related("listing", "farmer")
-            .get(pk=conversation.pk)
-        )
+        # or slip past the decline cap. No select_related: ``listing`` is
+        # nullable, so joining it here would be an outer join, and Postgres
+        # refuses FOR UPDATE on the nullable side of one. The related rows are
+        # read lazily instead, and SQLite (development, tests) has no FOR
+        # UPDATE to catch the mistake.
+        locked = Conversation.objects.select_for_update().get(pk=conversation.pk)
         offers = list(locked.offers.all())
         if not locked.can_offer(request.user, offers=offers):
             messages.error(request, offer_blocked_message(locked, offers))
@@ -500,11 +500,9 @@ def chat_offer_respond(request, public_id, offer_public_id):
 
     accepted = action == "accept"
     with transaction.atomic():
-        locked = (
-            Conversation.objects.select_for_update()
-            .select_related("listing", "buyer")
-            .get(pk=conversation.pk)
-        )
+        # The lock covers the thread row only, for the same reason as the
+        # offer create above: a nullable ``listing`` join cannot be locked.
+        locked = Conversation.objects.select_for_update().get(pk=conversation.pk)
         offer = locked.offers.filter(
             public_id=offer_public_id,
             status=Offer.Status.PENDING,
