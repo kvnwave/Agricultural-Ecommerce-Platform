@@ -29,4 +29,5 @@ def asset_versions(request):
         "card_menu_js_version": _version("static/js/card-menu.js"),
         "category_js_version": _version("static/js/category-picker.js"),
         "date_js_version": _version("static/js/date-picker.js"),
+        "scroll_js_version": _version("static/js/browse-scroll.js"),
     }

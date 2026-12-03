@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% load i18n %}
+{% load static i18n %}
 {% block title %}{% translate "Browse produce" %}{% endblock %}
 
 {% block content %}
@@ -10,4 +10,8 @@
       {% include 'listings/_results.html' %}
     </div>
   </main>
+{% endblock %}
+
+{% block extra_body %}
+  <script src="{% static 'js/browse-scroll.js' %}?v={{ scroll_js_version }}" defer></script>
 {% endblock %}

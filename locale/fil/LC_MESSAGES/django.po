@@ -692,3 +692,9 @@ msgstr "%(count)s kabuuan"
 
 msgid "Listing pages"
 msgstr "Mga pahina ng listing"
+
+msgid "Load more listings"
+msgstr "I-load ang iba pang listing"
+
+msgid "You've seen every listing."
+msgstr "Nakita mo na ang lahat ng listing."

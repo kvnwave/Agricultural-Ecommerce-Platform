@@ -2635,6 +2635,28 @@ class ListingBrowseTests(TestCase):
         self.assertEqual(len(first_page.context["page_obj"]), 24)
         self.assertEqual(len(second_page.context["page_obj"]), 4)
 
+    def test_browse_offers_the_next_page_instead_of_page_links(self):
+        for index in range(25):
+            self.make_listing(f"Bulk listing {index}")
+
+        first_page = self.client.get(reverse("listings"), {"q": "Bulk"})
+
+        self.assertContains(first_page, "data-listing-sentinel")
+        self.assertContains(first_page, "?q=Bulk&amp;page=2")
+        self.assertNotContains(first_page, "Page 1 of")
+
+    def test_the_last_browse_page_offers_nothing_more(self):
+        for index in range(25):
+            self.make_listing(f"Bulk listing {index}")
+
+        last_page = self.client.get(
+            reverse("listings"), {"q": "Bulk", "page": 2}
+        )
+
+        self.assertNotContains(last_page, "data-listing-sentinel")
+        self.assertContains(last_page, "data-listing-end")
+        self.assertContains(last_page, "seen every listing")
+
     def test_browse_count_does_not_join_likes(self):
         with CaptureQueriesContext(connection) as queries:
             self.client.get(reverse("listings"))

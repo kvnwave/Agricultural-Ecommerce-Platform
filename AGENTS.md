@@ -210,6 +210,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `assets/css/input.css` | Tailwind source and theme tokens |
 | `static/css_output/output.css` | Built CSS; committed and CI-checked |
 | `static/js/htmx.min.js` | Vendored htmx |
+| `static/js/browse-scroll.js` | Browse only: appends the next page when the bottom comes near, leaving the Load more link for no-JS and keyboard use |
 | `static/js/listing-likes.js` | Live card save counts and saved-grid refresh |
 | `static/js/card-menu.js` | Card More options menu: closes on Escape/outside click, copies a listing link |
 | `static/js/flash.js` | Notification dismissal, auto-hide, and popups for failed htmx requests |
@@ -255,7 +256,8 @@ must live under `templates/` and extend `base.html`.
 | `pricing/_reference_panel.html` | `reference_lookup` (htmx) | Reference range, sample size and date under the listing form's category and unit, or the not-enough-data note |
 | `pricing/history.html` | `reference_history` | Date-range log of one commodity's daily snapshots |
 | `listings/listing_confirm_delete.html` | `listing_delete` | Delete confirmation |
-| `partials/pagination.html` | Browse, saved, dashboard | Expects `page_obj` |
+| `partials/pagination.html` | Saved, dashboard | Expects `page_obj`; numbered Previous/Next links |
+| `listings/_next_page.html` | `listings/_results.html` (browse) | Expects `page_obj`; one "Load more listings" link in `[data-listing-sentinel]` that `browse-scroll.js` follows, or the end line |
 | `partials/flash.html` | `base.html` and `account/base_auth.html` | Level-aware message stack in one fixed top-center slot; every message is rendered server-side, plus the icon sprite `flash.js` also references |
 | `partials/form_errors.html` | Listing, profile, username, review forms | Top-of-form error summary; expects `form` |
 | `partials/avatar.html` | Profile and seller displays | Expects `avatar_user` or current `user`; `avatar_class` overrides the default `h-10 w-10` |
@@ -584,7 +586,9 @@ Python scan.
   for those.
 - `page` is an integer. A non-integer falls back to page 1; an out-of-range
   number falls back to the last page.
-- Pagination is 24 items per page on browse, saved, and farmer dashboard.
+- Each page is 24 items on browse, saved, and the farmer dashboard. Browse
+  appends the next page as the visitor reaches the bottom (see Browse); saved
+  and the dashboard keep the numbered page links.
 - Ordering is newest first with `-id` as a tiebreaker so pagination stays
   stable. A signed-in visitor's browse feed puts the farmers they follow first
   (`-is_followed, -created_at, -id`); anonymous visitors and visitors with no
@@ -816,8 +820,19 @@ has no controls of its own. The view still honours `q`, `category`,
 `condition`, `pricing`, `location`, `min_price`, `max_price`, and the
 `X-Listings-Fragment` fragment request, so a filter link elsewhere keeps
 working; only the form is absent. When the design lands, the controls build a
-plain GET form and `{% querystring %}` in the pagination partial already keeps
+plain GET form and `{% querystring %}` in the next-page link already keeps
 every filter across pages.
+
+Browse has no numbered page links: `listings/_next_page.html` renders one real
+"Load more listings" link inside `[data-listing-sentinel]`, and
+`static/js/browse-scroll.js` follows it with an `IntersectionObserver` when it
+comes within 600px of the viewport, appending the returned fragment's cards to
+`[data-listing-grid]` and swapping in the response's own sentinel. One request
+runs at a time and a detached sentinel stops a stale page from landing, so a
+filter change or a back navigation cannot append the wrong list. The link pages
+on its own without JavaScript, `?page=N` still renders that page alone, and the
+`role="status"` line reports each load. The saved grid and the dashboard keep
+`partials/pagination.html`.
 
 Use `{% url 'listing_detail' listing.public_id %}` for cards,
 `{% url 'liked_listings' %}` for saved, and `{% url 'my_listings' %}` for the
@@ -1865,6 +1880,9 @@ database or storage, for the host's liveness probe.
 ## Pagination
 
 Browse, saved, and farmer dashboard provide `page_obj` with 24 items per page.
+Browse's links are the single "Load more" link in `listings/_next_page.html`,
+which `browse-scroll.js` follows as the visitor scrolls; the numbered strip in
+`partials/pagination.html` is used by saved and the dashboard.
 
 | Attribute | Meaning |
 | --- | --- |
