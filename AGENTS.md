@@ -345,7 +345,8 @@ must live under `templates/` and extend `base.html`.
   has no usable password. Closing sets `is_active=False`, records
   `deactivated_at`/`deactivated_by`, and replaces the password hash so other
   sessions stop authenticating. The staff panel shows "Closed by owner" rather
-  than "Suspended".
+  than "Suspended". Suspending from that panel opens a small confirmation with
+  an optional reason, and the `AuditEntry` keeps the reason when one is typed.
 - Deleting is separate from closing and needs the same re-authentication. It
   anonymizes the row (`accounts/deletion.py`): email becomes
   `deleted-<id>@invalid`, username `deleted-<id>`, names, photos, addresses and

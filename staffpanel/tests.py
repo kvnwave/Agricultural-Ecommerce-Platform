@@ -503,6 +503,33 @@ class AccountManagementTests(TestCase):
         self.staff.refresh_from_db()
         self.assertTrue(self.staff.is_active)
 
+    def test_a_suspension_keeps_the_reason_it_was_given(self):
+        self.client.post(
+            reverse("staff_user_status", args=[self.farmer.pk]),
+            {"note": "Repeated no-shows"},
+        )
+
+        entry = AuditEntry.objects.get(
+            action=AuditEntry.Action.ACCOUNT_SUSPENDED
+        )
+        self.assertIn("Repeated no-shows", entry.detail)
+
+    def test_a_suspension_without_a_reason_is_still_recorded(self):
+        self.client.post(reverse("staff_user_status", args=[self.farmer.pk]))
+
+        entry = AuditEntry.objects.get(
+            action=AuditEntry.Action.ACCOUNT_SUSPENDED
+        )
+        self.assertEqual(entry.detail, "")
+
+    def test_the_queue_asks_before_it_suspends(self):
+        self.client.force_login(self.staff)
+
+        response = self.client.get(reverse("staff_users"))
+
+        self.assertContains(response, 'name="note"')
+        self.assertContains(response, "Suspend account")
+
     def test_changing_a_role(self):
         self.client.post(
             reverse("staff_user_role", args=[self.buyer.pk]),
