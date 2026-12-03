@@ -217,6 +217,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `static/js/security-dialogs.js` | Opens, focuses, and closes the Settings Email/Username/Password dialogs |
 | `static/js/profile-dialog.js` | Opens, focuses, and closes the edit-profile dialog; upgrades the server-rendered open dialog to a modal |
 | `static/js/email-change.js` | Ticks down the email-change resend cooldown and re-enables the button |
+| `static/js/category-picker.js` | Listing form: branded category panel over the native select, one instance per `[data-category-picker]` field |
 | `.github/workflows/` | CI, CodeQL |
 | `requirements-future.txt` | Infrastructure packages not imported yet |
 
