@@ -428,11 +428,12 @@ locks the profile row so concurrent attempts cannot lose a failure.
   lock in the same transaction as the order: the stock drops by that amount,
   and at zero the listing becomes `sold_out`. An over-stock accept clamps at
   zero rather than going negative.
-- The farmer dashboard's card carries a one-tap `Mark sold out` / `Mark
-  available` form (`listing_status`, POST, owner-scoped) for the two states a
-  farmer changes between deliveries; an expired listing gets a Restore button
-  there instead. Drafts and archived listings have no switch; they still go
-  through the edit form.
+- The farmer dashboard's card carries a one-tap `Mark sold out` form
+  (`listing_status`, POST, owner-scoped). Coming back opens a small panel that
+  asks for the stock amount and publishes exactly that; an expired listing
+  gets the same panel labelled Restore instead. A missing or unusable amount is
+  refused and the listing stays sold out. Drafts and archived listings have no
+  switch; they still go through the edit form.
 - Free and paid are mutually exclusive: `is_free=True` requires `price=None`;
   `is_free=False` requires a price of at least `0.01`. A database constraint
   enforces this.

@@ -1956,15 +1956,36 @@ class ListingStatusActionTests(TestCase):
         )
         self.client.force_login(self.farmer)
 
-        response = self.client.post(self.url)
+        response = self.client.post(self.url, {"stock_quantity": "3"})
 
         self.assertRedirects(response, reverse("my_listings"))
         listing = self.reload()
         self.assertEqual(listing.status, Listing.Status.ACTIVE)
-        # Active needs stock, so the switch restores a starting unit.
-        self.assertEqual(listing.stock_quantity, Decimal("1"))
+        # The amount the farmer typed is what goes back on the market.
+        self.assertEqual(listing.stock_quantity, Decimal("3.00"))
         self.assertIsNone(listing.sold_out_at)
         self.assertEqual(listing.status_note, "")
+
+    def test_reopening_without_an_amount_is_refused(self):
+        Listing.objects.filter(pk=self.listing.pk).mark_sold_out()
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(self.url, follow=True)
+
+        listing = self.reload()
+        self.assertEqual(listing.status, Listing.Status.SOLD_OUT)
+        self.assertEqual(listing.stock_quantity, Decimal("0"))
+        self.assertContains(
+            response, "Enter the amount you have in stock"
+        )
+
+    def test_reopening_with_junk_is_refused(self):
+        Listing.objects.filter(pk=self.listing.pk).mark_sold_out()
+        self.client.force_login(self.farmer)
+
+        for value in ("0", "-2", "a lot"):
+            self.client.post(self.url, {"stock_quantity": value}, follow=True)
+            self.assertEqual(self.reload().status, Listing.Status.SOLD_OUT)
 
     def test_another_farmer_gets_a_404(self):
         self.client.force_login(self.other_farmer)
@@ -1992,15 +2013,15 @@ class ListingStatusActionTests(TestCase):
         )
         self.client.force_login(self.farmer)
 
-        response = self.client.post(self.url)
+        response = self.client.post(self.url, {"stock_quantity": "4"})
 
         self.assertRedirects(response, reverse("my_listings"))
         listing = self.reload()
         self.assertEqual(listing.status, Listing.Status.ACTIVE)
-        self.assertEqual(listing.stock_quantity, Decimal("4"))
+        self.assertEqual(listing.stock_quantity, Decimal("4.00"))
         self.assertEqual(listing.status_note, "")
 
-    def test_an_expired_sold_out_listing_gets_a_starting_unit(self):
+    def test_an_expired_sold_out_listing_takes_the_typed_amount(self):
         Listing.objects.filter(pk=self.listing.pk).update(
             status=Listing.Status.EXPIRED,
             stock_quantity=Decimal("0"),
@@ -2008,11 +2029,11 @@ class ListingStatusActionTests(TestCase):
         )
         self.client.force_login(self.farmer)
 
-        self.client.post(self.url)
+        self.client.post(self.url, {"stock_quantity": "2"})
 
         listing = self.reload()
         self.assertEqual(listing.status, Listing.Status.ACTIVE)
-        self.assertEqual(listing.stock_quantity, Decimal("1"))
+        self.assertEqual(listing.stock_quantity, Decimal("2.00"))
 
     def test_get_is_not_allowed(self):
         self.client.force_login(self.farmer)
@@ -2031,7 +2052,10 @@ class ListingStatusActionTests(TestCase):
         self.assertContains(self.client.get(reverse("my_listings")), "Mark sold out")
 
         Listing.objects.filter(pk=self.listing.pk).mark_sold_out()
-        self.assertContains(self.client.get(reverse("my_listings")), "Mark available")
+        dashboard = self.client.get(reverse("my_listings"))
+        self.assertContains(dashboard, "Mark available")
+        # Reopening asks for the amount instead of assuming one unit.
+        self.assertContains(dashboard, 'name="stock_quantity"')
 
 
 class ListingAgeFilterTests(TestCase):
@@ -4784,7 +4808,8 @@ class SavedSearchTests(TestCase):
         self.client.force_login(self.farmer)
 
         self.client.post(
-            reverse("listing_status", args=[self.listing.public_id])
+            reverse("listing_status", args=[self.listing.public_id]),
+            {"stock_quantity": "5"},
         )
 
         self.assertTrue(
