@@ -1202,3 +1202,32 @@ class FilipinoCatalogTests(TestCase):
                 translation.gettext("No reports for this farmer yet."),
                 "Wala pang ulat para sa magsasakang ito.",
             )
+
+
+class TemplateCommentTests(SimpleTestCase):
+    """A `{# ... #}` comment is single-line; a wrapped one prints as text.
+
+    Django only strips the marker when the closing `#}` is on the same line,
+    so a comment spread over two lines lands in the page. The check reads the
+    templates rather than one page, because the mistake is easy to repeat in
+    any of them.
+    """
+
+    def test_no_template_comment_spans_lines(self):
+        templates = Path(settings.BASE_DIR) / "templates"
+        offenders = []
+
+        for path in sorted(templates.rglob("*.html")):
+            for number, line in enumerate(
+                path.read_text(encoding="utf-8").splitlines(), 1
+            ):
+                start = line.find("{#")
+                if start != -1 and line.find("#}", start) == -1:
+                    offenders.append(f"{path.relative_to(templates)}:{number}")
+
+        self.assertEqual(
+            offenders,
+            [],
+            "these lines open a {# comment that does not close on the line; "
+            "use {% comment %} ... {% endcomment %} instead",
+        )
