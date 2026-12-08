@@ -384,8 +384,3 @@ you want to use, fork or redistribute this code, open an issue and ask first.
 - The Django, django-allauth, Django Channels, htmx and Tailwind teams
 - [Supabase](https://supabase.com/) for Postgres and object storage, and
   [Mailjet](https://www.mailjet.com/) for transactional mail
-
-## Author
-
-Built by [Kevin Aguilera (@kvnwave)](https://github.com/kvnwave). Open an
-issue on this repository for questions, bug reports or collaboration.
