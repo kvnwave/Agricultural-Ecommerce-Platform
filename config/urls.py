@@ -25,6 +25,7 @@ from accounts.admin_forms import MarketplaceAdminAuthenticationForm
 from config import language as language_views
 from config.csp import csp_report_view
 from config.health import health_check
+from listings.views import listings_view
 from notifications import views as notifications_views
 from staffpanel import views as staffpanel_views
 
@@ -34,12 +35,9 @@ admin.site.login_form = MarketplaceAdminAuthenticationForm
 
 urlpatterns = [
     path("i18n/setlang/", language_views.set_language, name="set_language"),
-    # Temporary main page: a bare menu of links, no header or navigation.
-    path(
-        '',
-        TemplateView.as_view(template_name='home.html'),
-        name='home',
-    ),
+    # The landing page is the marketplace feed itself: `/` and `/listings/`
+    # render the same view, so opening the site root lands on the listings.
+    path('', listings_view, name='home'),
     # Dependency-free liveness check; exempt from the app-wide request cap.
     path('healthz/', health_check, name='health_check'),
     # RA 10173 notice: signup links here, and the page names every field the

@@ -832,7 +832,9 @@ class ReferenceProvenanceTests(TestCase):
 # The one place the query budgets are stated: a regression fails here.
 REFERENCE_LOOKUP_QUERIES = 2
 LISTING_DETAIL_QUERIES = 4
-BROWSE_PAGE_QUERIES = 4
+# Browse now also counts the whole market for the landing page's banner: the
+# public listing count and the farmer count. Both are constant, not per row.
+BROWSE_PAGE_QUERIES = 6
 
 
 class QueryBudgetTests(TestCase):

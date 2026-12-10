@@ -746,3 +746,42 @@ msgstr[1] "%(n)s taon ang nakalipas"
 
 msgid "You arrange the drop-off with the buyer in chat once you agree."
 msgstr "Ikaw ang mag-aayos ng paghahatid sa buyer sa chat kapag nagkasundo na kayo."
+
+msgid "Search Products"
+msgstr "Maghanap ng Produkto"
+
+msgid "Manage"
+msgstr "Pamahalaan"
+
+msgid "Fresh produce from local farms"
+msgstr "Sariwang ani mula sa mga lokal na bukid"
+
+msgid "Farmers"
+msgstr "Mga magsasaka"
+
+msgid "Newest"
+msgstr "Pinakabago"
+
+msgid "Lowest price"
+msgstr "Pinakamababang presyo"
+
+msgid "Free first"
+msgstr "Libre muna"
+
+msgid "Followed farmers"
+msgstr "Mga sinusubaybayang magsasaka"
+
+msgid "You do not follow any farmer yet."
+msgstr "Wala ka pang sinusubaybayang magsasaka."
+
+msgid "Sort listings"
+msgstr "Ayusin ang mga listahan"
+
+msgid "Browse categories"
+msgstr "Mag-browse ng mga kategorya"
+
+msgid "Marketplace today"
+msgstr "Merkado ngayon"
+
+msgid "Show all"
+msgstr "Ipakita lahat"

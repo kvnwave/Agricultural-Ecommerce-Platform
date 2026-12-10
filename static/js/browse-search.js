@@ -14,6 +14,7 @@
   var status = document.getElementById("search-status");
   var dialog = document.getElementById("filter-dialog");
   var openFilters = document.querySelector("[data-open-filters]");
+  var panel = document.getElementById("search-panel");
 
   if (!form || !input || !suggestions || !results) {
     return;
@@ -42,6 +43,27 @@
     });
   }
 
+  // The saved-search panel sits under the pill. Focus shows it, a typed
+  // character or Escape closes it, and so does a click anywhere else, because
+  // it covers the category strip while it is open.
+  function openPanel() {
+    if (panel) panel.classList.remove("hidden");
+  }
+
+  function closePanel() {
+    if (panel) panel.classList.add("hidden");
+  }
+
+  if (panel) {
+    input.addEventListener("focus", openPanel);
+    document.addEventListener("click", function (event) {
+      if (event.target === input || panel.contains(event.target)) {
+        return;
+      }
+      closePanel();
+    });
+  }
+
   var suggestUrl = input.getAttribute("data-suggest-url");
   var options = [];
   var activeIndex = -1;
@@ -54,6 +76,7 @@
     var data = new FormData(form);
     [
       "q",
+      "sort",
       "category",
       "condition",
       "pricing",
@@ -104,6 +127,7 @@
     }
     input.value = option.query;
     hideSuggestions();
+    closePanel();
     refreshResults();
   }
 
@@ -220,6 +244,7 @@
   }
 
   input.addEventListener("input", function () {
+    closePanel();
     window.clearTimeout(suggestTimer);
     window.clearTimeout(resultTimer);
 
@@ -247,6 +272,7 @@
       }
     } else if (event.key === "Escape") {
       hideSuggestions();
+      closePanel();
     }
   });
 
@@ -258,6 +284,7 @@
   form.addEventListener("submit", function (event) {
     event.preventDefault();
     hideSuggestions();
+    closePanel();
     closeFilters();
     refreshResults();
   });

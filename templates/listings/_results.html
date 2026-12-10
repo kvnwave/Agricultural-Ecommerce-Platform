@@ -45,8 +45,13 @@
 
   {% include 'listings/_next_page.html' %}
 {% else %}
-  <p class="mt-8 rounded-2xl border border-dashed border-mist bg-paper px-4 py-8 text-center text-sm text-mute">
-    {% if fuzzy_applied %}
+  <p class="mt-6 rounded-2xl border border-dashed border-mist bg-paper px-4 py-10 text-center text-sm text-mute">
+    {% if selected_sort == "following" %}
+      {% translate "You do not follow any farmer yet." %}
+      <a href="{% url 'category_index' %}" class="text-leaf-deep underline underline-offset-2 hover:text-leaf">
+        {% translate "Browse categories" %}
+      </a>
+    {% elif fuzzy_applied %}
       {% translate "No exact matches. Try a different spelling." %}
     {% elif query or selected_category or selected_condition or selected_pricing or selected_location or min_price or max_price %}
       {% translate "No listings match your search." %}

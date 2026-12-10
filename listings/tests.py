@@ -29,7 +29,7 @@ from django.urls import reverse
 from django.utils import timezone
 from PIL import Image
 
-from accounts.models import Profile, User
+from accounts.models import Follow, Profile, User
 from chat.models import Conversation, Offer
 from config.tests import flash_stack_state
 from notifications.models import Notification, NotificationDelivery
@@ -2199,11 +2199,11 @@ class ListingBrowseTests(TestCase):
         data.update(overrides)
         return Listing.objects.create(**data)
 
-    def test_root_serves_temporary_menu(self):
+    def test_root_serves_the_landing_page(self):
         response = self.client.get("/")
 
         self.assertEqual(response.status_code, 200)
-        self.assertTemplateUsed(response, "home.html")
+        self.assertTemplateUsed(response, "listings/listings.html")
         self.assertContains(
             response,
             'href="{}"'.format(reverse("listings")),
@@ -2727,8 +2727,11 @@ class ListingBrowseTests(TestCase):
             if '"__count"' in query["sql"]
         ]
 
-        self.assertEqual(len(count_queries), 1)
-        self.assertNotIn("listinglike", count_queries[0].lower())
+        # The page count and the banner's two counts; none may join the likes
+        # table, which was the slow part this test guards.
+        self.assertGreaterEqual(len(count_queries), 1)
+        for query in count_queries:
+            self.assertNotIn("listinglike", query.lower())
 
     def test_detail_renders_listing(self):
         response = self.client.get(
@@ -2924,7 +2927,7 @@ class ListingBrowseTests(TestCase):
         self.assertContains(response, "text-mute/60 italic")
         # One line always: no clamping to two lines in the card.
         self.assertNotContains(response, "line-clamp-2")
-        # The price pill carries the unit so cards are comparable at a glance.
+        # The price carries the unit so cards are comparable at a glance.
         self.assertContains(response, "₱100.00 / kg")
 
     def test_every_card_reserves_the_same_location_slot(self):
@@ -4903,6 +4906,127 @@ class SavedSearchTests(TestCase):
                 kind=Notification.Kind.SAVED_SEARCH,
             ).exists()
         )
+
+
+class LandingPageTests(TestCase):
+    """The Figma landing page: sort tabs, counts and the saved-search panel."""
+
+    def setUp(self):
+        self.farmer = User.objects.create_user(
+            "landing-farmer",
+            email="landing-farmer@example.com",
+            password="temporary-pass-1",
+        )
+        self.farmer.profile.role = Profile.Role.FARMER
+        self.farmer.profile.save(update_fields=["role"])
+        self.other_farmer = User.objects.create_user(
+            "landing-other",
+            email="landing-other@example.com",
+            password="temporary-pass-1",
+        )
+        self.other_farmer.profile.role = Profile.Role.FARMER
+        self.other_farmer.profile.save(update_fields=["role"])
+        self.buyer = User.objects.create_user(
+            "landing-buyer",
+            email="landing-buyer@example.com",
+            password="temporary-pass-1",
+        )
+        self.category, _ = Category.objects.get_or_create(name="Landing Okra")
+        self.cheap = self.make_listing("Cheap okra", "10.00")
+        self.dear = self.make_listing("Dear okra", "90.00")
+        self.free = self.make_listing("Free okra", None, is_free=True)
+        self.unfollowed = self.make_listing(
+            "Other okra",
+            "50.00",
+            farmer=self.other_farmer,
+        )
+
+    def make_listing(self, title, price, is_free=False, **overrides):
+        values = {
+            "farmer": self.farmer,
+            "category": self.category,
+            "title": title,
+            "description": "Picked this morning.",
+            "price": None if price is None else Decimal(price),
+            "is_free": is_free,
+            "stock_quantity": Decimal("20"),
+            "status": Listing.Status.ACTIVE,
+            "available_on": "2026-12-01",
+            "meetup_location": "Lucena City",
+        }
+        values.update(overrides)
+        return Listing.objects.create(**values)
+
+    def test_lowest_price_puts_the_cheapest_first_and_free_last(self):
+        response = self.client.get(reverse("listings"), {"sort": "price"})
+
+        listings = list(response.context["page_obj"].object_list)
+
+        self.assertEqual(response.context["selected_sort"], "price")
+        self.assertEqual(listings[0].pk, self.cheap.pk)
+        self.assertEqual(listings[-1].pk, self.free.pk)
+
+    def test_free_first_puts_the_free_listing_on_top(self):
+        response = self.client.get(reverse("listings"), {"sort": "free"})
+
+        self.assertEqual(response.context["listings"][0].pk, self.free.pk)
+
+    def test_followed_farmers_is_hidden_and_ignored_without_an_account(self):
+        response = self.client.get(reverse("listings"), {"sort": "following"})
+
+        self.assertEqual(response.context["selected_sort"], "newest")
+        self.assertNotContains(response, "Followed farmers")
+
+    def test_followed_farmers_narrows_to_the_people_you_follow(self):
+        Follow.objects.create(follower=self.buyer, farmer=self.farmer)
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("listings"), {"sort": "following"})
+
+        self.assertEqual(response.context["page_obj"].paginator.count, 3)
+        self.assertContains(response, "Followed farmers")
+
+    def test_an_unknown_sort_falls_back_to_newest(self):
+        response = self.client.get(reverse("listings"), {"sort": "sideways"})
+
+        self.assertEqual(response.context["selected_sort"], "newest")
+
+    def test_the_category_strip_links_to_every_category(self):
+        response = self.client.get(reverse("listings"))
+
+        self.assertContains(response, "Show all")
+        self.assertContains(
+            response,
+            f'href="{reverse("category_index")}"',
+        )
+
+    def test_the_banner_counts_the_whole_market_not_the_search(self):
+        response = self.client.get(reverse("listings"), {"q": "cheap"})
+
+        self.assertEqual(
+            response.context["stats"]["listings"],
+            Listing.objects.public().count(),
+        )
+        self.assertEqual(response.context["stats"]["farmers"], 2)
+        self.assertContains(response, "Fresh produce from local farms")
+
+    def test_the_search_panel_lists_the_visitors_saved_searches(self):
+        SavedSearch.objects.create(user=self.buyer, query="okra")
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("listings"))
+
+        chips = response.context["saved_search_chips"]
+        self.assertEqual(len(chips), 1)
+        self.assertEqual(chips[0]["label"], "okra")
+        self.assertEqual(chips[0]["count"], 4)
+        self.assertContains(response, 'id="search-panel"')
+
+    def test_a_visitor_without_saved_searches_gets_no_panel(self):
+        response = self.client.get(reverse("listings"))
+
+        self.assertEqual(response.context["saved_search_chips"], [])
+        self.assertNotContains(response, 'id="search-panel"')
 
 
 class PerformanceBudgetTests(TestCase):

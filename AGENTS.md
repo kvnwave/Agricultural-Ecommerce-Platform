@@ -214,6 +214,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `static/js/browse-search.js` | Browse only: debounced instant results, search suggestions, and the search box plus filter `<dialog>` controls |
 | `static/js/listing-likes.js` | Live card save counts and saved-grid refresh |
 | `static/js/card-menu.js` | Card More options menu: closes on Escape/outside click, copies a listing link |
+| `static/js/profile-menu.js` | Header avatar: opens and closes the account sheet |
 | `static/js/flash.js` | Notification dismissal, auto-hide, and popups for failed htmx requests |
 | `static/js/security-dialogs.js` | Opens, focuses, and closes the Settings Email/Username/Password dialogs |
 | `static/js/profile-dialog.js` | Opens, focuses, and closes the edit-profile dialog; upgrades the server-rendered open dialog to a modal |
@@ -234,10 +235,10 @@ must live under `templates/` and extend `base.html`.
 | `listings/categories.html` | `category_index` | Parent categories, expandable subcategories, client-side search |
 | `listings/_category_tile.html` | `listings/categories.html` | 48px parent tile: the category's photograph, or its monogram when `icon` is empty; expects `category` |
 | `listings/category_detail.html` | `category_detail` | Shared category page: breadcrumb, title, product count, listing grid |
-| `listings/_listing_card.html` | Included by browse and saved pages | Expects `listing`; see "Browse and saved listing card" |
+| `listings/_listing_card.html` | Included by browse, category pages and the saved grid | Expects `listing`; square photo with age and menu, title with the save heart, price and location, seller at the bottom |
 | `listings/_card_menu.html` | Both listing cards | More options disclosure: Save/Remove save, Copy link, Report listing (red) |
 | `listings/listing_detail.html` | `listing_detail` | Detail, photos, one action row (message, offer, save), seller footer |
-| `listings/_like_button.html` | htmx response from `listing_like_toggle` | Expects `listing`, `is_liked`; `compact=True` renders the round card heart |
+| `listings/_like_button.html` | htmx response from `listing_like_toggle` | Expects `listing`, `is_liked`; `compact=True` renders the round cover heart, `bare=True` the plain heart in a card's title row |
 | `listings/liked_listings.html` | `liked_listings` | Saved page shell; the grid lives in `_saved_results.html` |
 | `listings/_saved_results.html` | `liked_listings` and its fragment response | Saved grid, pagination and empty state; swapped in by `static/js/listing-likes.js` |
 | `listings/my_listings.html` | `my_listings` | Farmer dashboard; still the post-create/edit/delete landing page |
@@ -301,7 +302,8 @@ must live under `templates/` and extend `base.html`.
 | `email/_button.html` | Emails with a call to action | Green pill button; expects `url` and `label` |
 | `account/email/<name>_subject.txt`, `<name>_message.txt` / `.html` | allauth | Subjects and bodies for the six account emails |
 | `accounts/email/email_change_code`, `_confirm`, `_done` (`.txt` / `.html`) | `accounts/emails.py` | Sign-in code, confirm-new-address and address-changed mails |
-| `home.html` | `home` | Landing page: hero, how it works, sell-produce call to action |
+| `listings/_search_panel.html` | `listings.html` | Landing saved-search panel: heading, up to three chips with match counts, `Manage`; expects `saved_search_chips` |
+| `listings/_category_strip.html` | `listings.html` | "Categories" heading, then a sideways strip of parent-category photo tiles that ends with a `Show all` tile to `/categories/`; expects `category_tiles` |
 | `privacy.html` | `privacy_notice` | RA 10173 notice: what is collected, why, retention, a Security section, owner choices; signup and the footer link it |
 | `bare.html` | Error pages (500), allauth shells | Minimal shell without navigation |
 
@@ -560,7 +562,7 @@ within 10 seconds, and any marketplace action within 3 seconds. The
 `PerformanceBudgetTests` seed 300 listings and assert both the wall-clock bound
 and a constant query budget for browse search/filters, listing detail with its
 reference panel, and price history. On the development machine that dataset
-measured roughly 70 ms (5 queries) for browse, 28 ms (4) for a listing detail,
+measured roughly 70 ms (6 queries) for browse, 28 ms (4) for a listing detail,
 and 29 ms (4) for history; those numbers are a baseline, not a 500-user load
 test. Keeping the query count flat is what makes the page cost independent of
 catalogue size.
@@ -641,18 +643,28 @@ Do not add a second header, navigation, or logout form. The navigation shows:
   marketplace. It currently renders the word `logo` as a placeholder, in the
   header and in `partials/logo.html` on the auth pages; swap both when a logo
   asset exists.
-- Browse and Categories for everyone. Categories opens
-  `/categories/`, which is otherwise reachable only from a search result.
-  (There is still no search box on the browse page; see the note under Browse.)
+- Categories for everyone (the grid icon). It opens `/categories/`, which is
+  otherwise reachable only from a search result. The brand covers Browse.
 - Saved, Messages, Notifications, Profile, and Log out for signed-in users.
   Messages opens the chat inbox at `/chat/`, so buyers and farmers can return
   to a conversation without starting a new inquiry. Notifications shows the
-  user's unread count.
+  user's unread count as a badge on the bell.
+- Every icon link carries its icon at every width and adds its label from
+  `sm` (640 px), following the Figma "Final" frames on a phone and keeping
+  readable text navigation on a desktop. The icon-only phone state is named
+  by the link's `aria-label`.
+- No search box and no "Saved searches" link live in the header: the landing
+  page's search pill owns search, and its saved-search panel links to
+  `/listings/saved-searches/`.
+- No selling pill and no Log out button sit in the header. The selling entry
+  and Log out belong to the account sheet, so the header stays short.
 - "Sell produce" only for signed-in farmers. The dashboard is reached from the
   profile page's Listings tab; there is no separate "My listings" nav link.
 - "Start selling", Saved, Profile, and Log out for signed-in buyers. "Start
   selling" opens the profile page's upgrade section (`#start-selling`). The
   browse page carries no duplicate "Saved listings" / "Sell produce" /
+  "Become a farmer" link row; the header is the only navigation.
+- The browse page carries no duplicate "Saved listings" / "Sell produce" /
   "Become a farmer" link row; the header is the only navigation.
 - Staff for staff accounts only: opens `/staff/monitor/`. A staff account must
   enrol an authenticator before any page loads, because
@@ -704,7 +716,7 @@ one-off notice.
 
 | Path | URL name | Methods | Access | Template |
 | --- | --- | --- | --- | --- |
-| `/` | `home` | GET | Public | `home.html` |
+| `/` | `home` | GET | Public | `listings/listings.html` (the same view as `/listings/`) |
 | `/privacy/` | `privacy_notice` | GET | Public | `privacy.html` |
 | `/categories/` | `category_index` | use GET | Public | `listings/categories.html` |
 | `/categories/<public_id>/<slug>/` | `category_detail` | GET | Public | `listings/category_detail.html` |
@@ -827,16 +839,39 @@ Context:
 | `min_price` | `Decimal` or `None` | Parsed floor for `price`; `None` when ignored |
 | `max_price` | `Decimal` or `None` | Parsed ceiling for `price`; `None` when ignored |
 | `category_banners` | list | Up to three categories matching the search, linked above the results |
+| `category_tiles` | list | Parent categories for the landing strip, at most 12 |
+| `stats` | dict | `listings`, `farmers`, `categories`: the whole market, not the filtered page |
+| `sort_options` | list of `(value, label)` | The tabs; `following` is absent for an anonymous visitor |
+| `selected_sort` | string | `newest`, `price`, `free` or `following`; `newest` when ignored |
+| `saved_search_chips` | list | Signed-in visitor's three newest saved searches, each with `label`, `count` and `url` |
 | `fuzzy_applied` | boolean | True when the typo fallback produced the results |
 
-The page renders the heading and the listing grid only: there is no search or
-filter card while the design is being finalized in Figma, so the browse page
-has no controls of its own. The view still honours `q`, `category`,
-`condition`, `pricing`, `location`, `min_price`, `max_price`, and the
-`X-Listings-Fragment` fragment request, so a filter link elsewhere keeps
-working; only the form is absent. When the design lands, the controls build a
-plain GET form and `{% querystring %}` in the next-page link already keeps
-every filter across pages.
+The page is the landing page and the marketplace in one, following the Figma
+"Final" landing frames: an `sr-only` `h1` (the frame has no visible heading),
+the search pill, the saved-search panel, the parent-category strip, the
+market-count banner, the sort tabs with a `Filters` button, then the grid.
+It is one plain GET form (`browse-filters`) holding the pill, a hidden
+`sort` field and the filter `<dialog>`, so every control works without
+JavaScript and keeps the others: the tabs are `{% querystring %}` links, the
+next-page link keeps every filter, and an `X-Listings-Fragment` request gets
+`listings/_results.html` alone.
+
+`sort` rules: `newest` keeps the followed-farmers-first order; `price` orders
+by price ascending with free (null-priced) listings last; `free` puts free
+listings first; `following` keeps only followed farmers' listings and is
+ignored for an anonymous visitor, who also does not see its tab. An unknown
+value falls back to `newest`. Sorting never changes the saved-search criteria:
+the `Save this search` form carries the filters, not the tab.
+
+The saved-search panel opens when the pill gets focus and closes on Escape, an
+outside click or the first typed character, when the suggestions take over
+(`browse-search.js` owns both). A chip links to that saved search's own
+filters; `SavedSearch.public_matches()` counts only public listings, so the
+badge cannot promise a row the visitor cannot open.
+
+The banner counts the whole market on every request: the public listing
+count, the number of farmers with a public listing, and the category count.
+That is two extra queries; they are constants, not per-row work.
 
 Browse has no numbered page links: `listings/_next_page.html` renders one real
 "Load more listings" link inside `[data-listing-sentinel]`, and

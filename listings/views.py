@@ -14,6 +14,7 @@ from django.db.models import (
     BooleanField,
     Count,
     Exists,
+    F,
     IntegerField,
     OuterRef,
     Q,
@@ -26,6 +27,7 @@ from django.shortcuts import get_object_or_404, redirect, render, resolve_url
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_http_methods, require_POST
 
 from accounts.locations import capture_barangay
@@ -54,6 +56,23 @@ SUGGESTION_LIMIT = 8
 # nothing. Growing past this needs a trigram index, not a bigger window.
 FUZZY_CANDIDATE_LIMIT = 1000
 SEARCH_BANNER_COUNT = 3
+# The landing page's tabs. Each one is a real order or filter, so a tab is a
+# plain link and works with no JavaScript.
+SORT_NEWEST = "newest"
+SORT_PRICE = "price"
+SORT_FREE = "free"
+SORT_FOLLOWING = "following"
+SORT_VALUES = (SORT_NEWEST, SORT_PRICE, SORT_FREE, SORT_FOLLOWING)
+SORT_OPTIONS = (
+    (SORT_NEWEST, _("Newest")),
+    (SORT_PRICE, _("Lowest price")),
+    (SORT_FREE, _("Free first")),
+    (SORT_FOLLOWING, _("Followed farmers")),
+)
+# Saved searches the landing page's panel lists before its "Manage" link.
+SEARCH_PANEL_SAVED_SEARCHES = 3
+# Parent categories in the landing page's sideways strip.
+CATEGORY_STRIP_LIMIT = 12
 LOCATION_QUERY_MAX_LENGTH = 100
 LOCATION_MIN_QUERY_LENGTH = 2
 MARKET_QUERY_MAX_LENGTH = 255
@@ -260,8 +279,37 @@ def search_banners(tokens, categories):
     return [category for _, _, category in scored[:SEARCH_BANNER_COUNT]]
 
 
+def saved_search_params(search):
+    """The browse query parameters of one saved search."""
+
+    params = {}
+    if search.query:
+        params["q"] = search.query
+    if search.category_id:
+        params["category"] = search.category.slug
+    if search.condition:
+        params["condition"] = search.condition
+    if search.pricing:
+        params["pricing"] = search.pricing
+    if search.location:
+        params["location"] = search.location
+    if search.min_price is not None:
+        params["min_price"] = f"{search.min_price:.2f}"
+    if search.max_price is not None:
+        params["max_price"] = f"{search.max_price:.2f}"
+    return params
+
+
+def saved_search_url(search):
+    """The landing page chip's link: the marketplace, already filtered."""
+
+    params = saved_search_params(search)
+    base = reverse("listings")
+    return f"{base}?{urlencode(params)}" if params else base
+
+
 def listings_view(request):
-    """Public marketplace with portable ORM search and basic filters."""
+    """Landing page and public marketplace: search, tabs, filters, grid."""
 
     categories = list(Category.objects.all())
     listings = browse_listings()
@@ -340,8 +388,84 @@ def listings_view(request):
     if max_price is not None:
         listings = listings.filter(price__lte=max_price)
 
+    # The tab strip. An unknown value, and "followed farmers" for a visitor
+    # with no account, fall back to today's newest-first order.
+    sort = (request.GET.get("sort") or "").strip()
+    if sort not in SORT_VALUES:
+        sort = SORT_NEWEST
+    if sort == SORT_FOLLOWING and not request.user.is_authenticated:
+        sort = SORT_NEWEST
+    if sort == SORT_FOLLOWING:
+        listings = listings.filter(
+            farmer__in=Follow.objects.filter(follower=request.user).values(
+                "farmer"
+            )
+        )
+    elif sort == SORT_PRICE:
+        # Free listings hold no price, so a price order puts them last.
+        listings = listings.order_by(
+            F("price").asc(nulls_last=True),
+            "-created_at",
+            "-id",
+        )
+    elif sort == SORT_FREE:
+        listings = listings.order_by("-is_free", "-created_at", "-id")
+
     page_obj = Paginator(listings, LISTINGS_PER_PAGE).get_page(
         request.GET.get("page")
+    )
+
+    # The banner counts the whole market, not the filtered page: it is the
+    # marketplace's size, and it must not change when a visitor types.
+    public_listings = Listing.objects.public()
+    stats = {
+        "listings": public_listings.count(),
+        "farmers": public_listings.values("farmer").distinct().count(),
+        # Parent categories, the same groups the strip shows, so the banner
+        # and the row above it describe the same catalogue.
+        "categories": sum(
+            1 for category in categories if category.parent_id is None
+        ),
+    }
+
+    # The search panel: this visitor's saved searches, each with how many
+    # public listings match it today.
+    saved_search_chips = []
+    if request.user.is_authenticated:
+        saved_searches = (
+            SavedSearch.objects.filter(user=request.user)
+            .select_related("category")
+            .order_by("-created_at", "-id")[:SEARCH_PANEL_SAVED_SEARCHES]
+        )
+        for search in saved_searches:
+            saved_search_chips.append(
+                {
+                    "id": search.pk,
+                    "label": search.label,
+                    "count": search.public_matches().count(),
+                    "url": saved_search_url(search),
+                }
+            )
+
+    # "Followed farmers" only means something to a signed-in visitor.
+    sort_options = [
+        option
+        for option in SORT_OPTIONS
+        if option[0] != SORT_FOLLOWING or request.user.is_authenticated
+    ]
+
+    category_tiles = [
+        category for category in categories if category.parent_id is None
+    ][:CATEGORY_STRIP_LIMIT]
+    # The market banner's photograph: the first parent category that has one.
+    # A clone with no photos keeps the plain green card.
+    banner_photo = next(
+        (
+            category.icon.url
+            for category in category_tiles
+            if category.icon
+        ),
+        "",
     )
 
     # The browse page fetches this same view with a fragment header while the
@@ -386,6 +510,12 @@ def listings_view(request):
                 or max_price is not None
             ),
             "category_banners": search_banners(tokens, categories),
+            "category_tiles": category_tiles,
+            "banner_photo": banner_photo,
+            "stats": stats,
+            "sort_options": sort_options,
+            "selected_sort": sort,
+            "saved_search_chips": saved_search_chips,
             "fuzzy_applied": fuzzy_applied,
         },
     )
