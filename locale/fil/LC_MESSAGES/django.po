@@ -800,3 +800,107 @@ msgstr "Ipakita lahat"
 
 msgid "This switches your account to a farmer account. It cannot be undone."
 msgstr "Gagawin nitong farmer account ang iyong account. Hindi na ito maibabalik."
+
+msgid "%(count)s unread chat"
+msgid_plural "%(count)s unread chats"
+msgstr[0] "%(count)s hindi pa nabasang chat"
+msgstr[1] "%(count)s hindi pa nabasang chat"
+
+msgid "Inbox"
+msgstr "Inbox"
+
+msgid "No unread chats"
+msgstr "Walang hindi pa nabasang chat"
+
+msgid "No messages yet"
+msgstr "Wala pang mensahe"
+
+msgid "All messages"
+msgstr "Lahat ng mensahe"
+
+msgid "Close"
+msgstr "Isara"
+
+msgid "Offer"
+msgstr "Alok"
+
+msgid "No offer yet"
+msgstr "Wala pang alok"
+
+msgid "Last offer declined"
+msgstr "Tinanggihan ang huling alok"
+
+msgid "Agreed price ₱%(price)s / %(unit)s"
+msgstr "Napagkasunduang presyo ₱%(price)s / %(unit)s"
+
+msgid "Offer pending ₱%(price)s / %(unit)s"
+msgstr "Naghihintay ng sagot ang alok ₱%(price)s / %(unit)s"
+
+msgid "Chat"
+msgstr "Chat"
+
+msgid "Conversation sections"
+msgstr "Mga seksyon ng usapan"
+
+msgid "View profile"
+msgstr "Tingnan ang profile"
+
+msgid "Back to listings"
+msgstr "Bumalik sa mga listahan"
+
+msgid "Back to messages"
+msgstr "Bumalik sa mga mensahe"
+
+msgid "Back to profile"
+msgstr "Bumalik sa profile"
+
+msgid "Back to Security"
+msgstr "Bumalik sa Seguridad"
+
+msgid "Filter"
+msgstr "Salain"
+
+msgid "Show"
+msgstr "Ipakita"
+
+msgid "All"
+msgstr "Lahat"
+
+msgid "Any"
+msgstr "Kahit ano"
+
+msgid "Anywhere"
+msgstr "Kahit saan"
+
+msgid "Location"
+msgstr "Lugar"
+
+msgid "Lowest price"
+msgstr "Pinakamababang presyo"
+
+msgid "Highest price"
+msgstr "Pinakamataas na presyo"
+
+msgid "₱%(low)s to ₱%(high)s"
+msgstr "₱%(low)s hanggang ₱%(high)s"
+
+msgid "Free listings have no price, so a range leaves them out."
+msgstr "Walang presyo ang mga libreng listahan, kaya hindi sila kasama sa saklaw."
+
+msgid "No priced listing matches these filters."
+msgstr "Walang listahang may presyo ang tugma sa mga filter na ito."
+
+msgid "Barangay, city or market"
+msgstr "Barangay, lungsod o palengke"
+
+msgid "Place suggestions"
+msgstr "Mga mungkahing lugar"
+
+msgid "Clear all"
+msgstr "Alisin lahat"
+
+msgid "From (₱)"
+msgstr "Mula sa (₱)"
+
+msgid "To (₱)"
+msgstr "Hanggang (₱)"
