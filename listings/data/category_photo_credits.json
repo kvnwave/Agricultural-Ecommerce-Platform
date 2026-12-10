@@ -1,135 +1,634 @@
 {
+ "abalone": {
+  "article": "Abalone",
+  "author": "Sharktopus",
+  "file": "LivingAbalone.JPG",
+  "licence": "CC BY-SA 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:LivingAbalone.JPG",
+  "stored": "categories/abalone/eaf0bc50a3f6424c95bc18d168c1b23c.jpg"
+ },
+ "anchovy": {
+  "article": "Anchovy",
+  "author": "",
+  "file": "Anchovy_closeup.jpg",
+  "licence": "Public domain",
+  "page": "https://commons.wikimedia.org/wiki/File:Anchovy_closeup.jpg",
+  "stored": "categories/anchovy/3f880f87ead04267b45ed35fa92460fc.jpg"
+ },
  "animal-feed": {
   "article": "Hay",
   "author": "Montanabw",
   "file": "Roundbale1.jpg",
   "licence": "CC BY-SA 3.0",
-  "page": "https://commons.wikimedia.org/wiki/File:Roundbale1.jpg"
+  "page": "https://commons.wikimedia.org/wiki/File:Roundbale1.jpg",
+  "stored": "categories/animal-feed/d9c2955de96c4daf96c4b6254fd97909.jpg"
+ },
+ "annatto": {
+  "article": "Annatto",
+  "author": "Leonardo R\u00e9-Jorge",
+  "file": "Bixa_orellana_fruit_open.jpg",
+  "licence": "CC BY-SA 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Bixa_orellana_fruit_open.jpg",
+  "stored": "categories/annatto/87a42b93d4a3476db18d4e0af7bdd9e0.jpg"
+ },
+ "arrowroot": {
+  "article": "Arrowroot",
+  "author": "andy_king50",
+  "file": "Zamia_integrifolia_Furnas_2015.jpg",
+  "licence": "CC BY-SA 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Zamia_integrifolia_Furnas_2015.jpg",
+  "stored": "categories/arrowroot/2fa9c32c3bac4e4389bada50e63cd5fa.jpg"
+ },
+ "avocado": {
+  "article": "Avocado",
+  "author": "B.navez",
+  "file": "Persea_americana_fruit_2.JPG",
+  "licence": "CC BY-SA 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Persea_americana_fruit_2.JPG",
+  "stored": "categories/avocado/16dbf27eb79d417eb335caef23fab459.jpg"
+ },
+ "balut": {
+  "article": "Balut (food)",
+  "author": "JBYBIOSA",
+  "file": "The_Balut.jpg",
+  "licence": "CC BY-SA 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:The_Balut.jpg",
+  "stored": "categories/balut/86394227acec479a9d42ac181da98495.jpg"
+ },
+ "banana": {
+  "article": "Banana",
+  "author": "TimothyPilgrim",
+  "file": "Bananavarieties.jpg",
+  "licence": "CC BY-SA 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Bananavarieties.jpg",
+  "stored": "categories/banana/7cd5b1b0bf4c43c599e0f77a4d39e713.jpg"
+ },
+ "barley": {
+  "article": "Barley",
+  "author": "Cliff from Arlington, Virginia, USA",
+  "file": "Barley_(Hordeum_vulgare)_-_United_States_National_Arboretum_-_24_May_2009.jpg",
+  "licence": "CC BY 2.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Barley_%28Hordeum_vulgare%29_-_United_States_National_Arboretum_-_24_May_2009.jpg",
+  "stored": "categories/barley/968c84225e07471eb53d22694d06044e.jpg"
+ },
+ "barramundi": {
+  "article": "Barramundi",
+  "author": "Mitch Ames",
+  "file": "Lates_calcarifer,_2014-09-19a.jpg",
+  "licence": "CC BY-SA 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Lates_calcarifer%2C_2014-09-19a.jpg",
+  "stored": "categories/barramundi/84a8ab0ade8a4e0bb7bd4de4896660d1.jpg"
+ },
+ "basil": {
+  "article": "Basil",
+  "author": "Photo by David J. Stang",
+  "file": "Ocimum_basilicum_8zz.jpg",
+  "licence": "CC BY-SA 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Ocimum_basilicum_8zz.jpg",
+  "stored": "categories/basil/66061642144c4a1f91492d90639efad1.jpg"
+ },
+ "bay-leaf": {
+  "article": "Bay leaf",
+  "author": "Miansari66",
+  "file": "Bay_Leaves.JPG",
+  "licence": "Public domain",
+  "page": "https://commons.wikimedia.org/wiki/File:Bay_Leaves.JPG",
+  "stored": "categories/bay-leaf/7f841dc74e5b4ed3b5b3da4b6a1f41cf.jpg"
+ },
+ "bee-pollen": {
+  "article": "Bee pollen",
+  "author": "Ivar Leidus",
+  "file": "Apis_mellifera_-_Melilotus_albus_-_Keila.jpg",
+  "licence": "CC BY-SA 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Apis_mellifera_-_Melilotus_albus_-_Keila.jpg",
+  "stored": "categories/bee-pollen/cc088b8344fb48a29c3aa8d24eb26867.jpg"
+ },
+ "beef": {
+  "article": "Beef",
+  "author": "Michael C. Berch, aka MCB at en.wikipedia",
+  "file": "Standing-rib-roast.jpg",
+  "licence": "CC BY-SA 2.5",
+  "page": "https://commons.wikimedia.org/wiki/File:Standing-rib-roast.jpg",
+  "stored": "categories/beef/980ca11a26a44f49b8ed5ce9c61829d4.jpg"
+ },
+ "beef-brisket": {
+  "article": "Brisket",
+  "author": "Josh Evnin from Chicago, IL, USA",
+  "file": "Brisketphoto.jpg",
+  "licence": "CC BY-SA 2.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Brisketphoto.jpg",
+  "stored": "categories/beef-brisket/88f386adaa24406ba017b60c158c06f6.jpg"
+ },
+ "beef-tongue": {
+  "article": "Beef tongue",
+  "author": "The original uploader was Mind meal at English Wikipedia.",
+  "file": "Beef_tongue_preparation.jpg",
+  "licence": "CC BY-SA 2.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Beef_tongue_preparation.jpg",
+  "stored": "categories/beef-tongue/219d4f12ac974458b7c2f8a288c0c79b.jpg"
+ },
+ "beeswax": {
+  "article": "Beeswax",
+  "author": "Merdal at Turkish Wikipedia",
+  "file": "Honey_comb.jpg",
+  "licence": "CC BY-SA 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Honey_comb.jpg",
+  "stored": "categories/beeswax/574dbd9791b94de7992d1e5f6b71f758.jpg"
+ },
+ "bell-pepper": {
+  "article": "Bell pepper",
+  "author": "Kham Tran - www.khamtran.com",
+  "file": "Green-Yellow-Red-Pepper-2009.jpg",
+  "licence": "CC BY-SA 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Green-Yellow-Red-Pepper-2009.jpg",
+  "stored": "categories/bell-pepper/70fb8ad6f50442aa8f088e7e7b1ef79d.jpg"
+ },
+ "bilimbi": {
+  "article": "Averrhoa bilimbi",
+  "author": "David Monniaux",
+  "file": "Averrhoa_bilimbi_dsc03692.jpg",
+  "licence": "CC BY-SA 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Averrhoa_bilimbi_dsc03692.jpg",
+  "stored": "categories/bilimbi/566077003aa74a168492dd6f7fbbe05e.jpg"
+ },
+ "bitter-melon": {
+  "article": "Momordica charantia",
+  "author": "amantedarmanin",
+  "file": "Momordica_charantia_charantia_-_amantedarmanin_-_133139850.jpeg",
+  "licence": "CC BY 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Momordica_charantia_charantia_-_amantedarmanin_-_133139850.jpeg",
+  "stored": "categories/bitter-melon/af8f3c53ae624ba9a0f5187112bcc7d5.jpg"
+ },
+ "black-pepper": {
+  "article": "Black pepper",
+  "author": "Franz Eugen K\u00f6hler, K\u00f6hler's Medizinal-Pflanzen",
+  "file": "Piper_nigrum_-_K\u00f6hler\u2013s_Medizinal-Pflanzen-107.jpg",
+  "licence": "Public domain",
+  "page": "https://commons.wikimedia.org/wiki/File:Piper_nigrum_-_K%C3%B6hler%E2%80%93s_Medizinal-Pflanzen-107.jpg",
+  "stored": "categories/black-pepper/c723a5deaab34bdc870231732ae6cb18.jpg"
+ },
+ "black-rice": {
+  "article": "Black rice",
+  "author": "Sanjay Acharya",
+  "file": "Black_Rice.jpg",
+  "licence": "CC BY-SA 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Black_Rice.jpg",
+  "stored": "categories/black-rice/99e4def6b54c4ef3a325a74816c4448b.jpg"
+ },
+ "bottle-gourd": {
+  "article": "Calabash",
+  "author": "\u64ae\u5f71\u8005\u306f\u30ab\u30fc\u30eb\u304a\u3058\u3055\u3093\u3067\u3059\u3002",
+  "file": "Courge_encore_verte.jpg",
+  "licence": "CC BY-SA 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Courge_encore_verte.jpg",
+  "stored": "categories/bottle-gourd/12841e12f3db444cb90e3cb2f21e4955.jpg"
+ },
+ "broccoli": {
+  "article": "Broccoli",
+  "author": "Fir0002",
+  "file": "Broccoli_and_cross_section_edit.jpg",
+  "licence": "GFDL 1.2",
+  "page": "https://commons.wikimedia.org/wiki/File:Broccoli_and_cross_section_edit.jpg",
+  "stored": "categories/broccoli/f96dc6cb758646aeb8bfce61c1587cfe.jpg"
+ },
+ "brown-rice": {
+  "article": "Brown rice",
+  "author": "",
+  "file": "Reis_-_Sorte_C_voll.jpg",
+  "licence": "CC BY-SA 2.0 de",
+  "page": "https://commons.wikimedia.org/wiki/File:Reis_-_Sorte_C_voll.jpg",
+  "stored": "categories/brown-rice/e22e8d17b38a488187c19c7c0367b619.jpg"
+ },
+ "cabbage": {
+  "article": "Cabbage",
+  "author": "fir0002 flagstaffotos [at] gmail.com Canon 20D + Sigma 150mm f/2.8",
+  "file": "Cabbage_and_cross_section_on_white.jpg",
+  "licence": "GFDL 1.2",
+  "page": "https://commons.wikimedia.org/wiki/File:Cabbage_and_cross_section_on_white.jpg",
+  "stored": "categories/cabbage/0cf04bbfe8604c33a930c2fe1a2e85dd.jpg"
+ },
+ "calamansi": {
+  "article": "Calamansi",
+  "author": "Krzysztof Ziarnek, Kenraiz",
+  "file": "Citrus_\u00d7_microcarpa_kz1.jpg",
+  "licence": "CC BY-SA 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Citrus_%C3%97_microcarpa_kz1.jpg",
+  "stored": "categories/calamansi/c96b0f56aa66414fbeb5f05bfc4507f1.jpg"
+ },
+ "carrot": {
+  "article": "Carrot",
+  "author": "Evan-Amos",
+  "file": "Vegetable-Carrot-Bundle-wStalks.jpg",
+  "licence": "Public domain",
+  "page": "https://commons.wikimedia.org/wiki/File:Vegetable-Carrot-Bundle-wStalks.jpg",
+  "stored": "categories/carrot/dbbf402f0e954d2192c973246309f17a.jpg"
+ },
+ "cashew": {
+  "article": "Cashew",
+  "author": "Abhishek Jacob",
+  "file": "Cashew_apples.jpg",
+  "licence": "CC BY-SA 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Cashew_apples.jpg",
+  "stored": "categories/cashew/c1418bceb2d44ed383a9be2327920fbf.jpg"
+ },
+ "cassava": {
+  "article": "Cassava",
+  "author": "Franz Eugen K\u00f6hler, K\u00f6hlers Medizinal-Pflanzen",
+  "file": "Manihot_esculenta_-_K\u00f6hler\u2013s_Medizinal-Pflanzen-090.jpg",
+  "licence": "Public domain",
+  "page": "https://commons.wikimedia.org/wiki/File:Manihot_esculenta_-_K%C3%B6hler%E2%80%93s_Medizinal-Pflanzen-090.jpg",
+  "stored": "categories/cassava/4d94aa002fb94ca0af7302f5cfbb958f.jpg"
+ },
+ "catfish": {
+  "article": "Catfish",
+  "author": "authors of the images used: HalbsH\u00e4nnile Thomsonmg2000 Guillermo Enrique Ter\u00e1n, Juliano Ferrer, Mauricio Benitez, Felipe",
+  "file": "Siluriformes.png",
+  "licence": "CC BY-SA 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Siluriformes.png",
+  "stored": "categories/catfish/d29445cbb140404ba9041a76a43497c2.jpg"
+ },
+ "cauliflower": {
+  "article": "Cauliflower",
+  "author": "Coyau",
+  "file": "Chou-fleur_02.jpg",
+  "licence": "CC BY-SA 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Chou-fleur_02.jpg",
+  "stored": "categories/cauliflower/c12174974f8a4be5b5056abca72ebdb5.jpg"
+ },
+ "celery": {
+  "article": "Celery",
+  "author": "",
+  "file": "Celery_1.jpg",
+  "licence": "unknown",
+  "page": "https://commons.wikimedia.org/wiki/File:Celery_1.jpg",
+  "stored": "categories/celery/64d2d4207e3a48a5acfe871dca01261a.jpg"
+ },
+ "chayote": {
+  "article": "Chayote",
+  "author": "Prathyush Thomas",
+  "file": "Chayote_BNC.jpg",
+  "licence": "GFDL 1.2",
+  "page": "https://commons.wikimedia.org/wiki/File:Chayote_BNC.jpg",
+  "stored": "categories/chayote/ba24a414b9534f3ba2261b407bbff62d.jpg"
+ },
+ "chicken-feet": {
+  "article": "Chicken feet",
+  "author": "User:Anna Frodesiak",
+  "file": "Chicken_feet.jpg",
+  "licence": "Public domain",
+  "page": "https://commons.wikimedia.org/wiki/File:Chicken_feet.jpg",
+  "stored": "categories/chicken-feet/4feea02242104b76b58e2237f6f93f35.jpg"
+ },
+ "chickpea": {
+  "article": "Chickpea",
+  "author": "Prathyush Thomas",
+  "file": "Chickpea_BNC.jpg",
+  "licence": "GFDL 1.2",
+  "page": "https://commons.wikimedia.org/wiki/File:Chickpea_BNC.jpg",
+  "stored": "categories/chickpea/9b3955bb33cf478e8d9588cf24843c6a.jpg"
+ },
+ "chili-pepper": {
+  "article": "Chili pepper",
+  "author": "Takeaway",
+  "file": "Madame_Jeanette_and_other_chillies.jpg",
+  "licence": "CC BY-SA 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Madame_Jeanette_and_other_chillies.jpg",
+  "stored": "categories/chili-pepper/22a5f783f55e4c7aa255124afd8d3c55.jpg"
+ },
+ "chinese-cabbage": {
+  "article": "Chinese cabbage",
+  "author": "Jamie Nettles",
+  "file": "ChineseCabbage.jpg",
+  "licence": "CC BY-SA 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:ChineseCabbage.jpg",
+  "stored": "categories/chinese-cabbage/8fc20b5c85654a949781387e8d63feca.jpg"
+ },
+ "coconut": {
+  "article": "Coconut",
+  "author": "Franz Eugen K\u00f6hler, K\u00f6hler's Medizinal-Pflanzen",
+  "file": "Cocos_nucifera_-_K\u00f6hler\u2013s_Medizinal-Pflanzen-187.jpg",
+  "licence": "Public domain",
+  "page": "https://commons.wikimedia.org/wiki/File:Cocos_nucifera_-_K%C3%B6hler%E2%80%93s_Medizinal-Pflanzen-187.jpg",
+  "stored": "categories/coconut/ef91ae13bc014b1a8325273250bd7ad3.jpg"
+ },
+ "compost": {
+  "article": "Compost",
+  "author": "Crystalclear",
+  "file": "Compost_site_germany.JPG",
+  "licence": "CC BY-SA 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Compost_site_germany.JPG",
+  "stored": "categories/compost/1bcbed6f5b5a48dd948f07abf109ea84.jpg"
+ },
+ "copra": {
+  "article": "Copra",
+  "author": "Dan Iserman",
+  "file": "Kerala_coconut.jpg",
+  "licence": "CC BY 2.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Kerala_coconut.jpg",
+  "stored": "categories/copra/ef98ab53c8b44f0daece061c0cc17109.jpg"
+ },
+ "coriander": {
+  "article": "Coriander",
+  "author": "Franz Eugen K\u00f6hler, K\u00f6hler's Medizinal-Pflanzen",
+  "file": "Coriandrum_sativum_-_K\u00f6hler\u2013s_Medizinal-Pflanzen-193.jpg",
+  "licence": "Public domain",
+  "page": "https://commons.wikimedia.org/wiki/File:Coriandrum_sativum_-_K%C3%B6hler%E2%80%93s_Medizinal-Pflanzen-193.jpg",
+  "stored": "categories/coriander/bc3e0f244b4e4911881c78af31c0d5dd.jpg"
+ },
+ "corn": {
+  "article": "Maize",
+  "author": "Franz Eugen K\u00f6hler, K\u00f6hler's Medizinal-Pflanzen",
+  "file": "Zea_mays_-_K\u00f6hler\u2013s_Medizinal-Pflanzen-283.jpg",
+  "licence": "Public domain",
+  "page": "https://commons.wikimedia.org/wiki/File:Zea_mays_-_K%C3%B6hler%E2%80%93s_Medizinal-Pflanzen-283.jpg",
+  "stored": "categories/corn/adb513b020054e80b0822d9c1a611457.jpg"
+ },
+ "cowpea": {
+  "article": "Cowpea",
+  "author": "HeraldDesa at English Wikipedia",
+  "file": "Lobia.jpg",
+  "licence": "CC BY-SA 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Lobia.jpg",
+  "stored": "categories/cowpea/58836ba054f44751920203c1f9e16dac.jpg"
+ },
+ "cucumber": {
+  "article": "Cucumber",
+  "author": "Stephen Ausmus, USDA ARS",
+  "file": "ARS_cucumber.jpg",
+  "licence": "Public domain",
+  "page": "https://commons.wikimedia.org/wiki/File:ARS_cucumber.jpg",
+  "stored": "categories/cucumber/52e91748018c4818868fda55b1ac0d02.jpg"
+ },
+ "cuttlefish": {
+  "article": "Cuttlefish",
+  "author": "Diego Delso",
+  "file": "Sepia_com\u00fan_(Sepia_officinalis),_Parque_natural_de_la_Arr\u00e1bida,_Portugal,_2020-07-21,_DD_62.jpg",
+  "licence": "CC BY-SA 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Sepia_com%C3%BAn_%28Sepia_officinalis%29%2C_Parque_natural_de_la_Arr%C3%A1bida%2C_Portugal%2C_2020-07-21%2C_DD_62.jpg",
+  "stored": "categories/cuttlefish/948016cb3be64a418746311d018b6be9.jpg"
  },
  "dried-and-processed-seafood": {
   "article": "Dried shrimp",
   "author": "Humanfeather / Michelle Jo",
   "file": "Dried_river_shrimp.JPG",
   "licence": "CC BY 3.0",
-  "page": "https://commons.wikimedia.org/wiki/File:Dried_river_shrimp.JPG"
+  "page": "https://commons.wikimedia.org/wiki/File:Dried_river_shrimp.JPG",
+  "stored": "categories/dried-and-processed-seafood/af70eb908b194a6391556a7c97dccbb3.jpg"
+ },
+ "dried-fish": {
+  "article": "Dried fish",
+  "author": "Vincent van Gogh",
+  "file": "Fish-Drying_Barn.jpg",
+  "licence": "Public domain",
+  "page": "https://commons.wikimedia.org/wiki/File:Fish-Drying_Barn.jpg",
+  "stored": "categories/dried-fish/440b2ea895634e06b8c5239affd47cb2.jpg"
+ },
+ "dried-shrimp": {
+  "article": "Dried shrimp",
+  "author": "Humanfeather / Michelle Jo",
+  "file": "Dried_river_shrimp.JPG",
+  "licence": "CC BY 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Dried_river_shrimp.JPG",
+  "stored": "categories/dried-shrimp/c6ac04b27e7d476ba786d062701f2c00.jpg"
+ },
+ "durian": {
+  "article": "Durian",
+  "author": "\u0645\u0627\u0646\u0641\u06cc",
+  "file": "Durian_in_black.jpg",
+  "licence": "CC BY-SA 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Durian_in_black.jpg",
+  "stored": "categories/durian/65f1787745474f69a60a18d4146259f4.jpg"
+ },
+ "eggplant": {
+  "article": "Eggplant",
+  "author": "Joydeep",
+  "file": "Solanum_melongena_24_08_2012_(1).JPG",
+  "licence": "CC BY-SA 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Solanum_melongena_24_08_2012_%281%29.JPG",
+  "stored": "categories/eggplant/0b19182925e54d47a98e2ad0c4e0abef.jpg"
  },
  "eggs": {
   "article": "Egg carton",
   "author": "Ischa1",
   "file": "Eierdoosmet10eierengevuld2010.jpg",
   "licence": "Public domain",
-  "page": "https://commons.wikimedia.org/wiki/File:Eierdoosmet10eierengevuld2010.jpg"
+  "page": "https://commons.wikimedia.org/wiki/File:Eierdoosmet10eierengevuld2010.jpg",
+  "stored": "categories/eggs/06b6b3d606e44fcf97d7736a6febb2ab.jpg"
  },
  "farm-inputs": {
   "article": "Compost",
   "author": "Crystalclear",
   "file": "Compost_site_germany.JPG",
   "licence": "CC BY-SA 3.0",
-  "page": "https://commons.wikimedia.org/wiki/File:Compost_site_germany.JPG"
+  "page": "https://commons.wikimedia.org/wiki/File:Compost_site_germany.JPG",
+  "stored": "categories/farm-inputs/cdaf429f2ade4027b37d8c210959a24d.jpg"
  },
  "fish": {
   "article": "Tilapia",
   "author": "Bj\u00f8rn Christian T\u00f8rrissen",
   "file": "Oreochromis-niloticus-Nairobi.JPG",
   "licence": "CC BY-SA 3.0",
-  "page": "https://commons.wikimedia.org/wiki/File:Oreochromis-niloticus-Nairobi.JPG"
+  "page": "https://commons.wikimedia.org/wiki/File:Oreochromis-niloticus-Nairobi.JPG",
+  "stored": "categories/fish/01ef33d72d3a4d828c3dbf76caccd038.jpg"
+ },
+ "fish-meal": {
+  "article": "Fish meal",
+  "author": "Phu Thinh Co",
+  "file": "Fishmeal_powder.jpg",
+  "licence": "CC BY-SA 2.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Fishmeal_powder.jpg",
+  "stored": "categories/fish-meal/abf4f7f95f16465f9a79c077fcd335eb.jpg"
  },
  "fruits": {
   "article": "Fruit",
   "author": "\u0631\u0648\u062a\u0627\u0646\u0627",
   "file": "Fruit_Platter-_Seasonal_Fruits.jpg",
   "licence": "CC BY 4.0",
-  "page": "https://commons.wikimedia.org/wiki/File:Fruit_Platter-_Seasonal_Fruits.jpg"
+  "page": "https://commons.wikimedia.org/wiki/File:Fruit_Platter-_Seasonal_Fruits.jpg",
+  "stored": "categories/fruits/c68d6eb2577046c1bb03758ec2cbb2e1.jpg"
+ },
+ "garlic": {
+  "article": "Garlic",
+  "author": "",
+  "file": "Allium_sativum_Woodwill_1793.jpg",
+  "licence": "Public domain",
+  "page": "https://commons.wikimedia.org/wiki/File:Allium_sativum_Woodwill_1793.jpg",
+  "stored": "categories/garlic/9f105aef7feb49638f7340bb72f264da.jpg"
+ },
+ "garlic-chives": {
+  "article": "Allium tuberosum",
+  "author": "Krzysztof Ziarnek, Kenraiz",
+  "file": "Allium_tuberosum_kz01.jpg",
+  "licence": "CC BY-SA 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Allium_tuberosum_kz01.jpg",
+  "stored": "categories/garlic-chives/ccfee5305d2546a59e5ad600353484c0.jpg"
+ },
+ "ginger": {
+  "article": "Ginger",
+  "author": "Franz Eugen K\u00f6hler, K\u00f6hler's Medizinal-Pflanzen",
+  "file": "Koeh-146-no_text.jpg",
+  "licence": "Public domain",
+  "page": "https://commons.wikimedia.org/wiki/File:Koeh-146-no_text.jpg",
+  "stored": "categories/ginger/fbb0ead1063744c3aa5eb2e333df0405.jpg"
  },
  "grains-and-cereals": {
   "article": "Cereal",
   "author": "File:Les_plantes_cultivades._Cereals_(2008).djvu: Miquel Pujol Palol derivative work: Joancreus (talk)",
   "file": "Les_Plantes_Cultivades._Cereals._Imatge_119.jpg",
   "licence": "CC BY-SA 3.0",
-  "page": "https://commons.wikimedia.org/wiki/File:Les_Plantes_Cultivades._Cereals._Imatge_119.jpg"
+  "page": "https://commons.wikimedia.org/wiki/File:Les_Plantes_Cultivades._Cereals._Imatge_119.jpg",
+  "stored": "categories/grains-and-cereals/92e647fa93524a34a85779a8febed225.jpg"
  },
  "herbs-and-spices": {
   "article": "Herb",
   "author": "Lauren 240",
   "file": "Garden_of_herbs.jpg",
   "licence": "CC BY-SA 4.0",
-  "page": "https://commons.wikimedia.org/wiki/File:Garden_of_herbs.jpg"
+  "page": "https://commons.wikimedia.org/wiki/File:Garden_of_herbs.jpg",
+  "stored": "categories/herbs-and-spices/de22c3dfadb44ee6906c07f9cde82514.jpg"
  },
  "honey-and-bee-products": {
   "article": "Honey",
   "author": "Scott Bauer, USDA ARS",
   "file": "Runny_hunny.jpg",
   "licence": "Public domain",
-  "page": "https://commons.wikimedia.org/wiki/File:Runny_hunny.jpg"
+  "page": "https://commons.wikimedia.org/wiki/File:Runny_hunny.jpg",
+  "stored": "categories/honey-and-bee-products/d27a0e37b26d4b49b4b5af0d441f74d9.jpg"
  },
  "legumes-and-beans": {
   "article": "Legume",
   "author": "Keith Weller, Agricultural Research Service, USDA",
   "file": "Various_legumes.jpg",
   "licence": "Public domain",
-  "page": "https://commons.wikimedia.org/wiki/File:Various_legumes.jpg"
+  "page": "https://commons.wikimedia.org/wiki/File:Various_legumes.jpg",
+  "stored": "categories/legumes-and-beans/2704ed1e6bf84de8885cc265be0cf798.jpg"
  },
  "meat": {
   "article": "Meat",
   "author": "Unknown photographer",
   "file": "FoodMeat.jpg",
   "licence": "Public domain",
-  "page": "https://commons.wikimedia.org/wiki/File:FoodMeat.jpg"
+  "page": "https://commons.wikimedia.org/wiki/File:FoodMeat.jpg",
+  "stored": "categories/meat/9a5c7c30a7ea485b85c9843fbfbaf30f.jpg"
  },
  "mushrooms": {
   "article": "Edible mushroom",
   "author": "George Chernilevsky",
   "file": "Edible_fungi_in_basket_2009_G1_(cropped).jpg",
   "licence": "Public domain",
-  "page": "https://commons.wikimedia.org/wiki/File:Edible_fungi_in_basket_2009_G1_%28cropped%29.jpg"
+  "page": "https://commons.wikimedia.org/wiki/File:Edible_fungi_in_basket_2009_G1_%28cropped%29.jpg",
+  "stored": "categories/mushrooms/4cad96b90d2246f6bfeae3a43f0aae06.jpg"
  },
  "nuts-and-seeds": {
   "article": "Mixed nuts",
   "author": "User:Melchoir",
   "file": "Mixed_nuts_small_white1.jpg",
   "licence": "CC BY-SA 3.0",
-  "page": "https://commons.wikimedia.org/wiki/File:Mixed_nuts_small_white1.jpg"
+  "page": "https://commons.wikimedia.org/wiki/File:Mixed_nuts_small_white1.jpg",
+  "stored": "categories/nuts-and-seeds/8c8d02e951dc48ecb73a3e197d94cfe2.jpg"
+ },
+ "oats": {
+  "article": "Oat",
+  "author": "Christian Fischer",
+  "file": "AvenaSativa3.jpg",
+  "licence": "CC BY-SA 4.0",
+  "page": "https://commons.wikimedia.org/wiki/File:AvenaSativa3.jpg",
+  "stored": "categories/oats/4f668233715544baab1ea13cfd33e659.jpg"
+ },
+ "octopus": {
+  "article": "Octopus",
+  "author": "albert kok",
+  "file": "Octopus2.jpg",
+  "licence": "CC BY-SA 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Octopus2.jpg",
+  "stored": "categories/octopus/0f92c9cd374548dca2389127b16f50ff.jpg"
  },
  "poultry": {
   "article": "Chicken",
   "author": "Andrei Niemim\u00e4ki from Turku, Finland",
   "file": "Male_and_female_chicken_sitting_together.jpg",
   "licence": "CC BY-SA 2.0",
-  "page": "https://commons.wikimedia.org/wiki/File:Male_and_female_chicken_sitting_together.jpg"
+  "page": "https://commons.wikimedia.org/wiki/File:Male_and_female_chicken_sitting_together.jpg",
+  "stored": "categories/poultry/4cfb269f802947fe83f3f2526d050fa0.jpg"
  },
  "processed-farm-products": {
   "article": "Copra",
   "author": "Dan Iserman",
   "file": "Kerala_coconut.jpg",
   "licence": "CC BY 2.0",
-  "page": "https://commons.wikimedia.org/wiki/File:Kerala_coconut.jpg"
+  "page": "https://commons.wikimedia.org/wiki/File:Kerala_coconut.jpg",
+  "stored": "categories/processed-farm-products/384a8a4557f84a238bd3610ca677dd2d.jpg"
  },
  "root-crops-and-tubers": {
   "article": "Root vegetable",
   "author": "User Larsinio on en.wikipedia",
   "file": "CarrotDiversityLg.jpg",
   "licence": "Public domain",
-  "page": "https://commons.wikimedia.org/wiki/File:CarrotDiversityLg.jpg"
+  "page": "https://commons.wikimedia.org/wiki/File:CarrotDiversityLg.jpg",
+  "stored": "categories/root-crops-and-tubers/cf8324f767864d409d1bf305dbd0408d.jpg"
+ },
+ "sardine": {
+  "article": "Sardine",
+  "author": "TANAKA Juuyoh (\u7530\u4e2d\u5341\u6d0b)",
+  "file": "Sardines_-_\u9c2f(\u3044\u308f\u3057).jpg",
+  "licence": "CC BY 2.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Sardines_-_%E9%B0%AF%28%E3%81%84%E3%82%8F%E3%81%97%29.jpg",
+  "stored": "categories/sardine/384d9e01ffd3422eb2776e346fb42715.jpg"
+ },
+ "scallop": {
+  "article": "Scallop",
+  "author": "Rachael Norris and Marina Freudzon / Mayscallop at en.wikipedia",
+  "file": "Argopecten_irradians.jpg",
+  "licence": "Public domain",
+  "page": "https://commons.wikimedia.org/wiki/File:Argopecten_irradians.jpg",
+  "stored": "categories/scallop/c190ab8df3714b61b5c091d3970f2b0d.jpg"
  },
  "seeds-and-planting-material": {
   "article": "Seed",
   "author": "Alexander Klepnev",
   "file": "\u0420\u0430\u0437\u043d\u043e\u043e\u0431\u0440\u0430\u0437\u0438\u0435_\u0441\u0435\u043c\u044f\u043d.jpg",
   "licence": "CC BY 4.0",
-  "page": "https://commons.wikimedia.org/wiki/File:%D0%A0%D0%B0%D0%B7%D0%BD%D0%BE%D0%BE%D0%B1%D1%80%D0%B0%D0%B7%D0%B8%D0%B5_%D1%81%D0%B5%D0%BC%D1%8F%D0%BD.jpg"
+  "page": "https://commons.wikimedia.org/wiki/File:%D0%A0%D0%B0%D0%B7%D0%BD%D0%BE%D0%BE%D0%B1%D1%80%D0%B0%D0%B7%D0%B8%D0%B5_%D1%81%D0%B5%D0%BC%D1%8F%D0%BD.jpg",
+  "stored": "categories/seeds-and-planting-material/92ed7e1e7c8642bf81694437a208cfbc.jpg"
+ },
+ "sesame-seeds": {
+  "article": "Sesame",
+  "author": "Franz Eugen K\u00f6hler, K\u00f6hler's Medizinal-Pflanzen",
+  "file": "Sesamum_indicum_-_K\u00f6hler\u2013s_Medizinal-Pflanzen-129.jpg",
+  "licence": "Public domain",
+  "page": "https://commons.wikimedia.org/wiki/File:Sesamum_indicum_-_K%C3%B6hler%E2%80%93s_Medizinal-Pflanzen-129.jpg",
+  "stored": "categories/sesame-seeds/09a3871cd822404980f82d2f30608c44.jpg"
  },
  "shellfish-and-crustaceans": {
   "article": "Shellfish",
   "author": "David Monniaux",
   "file": "Oysters_p1040741.jpg",
   "licence": "CC BY-SA 3.0",
-  "page": "https://commons.wikimedia.org/wiki/File:Oysters_p1040741.jpg"
+  "page": "https://commons.wikimedia.org/wiki/File:Oysters_p1040741.jpg",
+  "stored": "categories/shellfish-and-crustaceans/e437ecc23f6f41938a90cf0290d77167.jpg"
  },
  "vegetables": {
   "article": "Vegetable",
   "author": "Jasper Greek Golangco",
   "file": "Marketvegetables.jpg",
   "licence": "Copyrighted free use",
-  "page": "https://commons.wikimedia.org/wiki/File:Marketvegetables.jpg"
+  "page": "https://commons.wikimedia.org/wiki/File:Marketvegetables.jpg",
+  "stored": "categories/vegetables/14933b580f0647ae8a73b555eadbd180.jpg"
+ },
+ "vermicast": {
+  "article": "Vermicompost",
+  "author": "photography taken by Christophe.Finot",
+  "file": "Lombri-compostage.JPG",
+  "licence": "CC BY-SA 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:Lombri-compostage.JPG",
+  "stored": "categories/vermicast/fc1f5964aeb043c7a51e38a55cee9bc0.jpg"
+ },
+ "water-spinach": {
+  "article": "Ipomoea aquatica",
+  "author": "Eric Guinther",
+  "file": "N_Ipoa_D1600.JPG",
+  "licence": "CC BY-SA 3.0",
+  "page": "https://commons.wikimedia.org/wiki/File:N_Ipoa_D1600.JPG",
+  "stored": "categories/water-spinach/34c7b2bb808f4bf1b9f4090870234f48.jpg"
  }
 }
