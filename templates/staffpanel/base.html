@@ -1,0 +1,27 @@
+{% extends "admin/base.html" %}
+
+{% block title %}{{ panel_title|default:"Control panel" }} | {{ site_title }}{% endblock %}
+
+{% block branding %}{% include "unfold/helpers/site_branding.html" %}{% endblock %}
+
+{% block content %}
+  <main class="panel">
+    <header class="panel-head">
+      <div>
+        <h1 class="panel-title">{{ panel_title|default:"Control panel" }}</h1>
+        {% if panel_sub %}<p class="panel-sub">{{ panel_sub }}</p>{% endif %}
+      </div>
+      <div class="panel-actions">{% block panel_actions %}{% endblock %}</div>
+    </header>
+
+    {% if messages %}
+      <div class="panel-messages">
+        {% for message in messages %}
+          <p class="panel-pill is-{% if message.tags == 'error' %}bad{% elif message.tags == 'warning' %}warn{% else %}ok{% endif %}">{{ message }}</p>
+        {% endfor %}
+      </div>
+    {% endif %}
+
+    {% block panel_body %}{% endblock %}
+  </main>
+{% endblock %}

@@ -1,105 +1,80 @@
-{% extends 'base.html' %}
+{% extends 'staffpanel/base.html' %}
 {% load i18n %}
-{% block title %}{% translate "Reports" %}{% endblock %}
 
-{% block content %}
-  <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 py-8">
-    <a href="{% url 'staff_monitor' %}" class="text-sm text-leaf-deep underline hover:text-leaf">← Monitor</a>
+{% block panel_body %}
+  <a class="panel-back" href="{% url 'admin:index' %}">← {% translate "Control panel" %}</a>
 
-    <h1 class="mt-4 text-h3 font-semibold text-ink">Reports and disputes</h1>
-    <p class="mt-1 text-sm text-mute">
-      Complaints filed by buyers and farmers. Resolving one records what staff
-      did; dismissing one records why no action was needed.
-    </p>
+  <section class="panel-section">
+    <h2>{{ open_reports|length }} open</h2>
 
-    <section class="mt-6">
-      <h2 class="text-h5 font-semibold text-ink">{{ open_reports|length }} open</h2>
-
-      {% if open_reports %}
-        <ul class="mt-3 space-y-3">
-          {% for report in open_reports %}
-            <li class="rounded-2xl border border-mist bg-paper p-4 shadow-sm">
-              <div class="flex flex-wrap items-start justify-between gap-3">
-                <div class="min-w-0">
-                  <a href="{% url 'staff_report_detail' report.pk %}"
-                     class="text-sm font-semibold text-ink underline-offset-2 hover:underline">{{ report.subject_label }}</a>
-                  <p class="mt-0.5 text-xs text-mute">
-                    {{ report.get_kind_display }}
-                    · {{ report.get_reason_display }}
-                    · filed by {{ report.reporter.profile.public_name|default:"a closed account" }}
-                    · {{ report.created_at|date:"M j, Y" }}
-                  </p>
-                </div>
-                {% if report.listing %}
-                  <a href="{% url 'listing_detail' report.listing.public_id %}"
-                     class="rounded-xl border border-mist px-3 py-1.5 text-xs font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
-                    View listing
-                  </a>
-                {% endif %}
+    {% if open_reports %}
+      <ul class="panel-list-plain">
+        {% for report in open_reports %}
+          <li class="panel-row">
+            <div class="panel-row-head">
+              <div>
+                <a class="panel-strong" href="{% url 'staff_report_detail' report.pk %}">{{ report.subject_label }}</a>
+                <p class="panel-meta">
+                  {{ report.get_kind_display }}
+                  · {{ report.get_reason_display }}
+                  · filed by {{ report.reporter.profile.public_name|default:"a closed account" }}
+                  · {{ report.created_at|date:"M j, Y" }}
+                </p>
               </div>
+              {% if report.listing %}
+                <a href="{% url 'listing_detail' report.listing.public_id %}" class="panel-button">View listing</a>
+              {% endif %}
+            </div>
 
-              <p class="mt-3 whitespace-pre-line rounded-xl bg-mist/50 px-3 py-2 text-sm text-ink/80">{{ report.message }}</p>
+            <p class="panel-quote">{{ report.message }}</p>
 
-              <form method="post" action="{% url 'staff_report_resolve' report.pk %}" class="mt-3 flex flex-wrap items-center gap-2">
-                {% csrf_token %}
-                <label for="note-{{ report.pk }}" class="sr-only">Note</label>
-                <input id="note-{{ report.pk }}" type="text" name="note" maxlength="2000"
-                       placeholder="What did you do? (optional)"
-                       class="min-w-0 flex-1 rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink placeholder:text-mute/70">
-                <button type="submit" name="outcome" value="resolved"
-                        class="rounded-xl bg-ink px-3 py-2 text-xs font-semibold text-white transition hover:bg-ink/80">
-                  Resolved
-                </button>
-                <button type="submit" name="outcome" value="dismissed"
-                        class="rounded-xl border border-mist px-3 py-2 text-xs font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
-                  Dismissed
-                </button>
-              </form>
-            </li>
-          {% endfor %}
-        </ul>
-      {% else %}
-        <p class="mt-3 rounded-2xl border border-dashed border-mist bg-paper px-4 py-8 text-center text-sm text-mute">
-          No reports waiting.
-        </p>
-      {% endif %}
-    </section>
-
-    {% if settled_reports %}
-      <section class="mt-8">
-        <h2 class="text-h5 font-semibold text-ink">Recently settled</h2>
-        <div class="mt-3 overflow-x-auto rounded-2xl border border-mist bg-paper shadow-sm">
-          <table class="w-full text-left text-sm">
-            <thead class="border-b border-mist text-xs uppercase tracking-wide text-mute">
-              <tr>
-                <th class="px-4 py-2.5 font-medium">{% translate "Subject" %}</th>
-                <th class="px-4 py-2.5 font-medium">{% translate "Outcome" %}</th>
-                <th class="px-4 py-2.5 font-medium">{% translate "Settled" %}</th>
-                <th class="px-4 py-2.5 font-medium">{% translate "Note" %}</th>
-              </tr>
-            </thead>
-            <tbody class="divide-y divide-mist">
-              {% for report in settled_reports %}
-                <tr>
-                  <td class="px-4 py-2.5 text-ink">
-                    <a href="{% url 'staff_report_detail' report.pk %}"
-                       class="underline-offset-2 hover:underline">{{ report.subject_label }}</a>
-                  </td>
-                  <td class="px-4 py-2.5">
-                    <span class="rounded-full px-2.5 py-0.5 text-[11px] font-medium {% if report.status == 'resolved' %}bg-leaf/15 text-leaf-deep{% else %}bg-mist text-mute{% endif %}">
-                      {{ report.get_status_display }}
-                    </span>
-                  </td>
-                  <td class="px-4 py-2.5 text-ink/70">
-                    {{ report.resolved_at|date:"M j, Y" }}{% if report.resolved_by %} · {{ report.resolved_by.username }}{% endif %}
-                  </td>
-                  <td class="px-4 py-2.5 text-ink/70">{{ report.resolution|default:"—" }}</td>
-                </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
-      </section>
+            <form method="post" action="{% url 'staff_report_resolve' report.pk %}" class="panel-actions panel-form-row">
+              {% csrf_token %}
+              <label for="note-{{ report.pk }}" class="panel-sr">Note</label>
+              <input id="note-{{ report.pk }}" type="text" name="note" maxlength="2000"
+                     placeholder="What did you do? (optional)" class="panel-input panel-grow">
+              <button type="submit" name="outcome" value="resolved" class="panel-button is-primary">Resolved</button>
+              <button type="submit" name="outcome" value="dismissed" class="panel-button">Dismissed</button>
+            </form>
+          </li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <p class="panel-empty">No reports waiting.</p>
     {% endif %}
-  </main>
+  </section>
+
+  {% if settled_reports %}
+    <section class="panel-section">
+      <h2>{% translate "Recently settled" %}</h2>
+      <div class="panel-table-wrap">
+        <table class="panel-table">
+          <thead>
+            <tr>
+              <th>{% translate "Subject" %}</th>
+              <th>{% translate "Outcome" %}</th>
+              <th>{% translate "Settled" %}</th>
+              <th>{% translate "Note" %}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for report in settled_reports %}
+              <tr>
+                <td><a href="{% url 'staff_report_detail' report.pk %}">{{ report.subject_label }}</a></td>
+                <td>
+                  <span class="panel-pill {% if report.status == 'resolved' %}is-ok{% else %}is-warn{% endif %}">
+                    {{ report.get_status_display }}
+                  </span>
+                </td>
+                <td>
+                  {{ report.resolved_at|date:"M j, Y" }}{% if report.resolved_by %} · {{ report.resolved_by.username }}{% endif %}
+                </td>
+                <td>{{ report.resolution|default:"—" }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  {% endif %}
 {% endblock %}

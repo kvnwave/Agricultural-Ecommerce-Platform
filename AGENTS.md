@@ -57,6 +57,8 @@ buyers browse and save them.
 - SQLite for local development; Supabase Postgres for production
 - Supabase Storage (S3 protocol, via django-storages) for uploaded photos
 - Tailwind CSS v4 through the npm CLI; htmx 2.0.11 vendored in `static/js/`
+- The Django admin is themed with django-unfold 0.112 (sidebar, tables, and
+  the staff dashboard at the admin index)
 - Server-rendered Django templates. There is no REST API, SPA, or separate
   frontend build.
 - WhiteNoise serves collected static files in production.
@@ -181,6 +183,11 @@ Use `python manage.py createsuperuser` for staff access.
 | `config/mailjet.py` | Django email backend for Mailjet's HTTPS Send API, used when `MAILJET_API_KEY`/`MAILJET_SECRET_KEY` are set so production mail does not need SMTP |
 | `config/htmx.py` | `HtmxRedirectMiddleware`: a redirect answered to an htmx request becomes `204` plus `HX-Redirect`, so an expired session loads the login page instead of swapping it into the element that asked |
 | `config/permissions.py` | The staff powers — market data, moderation, staff creation — and `capability_required`; `accounts/templatetags/permissions.py` exposes the same check to templates as `can` |
+| `config/unfold.py` | The admin theme: site labels, the marketplace green ramp, the sidebar groups, the light-only theme (`THEME`) and the dashboard callback name |
+| `config/admin_csp.py` | `AdminCSPMiddleware`: replaces the CSP header for the admin path only, because Unfold's menus need `'unsafe-eval'` and inline styles; every public page keeps `SECURE_CSP` |
+| `staffpanel/panel.py` | `panel()`: renders a staff page with `admin.site.each_context`, so every staff screen carries the control panel's shell, sidebar and title |
+| `staffpanel/navigation.py` | Sidebar badges (open flags, open reports), the two capability checks behind them, and the environment label |
+| `staffpanel/dashboard.py` | The admin index: totals, the open price flags and complaints, the selected item and its evidence. Reads only; every button posts to the existing queue views |
 | `accounts/` | Custom user, profile, signup, username policy, role upgrade, allauth adapters |
 | `listings/` | Categories, listings, images, likes, views, forms, admin, demo-data command |
 | `listings/category_data.py` | Frozen two-level category taxonomy seeded by data migration |
@@ -189,7 +196,8 @@ Use `python manage.py createsuperuser` for staff access.
 | `listings/data/public_markets.csv.gz` | OpenStreetMap public markets, loaded by `import_public_markets` |
 | `listings/management/commands/import_psgc.py` | Idempotent PSGC loader for `PhilippinePlace` |
 | `listings/management/commands/import_public_markets.py` | Idempotent market snapshot loader; `--fetch --save` refreshes it from Overpass |
-| `listings/management/commands/fetch_category_photos.py` | One Commons photograph per parent category into `Category.icon`, through the configured storage; skips a category that already has one unless `--overwrite`, and `--dry-run` reports first |
+| `listings/management/commands/fetch_category_photos.py` | One Commons photograph per category, parent and subcategory, into `Category.icon`, through the configured storage; a subcategory's article is found from its name and accepted only when the title starts with it; skips a category that already has one unless `--overwrite`, reports first with `--dry-run`, and `--parents-only` limits it to the 19 parents |
+| `listings/management/commands/restore_category_photos.py` | Fills an empty `Category.icon` from the object name `category_photo_credits.json` records, after checking that storage holds it; downloads nothing, skips a category that already has a photograph, `--dry-run` reports first |
 | `listings/data/category_photo_credits.json` | Attribution for the category photographs that command stored (author, licence, file page) |
 | `listings/management/commands/seed_demo_listings.py` | Demo farmer (`demo-farmer@example.com`) with eight sample listings and real produce photos; `--drawn-photos` draws them instead; `delete_demo_listings` removes them |
 | `listings/management/commands/seed_simulation.py` | 50 simulated farms (`@sim.example.com`) with one listing each, Filipino display names, randomuser.me portraits and a real produce photo per listing; `--count`, `--keep`, `--no-avatars`, `--drawn-photos` |
@@ -204,7 +212,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `pricing/management/commands/snapshot_reference_prices.py` | Writes one reference price row per commodity per trading day; idempotent, and `--date` backfills a missed day |
 | `notifications/management/commands/notify_price_changes.py` | After the snapshot, tells farmers with an active paid listing that their commodity's median moved; `--date`, `--dry-run` |
 | `pricing/management/commands/import_external_prices.py` | Imports an outside price file (`category,unit,date,price`); a re-import corrects the same source, commodity and day |
-| `staffpanel/` | Staff-only monitoring of listings, prices and deals, plus the `PriceFlag` pricing queue, the `Report` complaint queue, and the append-only staff audit log |
+| `staffpanel/` | Staff-only monitoring of listings, prices and deals, plus the `PriceFlag` pricing queue, the `Report` complaint queue, and the append-only staff audit log. Every page is served under the control panel's path and rendered inside its shell |
 | `auditlog/` | The append-only staff `AuditEntry`: actor and subject snapshot labels, action, source panel, and the read-only admin; written by `staffpanel.audit.record_staff_action` |
 | `reviews/` | Ratings tied to an accepted offer; `Follow` itself lives in `accounts/` |
 | `templates/` | Base shell, marketplace pages, account pages, allauth shells |
@@ -233,9 +241,10 @@ must live under `templates/` and extend `base.html`.
 | Template | Used by | Notes |
 | --- | --- | --- |
 | `base.html` | Every page | Header, navigation, messages, blocks |
+| `admin/index.html` | `admin:index` (the Django admin, themed by Unfold) | The staff dashboard: queue of open flags and complaints, the selected item's detail, and its actions. An account without `MODERATE_LISTINGS` sees totals only |
 | `listings/listings.html` | `listings_view` | Browse: search box, saved-search panel, category strip, banner, sort tabs with a `Filters` button, the filter sheet's `<dialog>`, results fragment |
 | `listings/_filter_sheet.html` | Inside `listings.html`'s `#filter-dialog` | The filter sheet: a `<details>` row per filter (Category, Condition, Location, Free or paid), the price card with two handles over a two-tone track, its five labels, its value chips and its From/To boxes, and the `Clear all (n)` / `Show N` footer; every field is part of the page's one GET form |
-| `listings/categories.html` | `category_index` | Parent categories, expandable subcategories, client-side search |
+| `listings/categories.html` | `category_index` | Parent categories, expandable subcategories, client-side search; a subcategory row carries its 24px photograph, or the 4px dot when it has none |
 | `listings/_category_tile.html` | `listings/categories.html` | 48px parent tile: the category's photograph, or its monogram when `icon` is empty; expects `category` |
 | `listings/category_detail.html` | `category_detail` | Shared category page from the "Category expanded" frame: search pill, breadcrumb, title, product count, location row, filter strip (Filter / Category / sort), the subcategory strip, product grid |
 | `listings/_subcategory_strip.html` | `category_detail` | Sideways strip of 92 px subcategory tiles with an "All <parent>" tile first and the current category marked; expects `strip_all` and `strip_tiles` |
@@ -247,6 +256,7 @@ must live under `templates/` and extend `base.html`.
 | `listings/_saved_results.html` | `liked_listings` and its fragment response | Saved grid, pagination and empty state; swapped in by `static/js/listing-likes.js` |
 | `listings/my_listings.html` | `my_listings` | Farmer dashboard; still the post-create/edit/delete landing page |
 | `orders/sales.html` | `farmer_sales` | Sales: income, deal counts and the accepted-offer history |
+| `staffpanel/base.html` | — | Shared shell for the staff pages: extends `admin/base.html`, prints the panel title, its note and any flash message |
 | `staffpanel/monitor.html` | `staff_monitor` | Staff monitoring: totals, price outliers, latest listings and deals |
 | `staffpanel/prices.html` | `staff_prices` | Staff comparison: the marketplace's price beside the imported published price, per commodity |
 | `staffpanel/flags.html` | `staff_flags` | Pricing queue: open flags with Clear/Actioned, then recently settled |
@@ -346,8 +356,8 @@ must live under `templates/` and extend `base.html`.
   (`Profile.pricing_suspended_at`, `pricing_suspended_by`,
   `pricing_suspension_note`) pending an investigation, without closing the
   account or removing its role. `has_capability(..., MANAGE_MARKET_DATA)` is
-  false while it is set, so `/staff/prices/`, `/staff/flags/` and
-  `/staff/analytics/` refuse with 403; every other power is untouched. The SRS
+  false while it is set, so `/control-panel/staff/prices/`, `/control-panel/staff/flags/` and
+  `/control-panel/staff/analytics/` refuse with 403; every other power is untouched. The SRS
   asks for this where an administrator is suspected of manipulated or
   unverified pricing — there is no price-entry screen, so the flag guards the
   market-data pages, not a form.
@@ -684,7 +694,7 @@ Do not add a second header, navigation, or logout form. The navigation shows:
   anonymous visitors.
 - The browse page carries no duplicate "Saved listings" / "Sell produce" /
   "Become a farmer" link row; the header is the only navigation.
-- Staff for staff accounts only: opens `/staff/monitor/`. A staff account must
+- Staff for staff accounts only: opens `/control-panel/`. A staff account must
   enrol an authenticator before any page loads, because
   `StaffMFARequiredMiddleware` redirects it to the TOTP setup page.
 - Log in and Sign up for anonymous visitors.
@@ -758,26 +768,26 @@ one-off notice.
 | `/prices/history/` | `reference_history` | GET | Public | `pricing/history.html` |
 | `/orders/` | `buyer_orders` | GET | Signed in | Redirects to `profile?tab=orders` |
 | `/orders/sales/` | `farmer_sales` | GET | Farmer | `orders/sales.html` |
-| `/staff/monitor/` | `staff_monitor` | GET | Staff | `staffpanel/monitor.html` |
-| `/staff/prices/` | `staff_prices` | GET | Market data | `staffpanel/prices.html` |
-| `/staff/flags/` | `staff_flags` | GET | Staff | `staffpanel/flags.html` |
-| `/staff/analytics/` | `staff_analytics` | GET | Staff | `staffpanel/analytics.html` |
-| `/staff/audit/` | `staff_audit` | GET | Staff | `staffpanel/audit.html` |
-| `/staff/reports/per-admin/` | `staff_admin_report` | GET | Staff | `staffpanel/admin_report.html` |
-| `/staff/users/` | `staff_users` | GET | Staff | `staffpanel/users.html` |
-| `/staff/users/create/` | `staff_user_create` | POST | Superuser | Redirects to `staff_users` |
-| `/staff/users/<int:user_id>/status/` | `staff_user_status` | POST | Staff | Redirects to `staff_users` |
-| `/staff/users/<int:user_id>/role/` | `staff_user_role` | POST | Staff | Redirects to `staff_users` |
-| `/staff/users/<int:user_id>/pricing/` | `staff_user_pricing` | POST | Superuser | Redirects to `staff_users` |
-| `/staff/users/<int:user_id>/unlock/` | `staff_user_unlock` | POST | Staff | Redirects to `staff_users` |
-| `/staff/users/<int:user_id>/report/` | `staff_user_report` | GET, POST | Staff | `staffpanel/farmer_report.html` |
-| `/staff/reports/` | `staff_reports` | GET | Staff | `staffpanel/reports.html` |
-| `/staff/reports/<int:report_id>/` | `staff_report_detail` | GET | Staff | `staffpanel/report_detail.html` |
-| `/staff/reports/<int:report_id>/suspend/` | `staff_report_suspend` | POST | Staff | Redirects to `staff_report_detail` |
-| `/staff/reports/<int:report_id>/resolve/` | `staff_report_resolve` | POST | Staff | Redirects to `staff_reports` |
+| `/control-panel/staff/monitor/` | `staff_monitor` | GET | Staff | `staffpanel/monitor.html` |
+| `/control-panel/staff/prices/` | `staff_prices` | GET | Market data | `staffpanel/prices.html` |
+| `/control-panel/staff/flags/` | `staff_flags` | GET | Staff | `staffpanel/flags.html` |
+| `/control-panel/staff/analytics/` | `staff_analytics` | GET | Staff | `staffpanel/analytics.html` |
+| `/control-panel/staff/audit/` | `staff_audit` | GET | Staff | `staffpanel/audit.html` |
+| `/control-panel/staff/reports/per-admin/` | `staff_admin_report` | GET | Staff | `staffpanel/admin_report.html` |
+| `/control-panel/staff/users/` | `staff_users` | GET | Staff | `staffpanel/users.html` |
+| `/control-panel/staff/users/create/` | `staff_user_create` | POST | Superuser | Redirects to `staff_users` |
+| `/control-panel/staff/users/<int:user_id>/status/` | `staff_user_status` | POST | Staff | Redirects to `staff_users` |
+| `/control-panel/staff/users/<int:user_id>/role/` | `staff_user_role` | POST | Staff | Redirects to `staff_users` |
+| `/control-panel/staff/users/<int:user_id>/pricing/` | `staff_user_pricing` | POST | Superuser | Redirects to `staff_users` |
+| `/control-panel/staff/users/<int:user_id>/unlock/` | `staff_user_unlock` | POST | Staff | Redirects to `staff_users` |
+| `/control-panel/staff/users/<int:user_id>/report/` | `staff_user_report` | GET, POST | Staff | `staffpanel/farmer_report.html` |
+| `/control-panel/staff/reports/` | `staff_reports` | GET | Staff | `staffpanel/reports.html` |
+| `/control-panel/staff/reports/<int:report_id>/` | `staff_report_detail` | GET | Staff | `staffpanel/report_detail.html` |
+| `/control-panel/staff/reports/<int:report_id>/suspend/` | `staff_report_suspend` | POST | Staff | Redirects to `staff_report_detail` |
+| `/control-panel/staff/reports/<int:report_id>/resolve/` | `staff_report_resolve` | POST | Staff | Redirects to `staff_reports` |
 | `/reports/new/` | `report_create` | GET, POST | Signed in | `staffpanel/report_form.html` |
-| `/staff/flags/<int:flag_id>/resolve/` | `staff_flag_resolve` | POST | Staff | Redirects to `staff_flags` |
-| `/staff/listings/<uuid>/flag/` | `staff_flag_price` | POST | Staff | Redirects to `staff_monitor` |
+| `/control-panel/staff/flags/<int:flag_id>/resolve/` | `staff_flag_resolve` | POST | Staff | Redirects to `staff_flags` |
+| `/control-panel/staff/listings/<uuid>/flag/` | `staff_flag_price` | POST | Staff | Redirects to `staff_monitor` |
 | `/listings/new/` | `listing_create` | GET, POST | Farmer | `listings/listing_form.html` |
 | `/listings/<uuid>/edit/` | `listing_update` | GET, POST | Owner | `listings/listing_form.html` |
 | `/listings/<uuid>/delete/` | `listing_delete` | GET, POST | Owner | `listings/listing_confirm_delete.html` |
@@ -1352,7 +1362,7 @@ summed in Python — revisit if a seller ever holds thousands of deals. The page
 is reached from the Sales button on `/listings/mine/`, and the farmer's own
 profile shows the same context as its Sales tab.
 
-### Staff audit log — `/staff/audit/`
+### Staff audit log — `/control-panel/staff/audit/`
 
 `GET` only, staff-gated, 50 entries a page newest first. Filters are `action`
 (one of `AuditEntry.Action`), `actor` (a user id) and an inclusive `from`/`to`
@@ -1368,7 +1378,7 @@ queryset updates and bulk updates, and the admin is read-only. They are kept
 forever. The move from `staffpanel` to `auditlog` copies existing rows before
 it drops the old table, so a deployment keeps its earlier history.
 
-### Per-admin commodity report — `/staff/reports/per-admin/`
+### Per-admin commodity report — `/control-panel/staff/reports/per-admin/`
 
 `GET` only, staff-gated, defaulting to the last 30 days. `from` and `to` are
 inclusive dates (a backwards range is swapped, a range longer than 366 days is
@@ -1380,7 +1390,7 @@ those they settled, plus the commodities involved; the detail table combines
 both kinds of entry newest first, 50 a page, with the listing link and the
 flag's outcome. Deleted accounts keep their entries with a null actor.
 
-### Staff monitor — `/staff/monitor/`
+### Staff monitor — `/control-panel/staff/monitor/`
 
 Staff only; an anonymous visitor goes to the admin login, while a signed-in
 buyer or farmer gets 403. Context: `farmer_count`, `buyer_count`, `active_count`,
@@ -1397,7 +1407,7 @@ and are left out of both sides. This is a read-only view: the flagging
 workflow, reports and role management build on top of it, and editing a row
 still happens in the admin.
 
-#### Market prices — `/staff/prices/`
+#### Market prices — `/control-panel/staff/prices/`
 
 Read-only, behind `manage_market_data`; a signed-in buyer gets 403 and an
 anonymous visitor goes to the admin login.
@@ -1407,7 +1417,7 @@ the percent difference. A commodity with nothing published is listed as
 "No published price" instead of being dropped, and `covered_count` /
 `missing_count` summarise the page. The monitor links to it.
 
-#### Pricing queue — `/staff/flags/`
+#### Pricing queue — `/control-panel/staff/flags/`
 
 Context: `open_flags` (every open `PriceFlag`, oldest first) and
 `settled_flags` (the last 20 settled). The monitor's outlier rows carry a
@@ -1424,7 +1434,7 @@ duplicate, and settling the first frees the listing to be flagged again.
 `outcome=actioned` (it was dealt with), records `resolved_by`/`resolved_at`
 and an optional `note`, and refuses an unknown outcome or a second settle.
 
-#### System report — `/staff/analytics/`
+#### System report — `/control-panel/staff/analytics/`
 
 Read-only totals over a window: `?days=7|30|90`, and any value that is not a
 number between 1 and 365 falls back to 30. Context: `days`, `window_options`,
@@ -1439,7 +1449,7 @@ labelled from the choice classes (`Sold out`, `Semi-completed`) rather than
 `capfirst` on the raw value. This is the analytics page the SRS asks for; the
 removed `analytics` app stays removed and this lives in `staffpanel`.
 
-#### Accounts — `/staff/users/`
+#### Accounts — `/control-panel/staff/users/`
 
 Context: `page_obj`, `accounts` (25 per page, newest first), `roles`,
 `selected_role`, `selected_status`, `query`, `suspended_count`. `q` is trimmed
@@ -1462,7 +1472,7 @@ whether the per-row form is drawn, and the form appears only for a staff
 account or an officer. It refuses you your own account, and a second press
 restores the access and clears the note.
 
-#### Reports and disputes — `/staff/reports/`
+#### Reports and disputes — `/control-panel/staff/reports/`
 
 Anyone signed in files a report through `/reports/new/`, reached from "Report
 this listing" on a listing detail page and from `?user=<username>` for an
@@ -1487,7 +1497,7 @@ a subject snapshotted as `<listing title> — ₱<total>`. The offer panel shows
 has no deal row, so it shows no link. The listing, account and general paths
 are unchanged, and the subject still comes only from the query string.
 
-**The staff page** `/staff/reports/<id>/` (`report_detail`) is the record the
+**The staff page** `/control-panel/staff/reports/<id>/` (`report_detail`) is the record the
 SRS points staff at: the report, the deal snapshot (amount, unit, total and
 both parties), the listing snapshot, the `ContactEvent`, every offer, and the
 newest 50 messages with the thread's total count. It is read-only evidence —
@@ -2540,6 +2550,11 @@ Only change Python when the task requires it. Follow the existing patterns.
 - `SECURE_CSP` is enforced (not report-only); inline scripts need the
   `csp_nonce` template variable. Adding external images or scripts requires
   updating the policy first.
+- The admin is the one exception: `config/admin_csp.AdminCSPMiddleware`
+  replaces the policy for the admin path with one that allows `'unsafe-eval'`
+  and inline styles, because Unfold's sidebar and command search need them.
+  That path sits behind the staff sign-in and the mandatory second factor, and
+  it keeps `report-uri`. Do not copy that policy to a public page.
 - The admin path is configurable and should be restricted at the proxy.
 - `Inter` is declared in the Tailwind theme but not loaded by `base.html`.
 - `config/asgi.py` calls `get_asgi_application()` before importing

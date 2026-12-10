@@ -1,0 +1,12 @@
+{% load i18n %}
+{% if page_obj.paginator.num_pages > 1 %}
+  <nav class="panel-pager" aria-label="{% translate 'Pages' %}">
+    {% if page_obj.has_previous %}
+      <a href="{% querystring page=page_obj.previous_page_number %}">{% translate "Previous" %}</a>
+    {% endif %}
+    <span>{% blocktranslate with number=page_obj.number total=page_obj.paginator.num_pages %}Page {{ number }} of {{ total }}{% endblocktranslate %}</span>
+    {% if page_obj.has_next %}
+      <a href="{% querystring page=page_obj.next_page_number %}">{% translate "Next" %}</a>
+    {% endif %}
+  </nav>
+{% endif %}

@@ -1,0 +1,153 @@
+{% extends "admin/base.html" %}
+
+{% block title %}{{ title }} | {{ site_title }}{% endblock %}
+
+{% block branding %}{% include "unfold/helpers/site_branding.html" %}{% endblock %}
+
+{% block content %}
+  <div class="panel">
+    <header class="panel-head">
+      <div>
+        <h1 class="panel-title">Dashboard</h1>
+        <p class="panel-sub">{{ panel.summary }}</p>
+      </div>
+      {% if panel.moderate %}
+        <a class="panel-primary" href="{% url 'staff_flags' %}">Open the pricing queue</a>
+      {% endif %}
+    </header>
+
+    <dl class="panel-totals">
+      {% for total in panel.totals %}
+        <div class="panel-total">
+          <dt>{{ total.label }}</dt>
+          <dd>{{ total.value }}</dd>
+        </div>
+      {% endfor %}
+    </dl>
+
+    {% if not panel.moderate %}
+      <p class="panel-empty">
+        This account holds the market data pages only. Use the sidebar to open them.
+      </p>
+    {% else %}
+      <div class="panel-columns">
+        <section class="panel-queue" aria-label="Waiting for review">
+          <nav class="panel-chips" aria-label="Filter the queue">
+            {% for chip in panel.filters %}
+              <a href="{{ chip.url }}" class="panel-chip{% if chip.active %} is-active{% endif %}">
+                {{ chip.label }} <span class="panel-chip-count">{{ chip.count }}</span>
+              </a>
+            {% endfor %}
+          </nav>
+
+          {% if panel.items %}
+            <ol class="panel-list">
+              {% for item in panel.items %}
+                <li>
+                  <a href="{{ item.url }}" class="panel-item{% if item.selected %} is-selected{% endif %}">
+                    <span class="panel-item-head">
+                      <span class="panel-item-kind is-{{ item.kind }}">{{ item.kind_label }}</span>
+                      <span class="panel-item-age">{{ item.created_at|timesince }} ago</span>
+                    </span>
+                    <span class="panel-item-title">{{ item.title }}</span>
+                    <span class="panel-item-sub">{{ item.subtitle }}</span>
+                  </a>
+                </li>
+              {% endfor %}
+            </ol>
+          {% else %}
+            <p class="panel-empty">Nothing is waiting in this queue.</p>
+          {% endif %}
+        </section>
+
+        <section class="panel-detail" aria-label="Selected item">
+          {% if panel.detail %}
+            <div class="panel-card">
+              <header class="panel-detail-head">
+                <span class="panel-badge is-{{ panel.detail.tone }}">{{ panel.detail.badge }}</span>
+                <h2 class="panel-detail-title">{{ panel.detail.title }}</h2>
+                <p class="panel-detail-meta">{{ panel.detail.meta }}</p>
+              </header>
+
+              <p class="panel-detail-summary">{{ panel.detail.summary }}</p>
+
+              <dl class="panel-metrics">
+                {% for tile in panel.detail.tiles %}
+                  <div class="panel-metric">
+                    <dt>{{ tile.label }}</dt>
+                    <dd>{{ tile.value }}</dd>
+                    <span class="panel-metric-note">{{ tile.note }}</span>
+                  </div>
+                {% endfor %}
+              </dl>
+
+              {% if panel.detail.bars %}
+                <figure class="panel-chart">
+                  <figcaption>{{ panel.detail.bars_caption }}</figcaption>
+                  {% for bar in panel.detail.bars %}
+                    <div class="panel-bar">
+                      <span class="panel-bar-label">{{ bar.label }}</span>
+                      <span class="panel-bar-track">
+                        <span class="panel-bar-fill is-{{ bar.tone }}" style="width: {{ bar.width }}%"></span>
+                      </span>
+                      <span class="panel-bar-value">{{ bar.value }}</span>
+                    </div>
+                  {% endfor %}
+                </figure>
+              {% endif %}
+
+              <section class="panel-checks">
+                <h3>{{ panel.detail.checks_title }}</h3>
+                <ul>
+                  {% for line in panel.detail.checks %}
+                    <li>{{ line }}</li>
+                  {% endfor %}
+                </ul>
+              </section>
+
+              {% if panel.detail.related %}
+                <section class="panel-related">
+                  <h3>{{ panel.detail.related_title }}</h3>
+                  <ul>
+                    {% for row in panel.detail.related %}
+                      <li>
+                        <a href="{{ row.url }}">
+                          <span class="panel-related-title">{{ row.title }}</span>
+                          <span class="panel-related-sub">{{ row.subtitle }}</span>
+                        </a>
+                      </li>
+                    {% endfor %}
+                  </ul>
+                </section>
+              {% endif %}
+
+              <section class="panel-action">
+                <h3>What to do next</h3>
+                <form method="post" action="{{ panel.detail.action.url }}">
+                  {% csrf_token %}
+                  <input type="hidden" name="next" value="dashboard">
+                  <label class="panel-note">
+                    <span>{{ panel.detail.action.note_label }}</span>
+                    <textarea name="note" rows="2" maxlength="2000"></textarea>
+                  </label>
+                  <div class="panel-action-row">
+                    {% for button in panel.detail.action.buttons %}
+                      <button type="submit" name="{{ panel.detail.action.outcome_name }}" value="{{ button.value }}" class="panel-button{% if button.tone %} is-{{ button.tone }}{% endif %}">
+                        {{ button.label }}
+                      </button>
+                    {% endfor %}
+                    {% for link in panel.detail.links %}
+                      <a class="panel-link" href="{{ link.url }}">{{ link.label }}</a>
+                    {% endfor %}
+                  </div>
+                </form>
+              </section>
+            </div>
+          {% else %}
+            <p class="panel-empty">Pick an item from the list on the left.</p>
+          {% endif %}
+        </section>
+      </div>
+    {% endif %}
+  </div>
+{% endblock %}

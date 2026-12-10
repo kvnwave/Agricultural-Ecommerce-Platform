@@ -1,201 +1,167 @@
-{% extends 'base.html' %}
+{% extends 'staffpanel/base.html' %}
 {% load i18n %}
-{% block title %}{% translate "Accounts" %}{% endblock %}
 
-{% block content %}
-  <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 py-8">
-    <a href="{% url 'staff_monitor' %}" class="text-sm text-leaf-deep underline hover:text-leaf">← Monitor</a>
+{% block panel_body %}
+  <p class="panel-meta">
+    {{ page_obj.paginator.count }} account{{ page_obj.paginator.count|pluralize }} match.
+    {{ suspended_count }} suspended in total.
+  </p>
 
-    <h1 class="mt-4 text-h3 font-semibold text-ink">Accounts</h1>
-    <p class="mt-1 text-sm text-mute">
-      {{ page_obj.paginator.count }} account{{ page_obj.paginator.count|pluralize }} match.
-      {{ suspended_count }} suspended in total. A suspended account cannot sign in,
-      and its listings leave the marketplace without being deleted.
-    </p>
-
-    {% if can_create_staff %}
-      <form method="post" action="{% url 'staff_user_create' %}" class="mt-5 flex flex-col gap-2 rounded-2xl border border-mist bg-paper p-4 shadow-sm sm:flex-row sm:items-end">
-        {% csrf_token %}
-        <label class="block min-w-0 flex-1">
-          <span class="mb-1 block text-xs font-medium text-mute">New staff account</span>
-          <input type="email" name="email" required maxlength="254" placeholder="name@example.com"
-                 class="w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink placeholder:text-mute/70">
-        </label>
-        <label class="block">
-          <span class="mb-1 block text-xs font-medium text-mute">Role</span>
-          <select name="role" class="form-select rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink">
-            {% for value, label in roles %}
-              <option value="{{ value }}"{% if value == 'buyer' %} selected{% endif %}>{{ label }}</option>
-            {% endfor %}
-          </select>
-        </label>
-        <button type="submit" class="rounded-xl bg-leaf-solid px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-solid-hover">Create account</button>
-      </form>
-      <p class="mt-2 text-xs text-mute">
-        The account is created without a password; its owner sets one from the
-        password reset link.
-      </p>
-    {% endif %}
-
-    <form method="get" action="{% url 'staff_users' %}" class="mt-5 flex flex-col gap-2 sm:flex-row sm:items-end">
-      <label class="block min-w-0 flex-1">
-        <span class="mb-1 block text-xs font-medium text-mute">Search</span>
-        <input type="search" name="q" value="{{ query }}" maxlength="100"
-               placeholder="Email, username or display name"
-               class="w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink placeholder:text-mute/70">
+  {% if can_create_staff %}
+    <form method="post" action="{% url 'staff_user_create' %}" class="panel-filters panel-section">
+      {% csrf_token %}
+      <label class="panel-field panel-grow">
+        <span>New staff account</span>
+        <input type="email" name="email" required maxlength="254" placeholder="name@example.com" class="panel-input">
       </label>
-      <label class="block">
-        <span class="mb-1 block text-xs font-medium text-mute">Role</span>
-        <select name="role" class="form-select rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink">
-          <option value="">Any role</option>
+      <label class="panel-field">
+        <span>Role</span>
+        <select name="role" class="panel-input">
           {% for value, label in roles %}
-            <option value="{{ value }}"{% if value == selected_role %} selected{% endif %}>{{ label }}</option>
+            <option value="{{ value }}"{% if value == 'buyer' %} selected{% endif %}>{{ label }}</option>
           {% endfor %}
         </select>
       </label>
-      <label class="block">
-        <span class="mb-1 block text-xs font-medium text-mute">Status</span>
-        <select name="status" class="form-select rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink">
-          <option value="">Any status</option>
-          <option value="active"{% if selected_status == 'active' %} selected{% endif %}>Active</option>
-          <option value="suspended"{% if selected_status == 'suspended' %} selected{% endif %}>Suspended</option>
-        </select>
-      </label>
-      <button type="submit" class="rounded-xl bg-leaf-solid px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-solid-hover">Filter</button>
-      <a href="{% url 'staff_users' %}" class="rounded-xl border border-mist px-4 py-2 text-sm font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">Reset</a>
+      <button type="submit" class="panel-button is-primary">Create account</button>
     </form>
+    <p class="panel-meta">
+      The account is created without a password; its owner sets one from the
+      password reset link.
+    </p>
+  {% endif %}
 
-    {% if accounts %}
-      <div class="mt-5 overflow-x-auto rounded-2xl border border-mist bg-paper shadow-sm">
-        <table class="w-full text-left text-sm">
-          <thead class="border-b border-mist text-xs uppercase tracking-wide text-mute">
+  <form method="get" action="{% url 'staff_users' %}" class="panel-filters panel-section">
+    <label class="panel-field panel-grow">
+      <span>Search</span>
+      <input type="search" name="q" value="{{ query }}" maxlength="100"
+             placeholder="Email, username or display name" class="panel-input">
+    </label>
+    <label class="panel-field">
+      <span>Role</span>
+      <select name="role" class="panel-input">
+        <option value="">Any role</option>
+        {% for value, label in roles %}
+          <option value="{{ value }}"{% if value == selected_role %} selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label class="panel-field">
+      <span>Status</span>
+      <select name="status" class="panel-input">
+        <option value="">Any status</option>
+        <option value="active"{% if selected_status == 'active' %} selected{% endif %}>Active</option>
+        <option value="suspended"{% if selected_status == 'suspended' %} selected{% endif %}>Suspended</option>
+      </select>
+    </label>
+    <button type="submit" class="panel-button is-primary">Filter</button>
+    <a href="{% url 'staff_users' %}" class="panel-button">Reset</a>
+  </form>
+
+  {% if accounts %}
+    <div class="panel-table-wrap panel-section">
+      <table class="panel-table">
+        <thead>
+          <tr>
+            <th>{% translate "Account" %}</th>
+            <th>{% translate "Role" %}</th>
+            <th>{% translate "Status" %}</th>
+            <th>{% translate "Joined" %}</th>
+            <th>{% translate "Actions" %}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for account in accounts %}
             <tr>
-              <th class="px-4 py-2.5 font-medium">{% translate "Account" %}</th>
-              <th class="px-4 py-2.5 font-medium">{% translate "Role" %}</th>
-              <th class="px-4 py-2.5 font-medium">{% translate "Status" %}</th>
-              <th class="px-4 py-2.5 font-medium">{% translate "Joined" %}</th>
-              <th class="px-4 py-2.5 font-medium">{% translate "Actions" %}</th>
+              <td>
+                <p class="panel-strong">{{ account.profile.public_name }}</p>
+                <p class="panel-meta">@{{ account.username }} · {{ account.email }}</p>
+              </td>
+              <td>
+                <form method="post" action="{% url 'staff_user_role' account.pk %}" class="panel-actions">
+                  {% csrf_token %}
+                  <label for="role-{{ account.pk }}" class="panel-sr">Role for {{ account.username }}</label>
+                  <select id="role-{{ account.pk }}" name="role" class="panel-input">
+                    {% for value, label in roles %}
+                      <option value="{{ value }}"{% if account.profile.role == value %} selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                  </select>
+                  <button type="submit" class="panel-button">Set</button>
+                </form>
+              </td>
+              <td>
+                {% if account.is_active %}
+                  <span class="panel-pill is-ok">Active</span>
+                {% elif account.profile.deactivated_at %}
+                  <span class="panel-pill is-warn">Closed by owner</span>
+                {% else %}
+                  <span class="panel-pill is-bad">Suspended</span>
+                {% endif %}
+                {% if account.profile.is_locked %}
+                  <span class="panel-pill is-warn">Locked</span>
+                {% endif %}
+                {% if account.profile.pricing_suspended_at %}
+                  <span class="panel-pill is-warn">Price access suspended</span>
+                {% endif %}
+              </td>
+              <td>{{ account.date_joined|date:"M j, Y" }}</td>
+              <td>
+                {% if account.pk == user.pk or account.is_superuser %}
+                  <span class="panel-mute">—</span>
+                {% else %}
+                  <div class="panel-actions panel-stack">
+                    {% if account.is_active %}
+                      {# Two steps, no JavaScript: opening the panel is the confirm. #}
+                      <details class="panel-details">
+                        <summary class="panel-button is-danger">Suspend</summary>
+                        <form method="post" action="{% url 'staff_user_status' account.pk %}" class="panel-details-body">
+                          {% csrf_token %}
+                          <label for="suspend-note-{{ account.pk }}" class="panel-sr">Reason</label>
+                          <input id="suspend-note-{{ account.pk }}" name="note" maxlength="200"
+                                 placeholder="Why?" class="panel-input">
+                          <button type="submit" class="panel-button is-danger">Suspend account</button>
+                        </form>
+                      </details>
+                    {% else %}
+                      <form method="post" action="{% url 'staff_user_status' account.pk %}">
+                        {% csrf_token %}
+                        <button type="submit" class="panel-button">Reinstate</button>
+                      </form>
+                    {% endif %}
+                    {% if account.profile.role == 'farmer' %}
+                      <a href="{% url 'staff_user_report' account.pk %}" class="panel-button">Report</a>
+                    {% endif %}
+                    {% if account.profile.is_locked %}
+                      <form method="post" action="{% url 'staff_user_unlock' account.pk %}">
+                        {% csrf_token %}
+                        <button type="submit" class="panel-button">Unlock sign-in</button>
+                      </form>
+                    {% endif %}
+                    {% if can_suspend_pricing %}
+                      {% if account.is_staff or account.profile.role == 'officer' %}
+                        <form method="post" action="{% url 'staff_user_pricing' account.pk %}" class="panel-actions">
+                          {% csrf_token %}
+                          {% if account.profile.pricing_suspended_at %}
+                            <button type="submit" class="panel-button">Restore price access</button>
+                          {% else %}
+                            <label for="price-note-{{ account.pk }}" class="panel-sr">Reason for suspending price access</label>
+                            <input id="price-note-{{ account.pk }}" name="note" maxlength="200"
+                                   placeholder="Why?" class="panel-input">
+                            <button type="submit" class="panel-button is-warn">Suspend price access</button>
+                          {% endif %}
+                        </form>
+                      {% endif %}
+                    {% endif %}
+                  </div>
+                {% endif %}
+              </td>
             </tr>
-          </thead>
-          <tbody class="divide-y divide-mist">
-            {% for account in accounts %}
-              <tr>
-                <td class="px-4 py-3">
-                  <p class="font-medium text-ink">{{ account.profile.public_name }}</p>
-                  <p class="text-xs text-mute">@{{ account.username }} · {{ account.email }}</p>
-                </td>
-                <td class="px-4 py-3">
-                  <form method="post" action="{% url 'staff_user_role' account.pk %}" class="flex items-center gap-1">
-                    {% csrf_token %}
-                    <label for="role-{{ account.pk }}" class="sr-only">Role for {{ account.username }}</label>
-                    <select id="role-{{ account.pk }}" name="role" class="form-select rounded-lg border border-mist bg-paper px-2 py-1 text-xs text-ink">
-                      {% for value, label in roles %}
-                        <option value="{{ value }}"{% if account.profile.role == value %} selected{% endif %}>{{ label }}</option>
-                      {% endfor %}
-                    </select>
-                    <button type="submit" class="rounded-lg border border-mist px-2 py-1 text-xs font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">Set</button>
-                  </form>
-                </td>
-                <td class="px-4 py-3">
-                  {% if account.is_active %}
-                    <span class="rounded-full bg-leaf/15 px-2.5 py-0.5 text-[11px] font-medium text-leaf-deep">Active</span>
-                  {% elif account.profile.deactivated_at %}
-                    <span class="rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-700">Closed by owner</span>
-                  {% else %}
-                    <span class="rounded-full bg-red-50 px-2.5 py-0.5 text-[11px] font-medium text-red-600">Suspended</span>
-                  {% endif %}
-                  {% if account.profile.is_locked %}
-                    <span class="mt-1 block rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-700">Locked</span>
-                  {% endif %}
-                  {% if account.profile.pricing_suspended_at %}
-                    <span class="mt-1 block rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-medium text-amber-700">Price access suspended</span>
-                  {% endif %}
-                </td>
-                <td class="px-4 py-3 text-xs text-ink/70">{{ account.date_joined|date:"M j, Y" }}</td>
-                <td class="px-4 py-3">
-                  {% if account.pk == user.pk or account.is_superuser %}
-                    <span class="text-xs text-mute">—</span>
-                  {% else %}
-                    <div class="flex flex-col items-start gap-1">
-                      {% if account.is_active %}
-                        {# Two steps, no JavaScript: opening the panel is the confirm. #}
-                        <details class="w-full">
-                          <summary class="cursor-pointer list-none rounded-lg border border-red-200 px-2.5 py-1 text-xs font-semibold text-red-600 transition hover:bg-red-50 [&::-webkit-details-marker]:hidden">
-                            Suspend
-                          </summary>
-                          <form method="post" action="{% url 'staff_user_status' account.pk %}"
-                                class="mt-1 flex flex-col items-start gap-1">
-                            {% csrf_token %}
-                            <label for="suspend-note-{{ account.pk }}" class="text-[11px] text-mute">Reason (optional)</label>
-                            <input id="suspend-note-{{ account.pk }}" name="note" maxlength="200"
-                                   placeholder="Why?"
-                                   class="w-32 rounded-lg border border-mist bg-paper px-2 py-1 text-xs text-ink placeholder:text-mute/70">
-                            <button type="submit"
-                                    class="rounded-lg border border-red-300 bg-red-50 px-2.5 py-1 text-xs font-semibold text-red-700 transition hover:bg-red-100">
-                              Suspend account
-                            </button>
-                          </form>
-                        </details>
-                      {% else %}
-                        <form method="post" action="{% url 'staff_user_status' account.pk %}">
-                          {% csrf_token %}
-                          <button type="submit"
-                                  class="rounded-lg border border-mist px-2.5 py-1 text-xs font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
-                            Reinstate
-                          </button>
-                        </form>
-                      {% endif %}
-                      {% if account.profile.role == 'farmer' %}
-                        <a href="{% url 'staff_user_report' account.pk %}"
-                           class="rounded-lg border border-mist px-2.5 py-1 text-xs font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
-                          Report
-                        </a>
-                      {% endif %}
-                      {% if account.profile.is_locked %}
-                        <form method="post" action="{% url 'staff_user_unlock' account.pk %}">
-                          {% csrf_token %}
-                          <button type="submit"
-                                  class="rounded-lg border border-amber-200 px-2.5 py-1 text-xs font-semibold text-amber-700 transition hover:bg-amber-50">
-                            Unlock sign-in
-                          </button>
-                        </form>
-                      {% endif %}
-                      {% if can_suspend_pricing %}
-                        {% if account.is_staff or account.profile.role == 'officer' %}
-                          <form method="post" action="{% url 'staff_user_pricing' account.pk %}" class="flex flex-wrap items-center gap-1">
-                            {% csrf_token %}
-                            {% if account.profile.pricing_suspended_at %}
-                              <button type="submit"
-                                      class="rounded-lg border border-mist px-2.5 py-1 text-xs font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep">
-                                Restore price access
-                              </button>
-                            {% else %}
-                              <label for="price-note-{{ account.pk }}" class="sr-only">Reason for suspending price access</label>
-                              <input id="price-note-{{ account.pk }}" name="note" maxlength="200"
-                                     placeholder="Why?"
-                                     class="w-24 rounded-lg border border-mist bg-paper px-2 py-1 text-xs text-ink placeholder:text-mute/70">
-                              <button type="submit"
-                                      class="rounded-lg border border-amber-300 px-2.5 py-1 text-xs font-semibold text-amber-900 transition hover:bg-amber-50">
-                                Suspend price access
-                              </button>
-                            {% endif %}
-                          </form>
-                        {% endif %}
-                      {% endif %}
-                    </div>
-                  {% endif %}
-                </td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
 
-      {% include 'partials/pagination.html' %}
-    {% else %}
-      <p class="mt-5 rounded-2xl border border-dashed border-mist bg-paper px-4 py-8 text-center text-sm text-mute">
-        No account matches those filters.
-      </p>
-    {% endif %}
-  </main>
+    {% include 'staffpanel/_pager.html' %}
+  {% else %}
+    <p class="panel-empty panel-section">No account matches those filters.</p>
+  {% endif %}
 {% endblock %}
