@@ -3429,3 +3429,32 @@ class TranslationEditorTests(TestCase):
 
         self.assertEqual(response.status_code, 302)
         self.assertIn("/accounts/login/", response["Location"])
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class AdminLoginThemeTests(TestCase):
+    """The admin login page must draw the theme's inputs, not bare boxes.
+
+    The marketplace replaces `admin.site.login_form` to reuse the sign-in
+    lockout. Subclassing Django's form alone dropped the widget classes the
+    admin theme adds, so the username and password boxes rendered with no
+    border and no background: the page showed two labels and a button.
+    """
+
+    def test_the_login_fields_carry_the_theme_classes(self):
+        from accounts.admin_forms import MarketplaceAdminAuthenticationForm
+
+        form = MarketplaceAdminAuthenticationForm()
+
+        self.assertTrue(form.fields["username"].widget.attrs.get("class"))
+        self.assertTrue(form.fields["password"].widget.attrs.get("class"))
+
+    def test_the_rendered_login_page_styles_both_inputs(self):
+        response = self.client.get(reverse("admin:login"))
+        html = response.content.decode()
+
+        for name in ("username", "password"):
+            tag = re.search(r'<input[^>]*name="%s"[^>]*>' % name, html)
+            with self.subTest(field=name):
+                self.assertIsNotNone(tag)
+                self.assertIn("class=", tag.group(0))
