@@ -783,6 +783,9 @@ msgstr "Mag-browse ng mga kategorya"
 msgid "Marketplace today"
 msgstr "Merkado ngayon"
 
+msgid "Liked listings"
+msgstr "Mga nagustuhang listahan"
+
 msgid "Show profile"
 msgstr "Ipakita ang profile"
 
