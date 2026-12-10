@@ -645,7 +645,7 @@ Do not add a second header, navigation, or logout form. The navigation shows:
   asset exists.
 - Categories for everyone (the grid icon). It opens `/categories/`, which is
   otherwise reachable only from a search result. The brand covers Browse.
-- Saved, Messages, Notifications, Profile, and Log out for signed-in users.
+- Saved, Messages, Notifications and the avatar for signed-in users.
   Messages opens the chat inbox at `/chat/`, so buyers and farmers can return
   to a conversation without starting a new inquiry. Notifications shows the
   user's unread count as a badge on the bell.
@@ -658,12 +658,16 @@ Do not add a second header, navigation, or logout form. The navigation shows:
   `/listings/saved-searches/`.
 - No selling pill and no Log out button sit in the header. The selling entry
   and Log out belong to the account sheet, so the header stays short.
-- "Sell produce" only for signed-in farmers. The dashboard is reached from the
-  profile page's Listings tab; there is no separate "My listings" nav link.
-- "Start selling", Saved, Profile, and Log out for signed-in buyers. "Start
-  selling" opens the profile page's upgrade section (`#start-selling`). The
-  browse page carries no duplicate "Saved listings" / "Sell produce" /
-  "Become a farmer" link row; the header is the only navigation.
+- The avatar is a button, not a link: it opens `#profile-menu`, a card that
+  hangs below the icon (the header is its positioning box). The card carries
+  the account's name and email beside the avatar, then Profile (`/accounts/`),
+  Sell produce for a farmer (`/listings/new/`) or a green Start selling for a
+  buyer (`/accounts/#start-selling`) with the one-line warning that the switch
+  cannot be undone, Account settings (`/accounts/?tab=settings`), and Log out
+  below a divider, which is the one POST form. `static/js/profile-menu.js`
+  toggles it, moves focus to the first item, closes it on Escape or an outside
+  click, and keeps the button's `aria-expanded` in step. It is not rendered for
+  anonymous visitors.
 - The browse page carries no duplicate "Saved listings" / "Sell produce" /
   "Become a farmer" link row; the header is the only navigation.
 - Staff for staff accounts only: opens `/staff/monitor/`. A staff account must

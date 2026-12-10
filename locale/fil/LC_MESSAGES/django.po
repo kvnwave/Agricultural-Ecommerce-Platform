@@ -783,5 +783,17 @@ msgstr "Mag-browse ng mga kategorya"
 msgid "Marketplace today"
 msgstr "Merkado ngayon"
 
+msgid "Show profile"
+msgstr "Ipakita ang profile"
+
+msgid "Account settings"
+msgstr "Mga setting ng account"
+
+msgid "Profile menu"
+msgstr "Menu ng profile"
+
 msgid "Show all"
 msgstr "Ipakita lahat"
+
+msgid "This switches your account to a farmer account. It cannot be undone."
+msgstr "Gagawin nitong farmer account ang iyong account. Hindi na ito maibabalik."

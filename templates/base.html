@@ -91,32 +91,16 @@
           <span class="hidden sm:inline">{% translate "Notifications" %}</span>
         </a>
 
-        <a href="{% url 'profile' %}" aria-label="{% translate 'Profile' %}"
-           class="inline-flex items-center gap-1.5 rounded-full px-1 py-1 text-sm text-ink/70 transition hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf sm:px-2">
-          {% include 'partials/avatar.html' with avatar_user=user avatar_class='h-6 w-6 sm:h-7 sm:w-7' %}
-          <span class="hidden sm:inline">{% translate "Profile" %}</span>
-        </a>
+        {# The avatar opens the account sheet; the header stays short. #}
+        <button type="button" data-profile-menu-open aria-controls="profile-menu" aria-expanded="false"
+                aria-label="{% translate 'Profile menu' %}"
+                class="inline-flex shrink-0 items-center rounded-full p-1 transition hover:bg-mist focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+          {% include 'partials/avatar.html' with avatar_user=user avatar_class='h-7 w-7' %}
+        </button>
 
         {% if user|can:'moderate_listings' %}
           <a href="{% url 'staff_monitor' %}" class="hidden text-sm text-ink/70 hover:text-ink sm:inline">{% translate "Staff" %}</a>
         {% endif %}
-
-        {% if user.profile.role == 'farmer' %}
-          <a href="{% url 'listing_create' %}"
-             class="ml-1 shrink-0 whitespace-nowrap rounded-full bg-leaf-solid px-3 py-1.5 text-xs font-medium text-white transition hover:bg-leaf-solid-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf-solid sm:text-sm">
-            {% translate "Sell produce" %}
-          </a>
-        {% else %}
-          <a href="{% url 'profile' %}#start-selling"
-             class="ml-1 shrink-0 whitespace-nowrap rounded-full bg-leaf-solid px-3 py-1.5 text-xs font-medium text-white transition hover:bg-leaf-solid-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf-solid sm:text-sm">
-            {% translate "Start selling" %}
-          </a>
-        {% endif %}
-
-        <form method="post" action="{% url 'account_logout' %}" class="inline shrink-0">
-          {% csrf_token %}
-          <button type="submit" class="px-1 text-xs text-ink/70 hover:text-ink sm:text-sm">{% translate "Log out" %}</button>
-        </form>
 
       {% else %}
         <a href="{% url 'account_signup' %}"
@@ -127,6 +111,84 @@
       {% endif %}
     </nav>
 
+    {% comment %}
+      The account menu: a card that hangs below the avatar, as in the Figma
+      frame. The header is the positioning box, so it stays under the icon at
+      every width. `profile-menu.js` opens and closes it.
+    {% endcomment %}
+    {% if user.is_authenticated %}
+      <div id="profile-menu" data-profile-menu hidden
+           class="absolute right-3 top-full z-40 mt-1 w-[19rem] max-w-[calc(100vw-1.5rem)] rounded-2xl border border-mist bg-paper p-2 shadow-xl">
+        <div class="flex items-center justify-between gap-3 rounded-xl border border-mist px-3 py-2.5">
+          <div class="min-w-0">
+            <p id="profile-menu-title" class="truncate text-sm font-semibold text-ink">{{ user.profile.public_name }}</p>
+            <p class="truncate text-xs text-mute-strong">{{ user.email }}</p>
+          </div>
+          {% include 'partials/avatar.html' with avatar_user=user avatar_class='h-11 w-11' %}
+        </div>
+
+        <ul class="mt-2 space-y-0.5">
+          <li>
+            <a href="{% url 'profile' %}"
+               class="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-ink transition hover:bg-mist focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+              <svg aria-hidden="true" class="h-5 w-5 shrink-0 text-ink/70" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="8" r="4"/>
+                <path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>
+              </svg>
+              {% translate "Profile" %}
+            </a>
+          </li>
+          <li>
+            {% if user.profile.role == 'farmer' %}
+              <a href="{% url 'listing_create' %}"
+                 class="flex items-center gap-3 rounded-xl bg-leaf-solid px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-solid-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf-solid">
+                <svg aria-hidden="true" class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <path d="M12 5v14M5 12h14"/>
+                </svg>
+                {% translate "Sell produce" %}
+              </a>
+            {% else %}
+              <a href="{% url 'profile' %}#start-selling"
+                 class="flex items-center gap-3 rounded-xl bg-leaf-solid px-3 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-solid-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf-solid">
+                <svg aria-hidden="true" class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                  <path d="M12 5v14M5 12h14"/>
+                </svg>
+                {% translate "Start selling" %}
+              </a>
+              <p class="mt-1 px-3 text-[11px] leading-snug text-mute-strong">
+                {% translate "This switches your account to a farmer account. It cannot be undone." %}
+              </p>
+            {% endif %}
+          </li>
+          <li>
+            <a href="{% url 'profile' %}?tab=settings"
+               class="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-ink transition hover:bg-mist focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+              <svg aria-hidden="true" class="h-5 w-5 shrink-0 text-ink/70" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round">
+                <path d="M4 7h10M18 7h2M4 17h4M12 17h8"/>
+                <circle cx="16" cy="7" r="2"/>
+                <circle cx="10" cy="17" r="2"/>
+              </svg>
+              {% translate "Account settings" %}
+            </a>
+          </li>
+        </ul>
+
+        <div class="mt-2 border-t border-mist pt-2">
+          <form method="post" action="{% url 'account_logout' %}">
+            {% csrf_token %}
+            <button type="submit"
+                    class="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-red-600 transition hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-600">
+              <svg aria-hidden="true" class="h-5 w-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/>
+                <path d="m10 17 5-5-5-5"/>
+                <path d="M15 12H3"/>
+              </svg>
+              {% translate "Log out" %}
+            </button>
+          </form>
+        </div>
+      </div>
+    {% endif %}
   </header>
   {% comment %}
     `frame` is the page container. Shells that own their layout (account
