@@ -179,6 +179,7 @@ Use `python manage.py createsuperuser` for staff access.
 | --- | --- |
 | `config/` | Settings, root URLs, database URL handling, storage options |
 | `config/mailjet.py` | Django email backend for Mailjet's HTTPS Send API, used when `MAILJET_API_KEY`/`MAILJET_SECRET_KEY` are set so production mail does not need SMTP |
+| `config/htmx.py` | `HtmxRedirectMiddleware`: a redirect answered to an htmx request becomes `204` plus `HX-Redirect`, so an expired session loads the login page instead of swapping it into the element that asked |
 | `config/permissions.py` | The staff powers — market data, moderation, staff creation — and `capability_required`; `accounts/templatetags/permissions.py` exposes the same check to templates as `can` |
 | `accounts/` | Custom user, profile, signup, username policy, role upgrade, allauth adapters |
 | `listings/` | Categories, listings, images, likes, views, forms, admin, demo-data command |
@@ -214,7 +215,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `static/js/browse-search.js` | Browse only: debounced instant results, search suggestions, and the search box plus filter `<dialog>` controls |
 | `static/js/listing-likes.js` | Live card save counts and saved-grid refresh |
 | `static/js/card-menu.js` | Card More options menu: closes on Escape/outside click, copies a listing link |
-| `static/js/profile-menu.js` | Header avatar: opens and closes the account sheet |
+| `static/js/viewport-height.js` | Every page: publishes `visualViewport.height` as `--app-vh`, which the body's minimum height and the thread's full-height column read, so a phone's bottom toolbar and keyboard cannot cover the composer |
 | `static/js/flash.js` | Notification dismissal, auto-hide, and popups for failed htmx requests |
 | `static/js/security-dialogs.js` | Opens, focuses, and closes the Settings Email/Username/Password dialogs |
 | `static/js/profile-dialog.js` | Opens, focuses, and closes the edit-profile dialog; upgrades the server-rendered open dialog to a modal |
@@ -231,7 +232,8 @@ must live under `templates/` and extend `base.html`.
 | Template | Used by | Notes |
 | --- | --- | --- |
 | `base.html` | Every page | Header, navigation, messages, blocks |
-| `listings/listings.html` | `listings_view` | Browse: search box, filter dialog, results fragment |
+| `listings/listings.html` | `listings_view` | Browse: search box, saved-search panel, category strip, banner, sort tabs with a `Filters` button, the filter sheet's `<dialog>`, results fragment |
+| `listings/_filter_sheet.html` | Inside `listings.html`'s `#filter-dialog` | The filter sheet: a `<details>` row per filter (Category, Condition, Location, Free or paid), the price card with two handles over a two-tone track, its five labels, its value chips and its From/To boxes, and the `Clear all (n)` / `Show N` footer; every field is part of the page's one GET form |
 | `listings/categories.html` | `category_index` | Parent categories, expandable subcategories, client-side search |
 | `listings/_category_tile.html` | `listings/categories.html` | 48px parent tile: the category's photograph, or its monogram when `icon` is empty; expects `category` |
 | `listings/category_detail.html` | `category_detail` | Shared category page: breadcrumb, title, product count, listing grid |
@@ -264,6 +266,7 @@ must live under `templates/` and extend `base.html`.
 | `partials/flash.html` | `base.html` and `account/base_auth.html` | Level-aware message stack in one fixed top-center slot; every message is rendered server-side, plus the icon sprite `flash.js` also references |
 | `partials/form_errors.html` | Listing, profile, username, review forms | Top-of-form error summary; expects `form` |
 | `partials/avatar.html` | Profile and seller displays | Expects `avatar_user` or current `user`; `avatar_class` overrides the default `h-10 w-10` |
+| `partials/back_link.html` | Page headers: listing detail, review form, username change, connected accounts, thread | One arrow and no text; expects `back_url` and `back_label`, the label naming the link for screen readers |
 | `partials/category_picker.html` | Listing form, saved searches, price history | Expects `picker_id` and either `field` or `categories` + `selected_category_pk`; the select is what submits |
 | `accounts/accounts.html` | `profile_view` | Owner shopfront: header, Listings / About / Reviews / Sales / Orders / Settings tabs, edit-profile dialog |
 | `accounts/public_profile.html` | `farmer_profile` | Read-only seller shopfront: header, Listings / About / Reviews tabs, public listings |
@@ -286,8 +289,8 @@ must live under `templates/` and extend `base.html`.
 | `account/base_entrance.html`, `account/base_manage.html` | allauth shells | Extend `base.html` |
 | `account/login.html`, `account/signup.html` | allauth login/signup | Add Google buttons |
 | `socialaccount/base_entrance.html`, `socialaccount/base_manage.html` | allauth social shells | Extend `base.html` |
-| `chat/inbox.html` | `inbox` (URL name `chat`) | Conversation list with unread badges |
-| `chat/thread.html` | `chat_thread` | Messages, send form, history script |
+| `chat/inbox.html` | `inbox` (URL name `chat`) | Inbox: unread count, then one hairline row per thread — avatar, name, listing title, last-message preview, date, listing photo, unread badge and the Bulk order chip; expects `conversations` (each with `other`, `unread`, `last_body`, `last_at`) and `unread_chats` |
+| `chat/thread.html` | `chat_thread` | Thread: icon back link, who and their rating, a `View profile` link for a farmer, the listing card as a plain summary, the offer panel pinned under it (its own scroll cap), the bubble transcript with `Load older messages` and 12-hour times, and the pill composer that ends the column; there is no tab strip and no modal, the page empties the `footer` block, and its `<main>` is `flex-1`, so the composer holds the bottom of the visible screen above a phone's bottom toolbar |
 | `chat/chat.html` | none | Retired placeholder; kept for history |
 | `notifications/notifications.html` | `notifications_view` | Paginated list; opening marks items read |
 | `notifications/email/new_message.txt` / `.html` | Delivery command | New-message email; text part plus HTML alternative |
@@ -562,7 +565,7 @@ within 10 seconds, and any marketplace action within 3 seconds. The
 `PerformanceBudgetTests` seed 300 listings and assert both the wall-clock bound
 and a constant query budget for browse search/filters, listing detail with its
 reference panel, and price history. On the development machine that dataset
-measured roughly 70 ms (6 queries) for browse, 28 ms (4) for a listing detail,
+measured roughly 70 ms (7 queries) for browse, 28 ms (4) for a listing detail,
 and 29 ms (4) for history; those numbers are a baseline, not a 500-user load
 test. Keeping the query count flat is what makes the page cost independent of
 catalogue size.
@@ -653,6 +656,14 @@ Do not add a second header, navigation, or logout form. The navigation shows:
   `sm` (640 px), following the Figma "Final" frames on a phone and keeping
   readable text navigation on a desktop. The icon-only phone state is named
   by the link's `aria-label`.
+- A page's way back is one arrow and no text (`partials/back_link.html`), as
+  the thread header does; the arrow names itself through `back_label`.
+- Every popup is a `<dialog>` and sits in the middle of the screen: one rule
+  in `assets/css/input.css` gives every dialog `margin: auto` and caps it at
+  the viewport minus two rems, so the filter dialog, the over-stock
+  confirmation and the profile dialog line up. The one exception is the browse
+  filter sheet, which rises from the bottom edge below 640px and is centred
+  above it (`assets/css/input.css`).
 - No search box and no "Saved searches" link live in the header: the landing
   page's search pill owns search, and its saved-search panel links to
   `/listings/saved-searches/`.
@@ -676,6 +687,12 @@ Do not add a second header, navigation, or logout form. The navigation shows:
 - Log in and Sign up for anonymous visitors.
 
 ### Feedback and error display
+
+An htmx request that hits a redirect — the usual one is a session that ended
+and sent a like or a dialog to `/accounts/login/` — must load that page, not
+swap it into the element it came from. `config.htmx.HtmxRedirectMiddleware`
+answers such a request with `204 No Content` and `HX-Redirect`, which htmx
+follows with a full page load.
 
 Every Django message from every view renders through
 `templates/partials/flash.html`, in both shells: `base.html` and the standalone
@@ -728,7 +745,7 @@ one-off notice.
 | `/listings/` | `listings` | any (use GET) | Public | `listings/listings.html` |
 | `/listings/suggest/` | `listing_suggestions` | GET | Public | JSON (`q`; category and listing-title autocomplete) |
 | `/listings/<uuid>/` | `listing_detail` | any (use GET) | Public; owner can preview non-public | `listings/listing_detail.html` |
-| `/listings/locations/` | `location_suggestions` | GET | Signed in | JSON (`q`; PSGC place suggestions for the listing form) |
+| `/listings/locations/` | `location_suggestions` | GET | Public | JSON (`q`; PSGC place suggestions for the listing form and the browse filter's location row; throttled per client) |
 | `/listings/markets/` | `nearby_markets` | GET | Signed in | JSON (`location`; nearest `PublicMarket` rows for the listing form) |
 | `/listings/<uuid>/like/` | `listing_like_toggle` | POST | Signed in | `listings/_like_button.html` for htmx, otherwise redirect |
 | `/listings/<uuid>/status/` | `listing_status` | POST | Owner | Redirects to `my_listings` |
@@ -840,6 +857,12 @@ Context:
 | `selected_condition` | string | Submitted condition value |
 | `selected_pricing` | string | Submitted pricing value |
 | `selected_location` | string | Trimmed `location`, cut to 100 characters |
+| `category_label` | string | The chosen category's name, or `All`: the sheet's row value |
+| `condition_label` | string | The chosen condition's label, or `Any` |
+| `pricing_label` | string | `Free`, `Paid` or `Any` |
+| `filter_count` | int | The five filters in play, for `Clear all (n)`; the search text is not one |
+| `price_bounds` | dict or `None` | `low`, `high` and `step` of the price card; `None` when no match has a price |
+| `price_scale` | list of 5 decimals | The card's labels, low end to high end in quarters, measured before the band |
 | `min_price` | `Decimal` or `None` | Parsed floor for `price`; `None` when ignored |
 | `max_price` | `Decimal` or `None` | Parsed ceiling for `price`; `None` when ignored |
 | `category_banners` | list | Up to three categories matching the search, linked above the results |
@@ -859,6 +882,31 @@ It is one plain GET form (`browse-filters`) holding the pill, a hidden
 JavaScript and keeps the others: the tabs are `{% querystring %}` links, the
 next-page link keeps every filter, and an `X-Listings-Fragment` request gets
 `listings/_results.html` alone.
+
+The filter sheet is one `<dialog>` raised from the bottom edge on a phone and
+centred from 640px, holding grouped white rows. It is a column: the handle and
+title stay fixed, the rows scroll inside their own box (`min-h-0 flex-1
+overflow-y-auto`), and the `Clear all` / `Show` footer stays fixed at the bottom
+above `env(safe-area-inset-bottom)`, so a short screen still shows the buttons.
+The dialog itself never scrolls (`overflow: hidden`), so a focused field cannot
+drag the footer out of view. Each row is a `<details>` whose summary shows the
+current answer, so it opens without JavaScript. A multi-line template comment
+must use `{% comment %}`, because `{# ... #}` only spans one line and a
+multi-line one is printed as text, which pushes the sheet down by its height. The price
+card measures the priced matches before the band applies: `low` to `high` in
+whole-peso steps, so both handles stay on prices that exist, with five labels in
+quarters under the track. A thin track runs grey outside the chosen band and
+green inside, and the two chosen values ride above their handles as green chips
+(a chip whose handle is at an end stays hidden, because the end chip carries
+that number). The script moves `--from` and `--to` custom properties on
+`[data-price-card]` and CSS places the band and chips, because the CSP allows no
+inline style. The two ₱ boxes are the form's `min_price` and `max_price` (and
+only carry a value while the band is narrower than the ends, so a visitor who
+ignores the slider still sees free listings), and the footer counts the five
+filters and shows the true total, read from `[data-result-count]` in the results
+fragment. The location row asks `/listings/locations/` for places two
+characters in. `browse-search.js` owns all of this; without it the form still
+submits and the sheet closes.
 
 `sort` rules: `newest` keeps the followed-farmers-first order; `price` orders
 by price ascending with free (null-priced) listings last; `free` puts free
