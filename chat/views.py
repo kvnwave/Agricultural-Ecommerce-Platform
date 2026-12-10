@@ -25,7 +25,11 @@ from reviews.models import Review
 
 from .forms import OfferForm
 from .models import ContactEvent, Conversation, Message, Offer
-from .notify import notify_new_message, notify_new_offer
+from .notify import (
+    notify_new_message,
+    notify_new_offer,
+    notify_offer_decision,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -516,10 +520,15 @@ def chat_offer_respond(request, public_id, offer_public_id):
         raise Http404("Conversation not found.")
 
     thread_url = reverse("chat_thread", args=[conversation.public_id])
+    # The decision can also be made from the activity log, which asks to come
+    # back to the log rather than open the thread it already shows.
+    back = thread_url
+    if request.POST.get("next") == "log":
+        back = f"{reverse('notifications')}?tab=deals"
     action = request.POST.get("action")
     if action not in {"accept", "decline"}:
         messages.error(request, "Choose whether to accept or decline the offer.")
-        return redirect(thread_url)
+        return redirect(back)
 
     accepted = action == "accept"
     with transaction.atomic():
@@ -533,7 +542,7 @@ def chat_offer_respond(request, public_id, offer_public_id):
         if offer is None:
             # A second click, a stale page, or someone else's offer id.
             messages.error(request, "That offer is no longer pending.")
-            return redirect(thread_url)
+            return redirect(back)
 
         offer.status = (
             Offer.Status.ACCEPTED if accepted else Offer.Status.DECLINED
@@ -593,6 +602,9 @@ def chat_offer_respond(request, public_id, offer_public_id):
         transaction.on_commit(
             lambda: notify_new_message(message.pk)
         )
+        # The buyer's log gets its own row for the decision, not only the chat
+        # message that repeats it.
+        transaction.on_commit(lambda: notify_offer_decision(offer.pk))
 
     broadcast_message(conversation.pk, message, kind="offer")
 
@@ -612,7 +624,7 @@ def chat_offer_respond(request, public_id, offer_public_id):
         )
     else:
         messages.info(request, "Offer declined. The buyer can send another one.")
-    return redirect(thread_url)
+    return redirect(back)
 
 
 @login_required

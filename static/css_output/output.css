@@ -378,6 +378,12 @@
       max-width: 96rem;
     }
   }
+  .-mx-1 {
+    margin-inline: calc(var(--spacing) * -1);
+  }
+  .-mx-2 {
+    margin-inline: calc(var(--spacing) * -2);
+  }
   .mx-auto {
     margin-inline: auto;
   }
@@ -486,6 +492,9 @@
   .h-1\.5 {
     height: calc(var(--spacing) * 1.5);
   }
+  .h-2 {
+    height: calc(var(--spacing) * 2);
+  }
   .h-3 {
     height: calc(var(--spacing) * 3);
   }
@@ -572,6 +581,9 @@
   }
   .w-1 {
     width: var(--spacing);
+  }
+  .w-2 {
+    width: calc(var(--spacing) * 2);
   }
   .w-3 {
     width: calc(var(--spacing) * 3);
@@ -829,6 +841,9 @@
   }
   .gap-x-2 {
     column-gap: calc(var(--spacing) * 2);
+  }
+  .gap-x-3 {
+    column-gap: calc(var(--spacing) * 3);
   }
   .gap-x-4 {
     column-gap: calc(var(--spacing) * 4);
@@ -1111,6 +1126,12 @@
     background-color: color-mix(in srgb, #E8EDF2 60%, transparent);
     @supports (color: color-mix(in lab, red, red)) {
       background-color: color-mix(in oklab, var(--color-mist) 60%, transparent);
+    }
+  }
+  .bg-mist\/70 {
+    background-color: color-mix(in srgb, #E8EDF2 70%, transparent);
+    @supports (color: color-mix(in lab, red, red)) {
+      background-color: color-mix(in oklab, var(--color-mist) 70%, transparent);
     }
   }
   .bg-mute {
@@ -1487,6 +1508,9 @@
   .text-leaf-deep {
     color: var(--color-leaf-deep);
   }
+  .text-leaf-solid {
+    color: var(--color-leaf-solid);
+  }
   .text-logo {
     color: var(--color-logo);
   }
@@ -1720,14 +1744,6 @@
     .hover\:border-leaf:hover {
       border-color: var(--color-leaf);
     }
-    .hover\:border-leaf\/40:hover {
-      border-color: color-mix(in srgb, #8DB355 40%, transparent);
-    }
-    @supports (color: color-mix(in lab, red, red)) {
-      .hover\:border-leaf\/40:hover {
-        border-color: color-mix(in oklab, var(--color-leaf) 40%, transparent);
-      }
-    }
     .hover\:border-leaf\/60:hover {
       border-color: color-mix(in srgb, #8DB355 60%, transparent);
     }
@@ -1779,6 +1795,9 @@
       .hover\:bg-ink\/90:hover {
         background-color: color-mix(in oklab, var(--color-ink) 90%, transparent);
       }
+    }
+    .hover\:bg-leaf:hover {
+      background-color: var(--color-leaf);
     }
     .hover\:bg-leaf-solid-hover:hover {
       background-color: var(--color-leaf-solid-hover);
@@ -2025,6 +2044,9 @@
     }
     .sm\:border-mist {
       border-color: var(--color-mist);
+    }
+    .sm\:p-6 {
+      padding: calc(var(--spacing) * 6);
     }
     .sm\:px-6 {
       padding-inline: calc(var(--spacing) * 6);

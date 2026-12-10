@@ -31,6 +31,9 @@ OFFER_EMAIL_TEMPLATE = "notifications/email/new_offer.txt"
 EXPIRY_EMAIL_TEMPLATE = "notifications/email/listing_expiring.txt"
 PRICE_CHANGE_EMAIL_TEMPLATE = "notifications/email/price_change.txt"
 SAVED_SEARCH_EMAIL_TEMPLATE = "notifications/email/saved_search.txt"
+# A kind without a template of its own renders through this one, which shows
+# the row's title, body and link. One pair instead of a pair per kind.
+EVENT_EMAIL_TEMPLATE = "notifications/email/event.txt"
 
 
 def send_mail(
@@ -218,6 +221,173 @@ def notify_new_offer(offer_id):
         )
         queue_email(notification, f"offer:{conversation.pk}")
     return notification
+
+
+def notify_offer_decision(offer_id):
+    """Tell the buyer what the seller decided about their offer.
+
+    The decision is also written into the thread as a message, and that
+    message's notification queues the email, so this row is in-app only: a
+    second email would repeat the same news in the same minute. The offer row
+    is attached so the buyer's log can show the amount and the listing.
+    """
+
+    from chat.models import Offer
+
+    try:
+        offer = Offer.objects.select_related(
+            "buyer__profile",
+            "conversation__farmer__profile",
+            "conversation__listing",
+        ).get(pk=offer_id)
+    except Offer.DoesNotExist:
+        return None
+    if offer.status not in (Offer.Status.ACCEPTED, Offer.Status.DECLINED):
+        return None
+
+    conversation = offer.conversation
+    recipient = offer.buyer
+    if recipient is None or not recipient.is_active:
+        return None
+
+    accepted = offer.status == Offer.Status.ACCEPTED
+    seller_name = conversation.farmer.profile.public_name
+    title = (
+        f"{seller_name} accepted your offer"
+        if accepted
+        else f"{seller_name} declined your offer"
+    )
+    if conversation.listing_title:
+        title = f"{title} for {conversation.listing_title}"
+    title = title[: Notification._meta.get_field("title").max_length]
+
+    agreed = f"₱{offer.unit_price:.2f} / {offer.unit}"
+    if offer.total is not None:
+        agreed = f"{agreed} for {offer.quantity_text} {offer.unit} (₱{offer.total:.2f})"
+    body = f"{agreed}. The deal is in your orders."
+    if not accepted:
+        body = f"{agreed}. You can send another offer from the thread."
+    body = body[: Notification._meta.get_field("body").max_length]
+
+    with transaction.atomic():
+        return Notification.objects.create(
+            recipient=recipient,
+            actor=conversation.farmer,
+            kind=(
+                Notification.Kind.OFFER_ACCEPTED
+                if accepted
+                else Notification.Kind.OFFER_DECLINED
+            ),
+            conversation=conversation,
+            listing=conversation.listing,
+            offer=offer,
+            title=title,
+            body=body,
+            url=reverse("chat_thread", args=[conversation.public_id]),
+        )
+
+
+def notify_review_received(review_id):
+    """Tell the rated side that a review was left about them.
+
+    Without this row a review was silent: the seller learned about it only by
+    opening their own profile. The row links to the Reviews tab, the one page
+    that shows it.
+    """
+
+    from reviews.models import Review
+
+    try:
+        review = Review.objects.select_related(
+            "reviewer__profile", "reviewee__profile"
+        ).get(pk=review_id)
+    except Review.DoesNotExist:
+        return None
+
+    recipient = review.reviewee
+    if recipient is None or not recipient.is_active:
+        return None
+
+    reviewer_name = review.reviewer.profile.public_name
+    title = f"{reviewer_name} rated you {review.rating} out of 5"
+    title = title[: Notification._meta.get_field("title").max_length]
+    body = preview(review.body) if review.body else "Open your reviews to read it."
+    body = body[: Notification._meta.get_field("body").max_length]
+
+    with transaction.atomic():
+        notification = Notification.objects.create(
+            recipient=recipient,
+            actor=review.reviewer,
+            kind=Notification.Kind.REVIEW_RECEIVED,
+            title=title,
+            body=body,
+            url=f"{reverse('profile')}?tab=reviews",
+        )
+        queue_email(notification, f"review:{review.pk}")
+    return notification
+
+
+def notify_listing_restocked(listing_id, since=None):
+    """Tell the people who saved a listing that it is on the market again.
+
+    Only someone who already saved the listing is told: a stranger already
+    hears about it through their saved searches. The owner is skipped, and
+    ``since`` — the moment it sold out, read before the restore clears it —
+    keeps one restock to one notice per saver.
+    """
+
+    from listings.models import Listing, ListingLike
+
+    try:
+        listing = Listing.objects.select_related("category", "farmer").get(
+            pk=listing_id
+        )
+    except Listing.DoesNotExist:
+        return []
+    if (
+        listing.status != Listing.Status.ACTIVE
+        or not listing.farmer.is_active
+    ):
+        return []
+
+    price = "Free" if listing.is_free else f"₱{listing.price:.2f} / {listing.unit}"
+    stock = f"{listing.stock_quantity.normalize():f}"
+    title = f"“{listing.title}” is back on the market"
+    title = title[: Notification._meta.get_field("title").max_length]
+    body = f"{listing.category.name} · {price} · {stock} {listing.unit} in stock"
+    body = body[: Notification._meta.get_field("body").max_length]
+    url = reverse("listing_detail", args=[listing.public_id])
+    moment = since or listing.updated_at
+
+    created = []
+    likers = (
+        ListingLike.objects.filter(listing=listing, user__is_active=True)
+        .exclude(user_id=listing.farmer_id)
+        .values_list("user_id", flat=True)
+    )
+    for user_id in likers:
+        with transaction.atomic():
+            if Notification.objects.filter(
+                recipient_id=user_id,
+                listing=listing,
+                kind=Notification.Kind.LISTING_RESTOCKED,
+                created_at__gte=moment,
+            ).exists():
+                continue
+            notification = Notification.objects.create(
+                recipient_id=user_id,
+                kind=Notification.Kind.LISTING_RESTOCKED,
+                listing=listing,
+                title=title,
+                body=body,
+                url=url,
+            )
+            queue_email(
+                notification,
+                f"restock:{listing.pk}:{moment.date().isoformat()}",
+            )
+        created.append(notification)
+    return created
 
 
 def notify_listing_expiring(listing_id):
@@ -524,6 +694,8 @@ def send_email(delivery):
         Notification.Kind.LISTING_EXPIRY: EXPIRY_EMAIL_TEMPLATE,
         Notification.Kind.PRICE_CHANGE: PRICE_CHANGE_EMAIL_TEMPLATE,
         Notification.Kind.SAVED_SEARCH: SAVED_SEARCH_EMAIL_TEMPLATE,
+        Notification.Kind.REVIEW_RECEIVED: EVENT_EMAIL_TEMPLATE,
+        Notification.Kind.LISTING_RESTOCKED: EVENT_EMAIL_TEMPLATE,
     }
     template = templates.get(notification.kind, EMAIL_TEMPLATE)
     context = {

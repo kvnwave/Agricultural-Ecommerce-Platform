@@ -904,3 +904,56 @@ msgstr "Mula sa (₱)"
 
 msgid "To (₱)"
 msgstr "Hanggang (₱)"
+
+msgid "Your notifications"
+msgstr "Iyong mga abiso"
+
+msgid "Mark all as read"
+msgstr "Markahan lahat bilang nabasa"
+
+msgid "Notification types"
+msgstr "Mga uri ng abiso"
+
+msgid "Unread"
+msgstr "Hindi pa nabasa"
+
+msgid "%(counter)s unread"
+msgid_plural "%(counter)s unread"
+msgstr[0] "%(counter)s hindi pa nabasa"
+msgstr[1] "%(counter)s hindi pa nabasa"
+
+msgid "ago"
+msgstr "ang nakalipas"
+
+msgid "Offers"
+msgstr "Mga alok"
+
+msgid "Market"
+msgstr "Merkado"
+
+msgid "Today"
+msgstr "Ngayon"
+
+msgid "Yesterday"
+msgstr "Kahapon"
+
+msgid "Accept"
+msgstr "Tanggapin"
+
+msgid "Decline"
+msgstr "Tumanggi"
+
+msgid "%(n)s min ago"
+msgid_plural "%(n)s min ago"
+msgstr[0] "%(n)s min ang nakalipas"
+msgstr[1] "%(n)s min ang nakalipas"
+
+msgid "%(n)s hr ago"
+msgid_plural "%(n)s hr ago"
+msgstr[0] "%(n)s oras ang nakalipas"
+msgstr[1] "%(n)s oras ang nakalipas"
+
+msgid "%(n)s day ago"
+msgid_plural "%(n)s days ago"
+msgstr[0] "%(n)s araw ang nakalipas"
+msgstr[1] "%(n)s araw ang nakalipas"

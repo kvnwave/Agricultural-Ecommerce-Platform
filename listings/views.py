@@ -35,7 +35,10 @@ from django.views.decorators.http import require_http_methods, require_POST
 from accounts.locations import capture_barangay
 from accounts.models import Follow, Profile, User
 from config.throttling import allow as allow_request, client_address
-from notifications.services import notify_saved_search_matches
+from notifications.services import (
+    notify_listing_restocked,
+    notify_saved_search_matches,
+)
 from pricing.services import MIN_SAMPLE, latest_reference
 
 from . import locations as places
@@ -1194,9 +1197,13 @@ def listing_update(request, public_id):
         # against the locked row so concurrent edits cannot both remove one.
         form = ListingForm(request.POST, request.FILES, instance=listing)
         saved = False
+        was_sold_out = False
+        restocked_since = None
         if form.is_valid():
             with transaction.atomic():
                 locked = Listing.objects.select_for_update().get(pk=listing.pk)
+                was_sold_out = locked.status == Listing.Status.SOLD_OUT
+                restocked_since = locked.sold_out_at or locked.updated_at
                 error = photo_total_error(
                     locked.images.count(),
                     form.cleaned_data,
@@ -1214,6 +1221,10 @@ def listing_update(request, public_id):
 
         if saved:
             notify_saved_search_matches(listing.pk)
+            # A sold-out listing edited straight back to active is a restock
+            # too, and the savers hear about it the same way.
+            if was_sold_out and listing.status == Listing.Status.ACTIVE:
+                notify_listing_restocked(listing.pk, since=restocked_since)
             messages.success(request, "Your listing has been updated.")
             return redirect("my_listings")
 
@@ -1294,8 +1305,12 @@ def listing_status(request, public_id):
                 "on the market.",
             )
             return redirect("my_listings")
+        # The restore clears ``sold_out_at``, so the moment it sold out is
+        # read first; the restock notice uses it to stay one per restock.
+        sold_out_at = listing.sold_out_at or listing.updated_at
         Listing.objects.filter(pk=listing.pk).mark_active(stock)
         listing.refresh_from_db(fields=["stock_quantity"])
+        notify_listing_restocked(listing.pk, since=sold_out_at)
         notify_saved_search_matches(listing.pk)
         stock = listing.stock_quantity.normalize()
         messages.success(

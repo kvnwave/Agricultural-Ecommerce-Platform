@@ -292,12 +292,13 @@ must live under `templates/` and extend `base.html`.
 | `chat/inbox.html` | `inbox` (URL name `chat`) | Inbox: unread count, then one hairline row per thread — avatar, name, listing title, last-message preview, date, listing photo, unread badge and the Bulk order chip; expects `conversations` (each with `other`, `unread`, `last_body`, `last_at`) and `unread_chats` |
 | `chat/thread.html` | `chat_thread` | Thread: icon back link, who and their rating, a `View profile` link for a farmer, the listing card as a plain summary, the offer panel pinned under it (its own scroll cap), the bubble transcript with `Load older messages` and 12-hour times, and the pill composer that ends the column; there is no tab strip and no modal, the page empties the `footer` block, and its `<main>` is `flex-1`, so the composer holds the bottom of the visible screen above a phone's bottom toolbar |
 | `chat/chat.html` | none | Retired placeholder; kept for history |
-| `notifications/notifications.html` | `notifications_view` | Paginated list; opening marks items read |
+| `notifications/notifications.html` | `notifications_view` | Activity log: count tabs, day groups, avatar rows with an unread dot, quoted message previews, Decline/Accept on a pending offer, Mark all as read |
 | `notifications/email/new_message.txt` / `.html` | Delivery command | New-message email; text part plus HTML alternative |
 | `notifications/email/new_offer.txt` / `.html` | Delivery command | New-offer email; text part plus HTML alternative |
 | `notifications/email/listing_expiring.txt` / `.html` | Delivery command | Listing-expiry reminder email; text part plus HTML alternative |
 | `notifications/email/price_change.txt` / `.html` | Delivery command | Market-price-change email to a farmer with a paid listing |
 | `notifications/email/saved_search.txt` / `.html` | Delivery command | Saved-search match email to the visitor who saved it |
+| `notifications/email/event.txt` / `.html` | Delivery command | Shared email for a kind with no template of its own: new review, back in stock |
 | `partials/language_switch.html` | Both shells | One green POST button offering the other language; the marketplace footer and the auth shell's page footer |
 | `locale/fil/LC_MESSAGES/django.po` / `.mo` | `compile_po.py` | Filipino catalog; edit the `.po`, then compile it |
 | `listings/saved_searches.html` | `saved_searches` | Create form plus the signed-in visitor's alerts and remove buttons |
@@ -800,6 +801,8 @@ one-off notice.
 | `/chat/<uuid>/offer/` | `chat_offer_create` | POST | Buyer participant | Redirects to `chat_thread` |
 | `/chat/<uuid>/offer/<offer-uuid>/respond/` | `chat_offer_respond` | POST | Farmer participant | Redirects to `chat_thread` |
 | `/notifications/` | `notifications` | GET | Signed in | `notifications/notifications.html` |
+| `/notifications/read/` | `notifications_mark_all_read` | POST | Signed in | Redirects to `notifications`, keeping `?tab=` |
+| `/notifications/<int:pk>/open/` | `notifications_open` | GET | Signed in, recipient | Redirects to the row's stored path |
 | `/i18n/setlang/` | `set_language` | POST | Public | Redirects to `next` (or back) after setting the language |
 | `/listings/saved-searches/` | `saved_searches` | GET | Signed in | `listings/saved_searches.html` |
 | `/listings/saved-searches/new/` | `saved_search_create` | POST | Signed in | Redirects to `saved_searches`; invalid input re-renders the page |
@@ -1843,15 +1846,48 @@ active listing must hold stock. An accepted offer also turns the offer panel int
 
 ### Notifications — `/notifications/`
 
-Context: `page_obj` (24 per page), `notifications` (the current page, newest
-first). `GET` only and login-gated. The context processor
+The page is the visitor's own activity log: what happened, what it was worth,
+and a row to open or settle. Context: `page_obj` (24 per page),
+`notifications` (the current page), `day_groups` (Today, Yesterday, then a
+date), `tabs` (key, label, unread count, active, url), `tab` and
+`unread_total`. `GET` only and login-gated. The context processor
 `notifications.context_processors.unread_count` supplies
 `unread_notifications_count` to `base.html`; the nav link and badge appear
-only for signed-in users.
+only for signed-in users, and the badge counts unread rows only.
 
-Opening the page marks the notifications it shows read in one `update()`,
-matching the chat thread's "opening marks read" behavior. Other pages and
-other users' rows are untouched.
+Read state is manual. Opening the page marks nothing; a row opens
+`notifications_open` (`/notifications/<pk>/open/`), which marks that row read
+and redirects to its stored path (another user's row is a 404, and a stored
+path that is not this host falls back to the page). "Mark all as read" posts
+to `notifications_mark_all_read` (`/notifications/read/`) with the current
+`tab`. The tabs are All, Offers, Messages, Deals, Reviews and Market; each
+shows its unread count, an unknown `?tab=` reads as All, and the strip
+scrolls sideways on a phone. `report` rows belong to staff and appear only
+under All.
+
+Kinds: `message`, `offer`, `offer_accepted`, `offer_declined`,
+`review_received`, `listing_restocked`, `listing_expiry`, `price_change`,
+`saved_search` and `report`. A farmer's pending `offer` row carries Decline
+and Accept buttons that post to `chat_offer_respond` with `next=log`, so the
+answer returns to `?tab=deals` instead of opening the thread. A settled offer
+row shows no buttons.
+
+### What writes a row
+
+- A new message, a new offer and the worker notices keep their existing
+  writers.
+- Accepting or declining writes `offer_accepted` / `offer_declined` for the
+  buyer, with the amount and the listing. In-app only: the decision is also
+  written into the thread as a message, and that message's notification
+  already queues the email.
+- A review writes `review_received` for the rated side, with the stars and the
+  note's preview, linking to `?tab=reviews`. One queued email.
+- A sold-out listing that returns to the market (the dashboard's Restore, or an
+  edit back to `active`) writes `listing_restocked` for every user who saved
+  it, never its owner, once per restock: the row must be newer than the
+  `sold_out_at` read before the restore cleared it. One queued email per
+  saver.
+- A follow still writes nothing, by design.
 
 ### Market-price change notices
 
@@ -1867,6 +1903,10 @@ median, the unit and the direction, and links to the history filtered to that
 day, which is also what makes a repeat run (or a backfill of a day already
 announced) idempotent. An unchanged median writes nothing. `--date` selects
 the trading day; `--dry-run` reports the moved commodities without writing.
+
+A kind with no template of its own (review, restock) renders through
+`notifications/email/event.txt` / `.html`, which shows the row's title, body
+and link, so a new kind needs no template pair of its own.
 
 New messages create one `Notification` per message for the recipient (never
 the sender), plus at most one queued email per conversation per 10 minutes;
