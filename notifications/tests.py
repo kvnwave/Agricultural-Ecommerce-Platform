@@ -483,6 +483,27 @@ class NotificationsViewTests(TestCase):
         self.assertIsNotNone(mine.read_at)
         self.assertIsNone(theirs.read_at)
 
+    def test_mark_all_as_read_keeps_the_tab(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(
+            reverse("notifications_mark_all_read"), {"tab": "deals"}
+        )
+
+        self.assertRedirects(response, f"{reverse('notifications')}?tab=deals")
+
+    def test_a_made_up_tab_cannot_move_the_redirect_off_this_site(self):
+        # CodeQL's untrusted-redirection rule: the posted tab names one of
+        # this page's own addresses, so it can never become a target URL.
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(
+            reverse("notifications_mark_all_read"),
+            {"tab": "https://evil.example/takeover"},
+        )
+
+        self.assertRedirects(response, reverse("notifications"))
+
     def test_pagination_still_holds_24(self):
         for index in range(25):
             self.make_notification(self.farmer, title=f"Notification {index}")

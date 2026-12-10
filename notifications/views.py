@@ -48,9 +48,24 @@ def clean_tab(value):
     return value if value in TAB_KINDS else "all"
 
 
+def tab_urls():
+    """One fixed address per tab, built from the constants in `TABS`.
+
+    The addresses are made here, never from the caller's text. A redirect
+    that comes back to this page picks one of them by key, so a posted or
+    linked tab name can not become part of a redirect target. That is what
+    keeps the view clear of CodeQL's untrusted-redirection rule, and it is
+    also the rule's own advice: name the allowed targets, choose one.
+    """
+
+    base = reverse("notifications")
+    return {
+        key: (base if key == "all" else f"{base}?tab={key}") for key in TAB_KINDS
+    }
+
+
 def notifications_url(tab):
-    url = reverse("notifications")
-    return url if tab == "all" else f"{url}?tab={tab}"
+    return tab_urls()[clean_tab(tab)]
 
 
 def day_groups(notifications):
@@ -169,4 +184,4 @@ def notifications_mark_all_read(request):
         recipient=request.user, read_at__isnull=True
     ).update(read_at=timezone.now())
     messages.success(request, "All notifications are marked as read.")
-    return redirect(notifications_url(clean_tab(request.POST.get("tab"))))
+    return redirect(notifications_url(request.POST.get("tab")))
