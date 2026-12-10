@@ -16,7 +16,9 @@
   var results = document.getElementById("listing-results");
   var status = document.getElementById("search-status");
   var dialog = document.getElementById("filter-dialog");
-  var openFilters = document.querySelector("[data-open-filters]");
+  // A page may offer more than one way in: the category page has the
+  // location row and the strip's Filter button.
+  var openFilters = document.querySelectorAll("[data-open-filters]");
   var panel = document.getElementById("search-panel");
 
   if (!form || !input || !suggestions || !results) {
@@ -160,12 +162,12 @@
   }
 
   if (dialog) {
-    if (openFilters) {
-      openFilters.addEventListener("click", function () {
+    Array.prototype.forEach.call(openFilters, function (button) {
+      button.addEventListener("click", function () {
         if (!dialog.open) dialog.showModal();
         refreshSheet();
       });
-    }
+    });
     Array.prototype.forEach.call(
       dialog.querySelectorAll("[data-close-filters]"),
       function (button) {

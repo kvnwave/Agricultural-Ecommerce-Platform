@@ -339,14 +339,17 @@ def price_range(low, high):
     return {"low": start, "high": end, "step": step}, scale
 
 
-def listings_view(request):
-    """Landing page and public marketplace: search, tabs, filters, grid."""
+def browse_filters(request, listings, categories):
+    """Filter and order one listing queryset from the browse query string.
 
-    categories = list(Category.objects.all())
-    listings = browse_listings()
-    listings = with_is_liked(with_likes_total(listings), request.user)
-    listings = with_follow_boost(listings, request.user)
+    The marketplace and a category page call this one function, so the
+    two can never disagree about what a filter means. The category
+    parameter is not read here: browse applies it before the call, and a
+    category page never leaves its category. Returns
+    ``(listings, selections)``.
+    """
 
+    base = listings
     query = (request.GET.get("q") or "").strip()[:SEARCH_QUERY_MAX_LENGTH]
     tokens = fuzzy.tokenize(query)
     fuzzy_applied = False
@@ -371,18 +374,10 @@ def listings_view(request):
         if not listings.exists() and search_allowed(request, "search-fuzzy"):
             matched_ids = fuzzy_listing_ids(tokens)
             if matched_ids:
-                listings = browse_listings().filter(pk__in=matched_ids)
-                listings = with_is_liked(with_likes_total(listings), request.user)
-                listings = with_follow_boost(listings, request.user)
+                # Rebuild from the caller's own queryset, so a typo corrected
+                # on a category page stays inside that category.
+                listings = base.filter(pk__in=matched_ids)
                 fuzzy_applied = True
-
-    category_slug = (request.GET.get("category") or "").strip()
-    # An unknown slug is ignored, like an unknown condition, and the dropdown
-    # falls back to "All categories".
-    if category_slug not in {category.slug for category in categories}:
-        category_slug = ""
-    if category_slug:
-        listings = listings.filter(category__slug=category_slug)
 
     condition = (request.GET.get("condition") or "").strip()
     if condition not in Listing.Condition.values:
@@ -452,6 +447,61 @@ def listings_view(request):
     elif sort == SORT_FREE:
         listings = listings.order_by("-is_free", "-created_at", "-id")
 
+    return listings, {
+        "query": query,
+        "tokens": tokens,
+        "fuzzy_applied": fuzzy_applied,
+        "selected_condition": condition,
+        "selected_pricing": pricing,
+        "selected_location": location_query,
+        "min_price": min_price,
+        "max_price": max_price,
+        "price_bounds": price_bounds,
+        "price_scale": price_scale,
+        "selected_sort": sort,
+        "condition_label": dict(Listing.Condition.choices).get(
+            condition, _("Any")
+        ),
+        "pricing_label": {"free": _("Free"), "paid": _("Paid")}.get(
+            pricing, _("Any")
+        ),
+        # The search text is not one of the sheet's five filters, and the
+        # category is the caller's own parameter.
+        "filter_count": sum(
+            bool(value)
+            for value in (
+                condition,
+                pricing,
+                location_query,
+                min_price is not None or max_price is not None,
+            )
+        ),
+        "has_filters": bool(
+            query
+            or condition
+            or pricing
+            or location_query
+            or min_price is not None
+            or max_price is not None
+        ),
+    }
+
+
+def listings_view(request):
+    """Landing page and public marketplace: search, tabs, filters, grid."""
+
+    categories = list(Category.objects.all())
+    listings = browse_listings()
+    listings = with_is_liked(with_likes_total(listings), request.user)
+    listings = with_follow_boost(listings, request.user)
+
+    category_slug = (request.GET.get("category") or "").strip()
+    if category_slug not in {category.slug for category in categories}:
+        category_slug = ""
+    if category_slug:
+        listings = listings.filter(category__slug=category_slug)
+
+    listings, selections = browse_filters(request, listings, categories)
     page_obj = Paginator(listings, LISTINGS_PER_PAGE).get_page(
         request.GET.get("page")
     )
@@ -526,11 +576,8 @@ def listings_view(request):
             "categories": categories,
             "conditions": Listing.Condition.choices,
             "pricing_options": (("free", "Free"), ("paid", "Paid")),
-            "query": query,
+            **selections,
             "selected_category": category_slug,
-            "selected_condition": condition,
-            "selected_pricing": pricing,
-            "selected_location": location_query,
             "selected_category_pk": next(
                 (
                     category.pk
@@ -539,10 +586,9 @@ def listings_view(request):
                 ),
                 None,
             ),
-            "min_price": min_price,
-            "max_price": max_price,
             # The sheet's rows show their current answer, and the footer counts
-            # the five filters (the search text is not one of them).
+            # the five filters (the search text is not one of them). Browse
+            # owns the category, so it counts as one more filter here.
             "category_label": next(
                 (
                     category.name
@@ -551,41 +597,17 @@ def listings_view(request):
                 ),
                 _("All"),
             ),
-            "condition_label": dict(Listing.Condition.choices).get(
-                condition, _("Any")
+            "filter_count": selections["filter_count"]
+            + (1 if category_slug else 0),
+            "has_filters": selections["has_filters"] or bool(category_slug),
+            "category_banners": search_banners(
+                selections["tokens"], categories
             ),
-            "pricing_label": {"free": _("Free"), "paid": _("Paid")}.get(
-                pricing, _("Any")
-            ),
-            "filter_count": sum(
-                bool(value)
-                for value in (
-                    category_slug,
-                    condition,
-                    pricing,
-                    location_query,
-                    min_price is not None or max_price is not None,
-                )
-            ),
-            "price_bounds": price_bounds,
-            "price_scale": price_scale,
-            "has_filters": bool(
-                query
-                or category_slug
-                or condition
-                or pricing
-                or location_query
-                or min_price is not None
-                or max_price is not None
-            ),
-            "category_banners": search_banners(tokens, categories),
             "category_tiles": category_tiles,
             "banner_photo": banner_photo,
             "stats": stats,
             "sort_options": sort_options,
-            "selected_sort": sort,
             "saved_search_chips": saved_search_chips,
-            "fuzzy_applied": fuzzy_applied,
         },
     )
 
@@ -864,6 +886,9 @@ def category_detail(request, public_id, slug=None):
     URL instead of 404ing, so an edited category name never breaks a link. A
     parent category rolls up its subcategories; a subcategory shows only its
     own listings. Only public listings are counted, matching browse.
+
+    The page carries its own search, filters and sort, which stay inside the
+    category: a shopper never loses the category by narrowing it.
     """
 
     category = (
@@ -890,27 +915,120 @@ def category_detail(request, public_id, slug=None):
     else:
         category_ids = [category.pk]
 
-    listings = (
-        Listing.objects.public()
-        .filter(category_id__in=category_ids)
-        .select_related("category", "farmer__profile")
-        .prefetch_related("images")
-        .order_by("-created_at", "-id")
-    )
+    listings = browse_listings().filter(category_id__in=category_ids)
     listings = with_is_liked(with_likes_total(listings), request.user)
+    listings = with_follow_boost(listings, request.user)
+
+    categories = list(Category.objects.all())
+    listings, selections = browse_filters(request, listings, categories)
     page_obj = Paginator(listings, LISTINGS_PER_PAGE).get_page(
         request.GET.get("page")
     )
 
+    # Every link on the strip and in the Category menu carries the filters the
+    # shopper already set, so a move to a neighbouring category keeps them.
+    carry = request.GET.copy()
+    carry.pop("page", None)
+    carry.pop("category", None)
+    carry_query = carry.urlencode()
+
+    def category_url(target):
+        url = reverse("category_detail", args=[target.public_id, target.slug])
+        return f"{url}?{carry_query}" if carry_query else url
+
+    if category.parent_id is None:
+        all_tile = {
+            "label": _("All %(name)s") % {"name": category.name},
+            "url": category_url(category),
+            "current": True,
+        }
+        children = category.children.all().order_by("name")
+        tiles = [
+            {"category": child, "url": category_url(child), "current": False}
+            for child in children
+        ]
+    else:
+        parent = category.parent
+        all_tile = {
+            "label": _("All %(name)s") % {"name": parent.name},
+            "url": category_url(parent),
+            "current": False,
+        }
+        # The page itself comes first, marked as current, so the row opens on
+        # where the shopper is; its siblings follow in name order.
+        tiles = [
+            {
+                "category": category,
+                "url": category_url(category),
+                "current": True,
+            }
+        ] + [
+            {
+                "category": child,
+                "url": category_url(child),
+                "current": False,
+            }
+            for child in parent.children.all().order_by("name")
+            if child.pk != category.pk
+        ]
+
+    # The Category menu lists the parent categories, the same groups the
+    # landing strip shows. Moving to one keeps the filters already set.
+    menu_categories = [
+        {
+            "category": parent,
+            "url": category_url(parent),
+            "current": parent.pk == (category.parent_id or category.pk),
+        }
+        for parent in categories
+        if parent.parent_id is None
+    ]
+
+    # "Followed farmers" only means something to a signed-in visitor.
+    sort_options = [
+        option
+        for option in SORT_OPTIONS
+        if option[0] != SORT_FOLLOWING or request.user.is_authenticated
+    ]
+    selected_sort_label = dict(SORT_OPTIONS).get(
+        selections["selected_sort"], SORT_OPTIONS[0][1]
+    )
+
+    # The page fetches itself with this header while the visitor types, so
+    # only the results block is swapped.
+    template = (
+        "listings/_results.html"
+        if request.headers.get("X-Listings-Fragment") == "1"
+        else "listings/category_detail.html"
+    )
+
     return render(
         request,
-        "listings/category_detail.html",
+        template,
         {
+            **selections,
             "category": category,
             # Every product, not just this page, and zero stays visible.
             "product_count": page_obj.paginator.count,
             "page_obj": page_obj,
             "listings": page_obj.object_list,
+            "categories": categories,
+            "conditions": Listing.Condition.choices,
+            "pricing_options": (("free", "Free"), ("paid", "Paid")),
+            "sort_options": sort_options,
+            "selected_sort_label": selected_sort_label,
+            "menu_categories": menu_categories,
+            # The sheet's own category row is hidden here: the strip and the
+            # Category menu change category, and a select would submit this
+            # page with a slug it does not read.
+            "hide_category_row": True,
+            # The results block's saved-search button saves the category too.
+            "selected_category": category.slug,
+            "selected_category_pk": category.pk,
+            "category_label": category.name,
+            "category_banners": [],
+            "strip_all": all_tile,
+            "strip_tiles": tiles,
         },
     )
 

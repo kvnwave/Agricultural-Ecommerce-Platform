@@ -957,3 +957,21 @@ msgid "%(n)s day ago"
 msgid_plural "%(n)s days ago"
 msgstr[0] "%(n)s araw ang nakalipas"
 msgstr[1] "%(n)s araw ang nakalipas"
+
+msgid "No products in %(name)s yet."
+msgstr "Wala pang produkto sa %(name)s."
+
+msgid "Home"
+msgstr "Simula"
+
+msgid "Breadcrumb"
+msgstr "Landas"
+
+msgid "Subcategories"
+msgstr "Mga subkategorya"
+
+msgid "Search in this category"
+msgstr "Maghanap sa kategoryang ito"
+
+msgid "All %(name)s"
+msgstr "Lahat ng %(name)s"

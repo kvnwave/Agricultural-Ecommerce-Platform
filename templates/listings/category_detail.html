@@ -1,50 +1,161 @@
 {% extends 'base.html' %}
+{% load static i18n %}
 
 {% comment %}
-  Shared page for a parent category and its subcategories.
+  One category as a small marketplace, built from the Figma "Category
+  expanded" frame: search pill, breadcrumb, title, location row, the filter
+  strip, the subcategory tiles, then the product grid.
 
-  Context: `category` (with `parent` select-related), `product_count` (every
-  public product in the category, zero included), `page_obj`, and `listings`.
+  The filters reuse the browse controls, so the page works on its own and
+  every answer stays inside this category.
+
+  Context: `category` (with `parent` select-related), `product_count`,
+  `page_obj`, `listings`, the browse filter selections, `strip_all`,
+  `strip_tiles`, `menu_categories`, `sort_options` and
+  `selected_sort_label`.
 {% endcomment %}
 
 {% block title %}{{ category.name }}{% endblock %}
 
 {% block content %}
-  <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 py-6 sm:py-8">
-    <nav class="flex flex-wrap items-center gap-1.5 text-sm text-mute" aria-label="Breadcrumb">
-      <a href="{% url 'category_index' %}" class="underline underline-offset-2 hover:text-ink">
-        All categories
-      </a>
+  <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 pb-10 pt-3 sm:pt-6">
+    {% comment %}
+      One GET form holds the search pill and the filter dialog, as on browse,
+      so the sheet submits this page's own URL and `browse-search.js` finds
+      every field. The results block is swapped while the visitor types.
+    {% endcomment %}
+    <form id="browse-filters" method="get" action="{{ request.path }}" role="search" class="relative">
+      <div class="flex items-center gap-2 rounded-full bg-mist px-4 py-3 focus-within:ring-2 focus-within:ring-leaf/40">
+        <svg aria-hidden="true" class="h-5 w-5 shrink-0 text-mute-strong" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <circle cx="11" cy="11" r="7"/>
+          <path d="m20 20-3.5-3.5"/>
+        </svg>
+        <label for="search-input" class="sr-only">{% translate "Search in this category" %}</label>
+        <input id="search-input" name="q" type="search" value="{{ query }}"
+               data-suggest-url="{% url 'listing_suggestions' %}"
+               autocomplete="off" role="combobox" aria-autocomplete="list"
+               aria-expanded="false" aria-controls="search-suggestions"
+               placeholder="{% translate 'Search Products' %}"
+               class="w-full bg-transparent text-sm text-ink placeholder:text-mute-strong focus:outline-none [&::-webkit-search-cancel-button]:appearance-none">
+      </div>
+
+      <ul id="search-suggestions" role="listbox" aria-label="{% translate 'Search suggestions' %}"
+          class="absolute inset-x-0 top-full z-30 mt-2 hidden max-h-72 overflow-y-auto rounded-2xl border border-mist bg-paper py-1 shadow-lg"></ul>
+
+      <dialog id="filter-dialog" aria-labelledby="filter-title" class="filter-sheet">
+        {% include 'listings/_filter_sheet.html' %}
+      </dialog>
+    </form>
+
+    <nav class="mt-4 flex flex-wrap items-center gap-1.5 text-sm text-mute" aria-label="{% translate 'Breadcrumb' %}">
+      <a href="{% url 'listings' %}" class="hover:text-ink">{% translate "Home" %}</a>
+      <span aria-hidden="true">›</span>
       {% if category.parent %}
-        <span aria-hidden="true">/</span>
-        <a href="{% url 'category_detail' category.parent.public_id category.parent.slug %}" class="underline underline-offset-2 hover:text-ink">
+        <a href="{% url 'category_detail' category.parent.public_id category.parent.slug %}" class="hover:text-ink">
           {{ category.parent.name }}
         </a>
+        <span aria-hidden="true">›</span>
       {% endif %}
+      <span aria-current="page" class="text-ink">{{ category.name }}</span>
     </nav>
 
-    <div class="mt-3 flex flex-wrap items-end justify-between gap-3">
-      <div class="min-w-0">
-        <h1 class="text-h4 font-semibold leading-tight text-ink sm:text-h3">{{ category.name }}</h1>
-        <p class="mt-1 text-sm text-mute">{{ product_count }} product{{ product_count|pluralize }}</p>
-      </div>
-      <a href="{% url 'listings' %}" class="text-sm text-leaf-deep underline hover:text-leaf">
-        Browse all produce
-      </a>
+    <h1 class="mt-3 text-h4 font-semibold leading-tight text-ink sm:text-h3">{{ category.name }}</h1>
+    <p class="mt-1 text-sm text-mute">{{ product_count }} product{{ product_count|pluralize }}</p>
+
+    <button type="button" data-open-filters aria-haspopup="dialog" aria-controls="filter-dialog"
+            class="mt-3 inline-flex max-w-full items-center gap-2 text-sm text-ink transition hover:text-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+      <svg aria-hidden="true" class="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 21s-6-5.686-6-10a6 6 0 1 1 12 0c0 4.314-6 10-6 10Z"/>
+        <circle cx="12" cy="11" r="2.25"/>
+      </svg>
+      <span class="truncate">
+        {% if selected_location %}{{ selected_location }}{% else %}{% translate "Location" %}{% endif %}
+      </span>
+    </button>
+
+    <div class="mt-3 flex items-center justify-between gap-2 border-y border-mist py-2.5">
+      <button type="button" data-open-filters aria-haspopup="dialog" aria-controls="filter-dialog"
+              class="inline-flex items-center gap-1.5 text-sm font-medium text-ink transition hover:text-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+        {% translate "Filter" %}
+        <svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round">
+          <path d="M4 6h16M7 12h10M10 18h4"/>
+        </svg>
+        {% if filter_count %}
+          <span class="grid h-5 min-w-5 place-items-center rounded-full bg-leaf-solid px-1 text-[11px] font-semibold text-white">{{ filter_count }}</span>
+        {% endif %}
+      </button>
+
+      {% comment %}
+        The Category menu is a centred dialog, like every other popup here:
+        a list of parent categories does not fit a dropdown inside this bar.
+      {% endcomment %}
+      <button type="button" data-open-category-menu aria-haspopup="dialog" aria-controls="category-menu"
+              class="inline-flex min-w-0 items-center gap-1 text-sm text-ink transition hover:text-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+        <span class="max-w-[7rem] truncate sm:max-w-none">
+          {% if category.parent %}{{ category.parent.name }}{% else %}{{ category.name }}{% endif %}
+        </span>
+        <svg aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="m6 9 6 6 6-6"/>
+        </svg>
+      </button>
+
+      <details class="relative">
+        <summary class="flex cursor-pointer list-none items-center gap-1 text-sm text-ink [&::-webkit-details-marker]:hidden">
+          {{ selected_sort_label }}
+          <svg aria-hidden="true" class="h-3.5 w-3.5 shrink-0 text-mute" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="m7 15 5 5 5-5M7 9l5-5 5 5"/>
+          </svg>
+        </summary>
+        <ul class="absolute right-0 z-30 mt-2 w-56 overflow-y-auto rounded-2xl border border-mist bg-paper py-1 shadow-lg">
+          {% for value, label in sort_options %}
+            <li>
+              <a href="{% querystring sort=value page=None %}"
+                 {% if value == selected_sort %}aria-current="page"{% endif %}
+                 class="block px-3.5 py-2 text-sm transition hover:bg-mist {% if value == selected_sort %}font-semibold text-ink{% else %}text-ink/80{% endif %}">
+                {{ label }}
+              </a>
+            </li>
+          {% endfor %}
+        </ul>
+      </details>
     </div>
 
-    {% if listings %}
-      <ul class="mt-6 grid auto-rows-fr grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3">
-        {% for listing in listings %}
-          {% include 'listings/_listing_card.html' %}
-        {% endfor %}
-      </ul>
+    <dialog id="category-menu" class="menu-dialog" aria-labelledby="category-menu-title">
+      <div class="flex max-h-full flex-col">
+        <div class="flex shrink-0 items-center justify-between gap-3 border-b border-mist px-5 py-3.5">
+          <h2 id="category-menu-title" class="text-base font-semibold text-ink">{% translate "Category" %}</h2>
+          <button type="button" data-close-category-menu aria-label="{% translate 'Close' %}"
+                  class="-mr-1 inline-flex h-9 w-9 items-center justify-center rounded-full text-ink transition hover:bg-mist focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+            <svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+              <path d="M18 6 6 18M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
+        <ul class="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1.5">
+          {% for item in menu_categories %}
+            <li>
+              <a href="{{ item.url }}"
+                 {% if item.current %}aria-current="page"{% endif %}
+                 class="block px-5 py-2.5 text-sm transition hover:bg-mist {% if item.current %}font-semibold text-ink{% else %}text-ink/80{% endif %}">
+                {{ item.category.name }}
+              </a>
+            </li>
+          {% endfor %}
+        </ul>
+      </div>
+    </dialog>
 
-      {% include 'partials/pagination.html' %}
-    {% else %}
-      <p class="mt-6 rounded-2xl border border-dashed border-mist bg-paper px-4 py-10 text-center text-sm text-mute">
-        No products in {{ category.name }} yet.
-      </p>
-    {% endif %}
+    {% if strip_tiles %}{% include 'listings/_subcategory_strip.html' %}{% endif %}
+
+    <p id="search-status" class="mt-2 text-xs text-mute" role="status" aria-live="polite"></p>
+
+    <div id="listing-results">
+      {% include 'listings/_results.html' %}
+    </div>
   </main>
+{% endblock %}
+
+{% block extra_body %}
+  <script src="{% static 'js/browse-search.js' %}?v={{ search_js_version }}" defer></script>
+  <script src="{% static 'js/menu-dialog.js' %}?v={{ menu_js_version }}" defer></script>
 {% endblock %}

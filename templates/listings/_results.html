@@ -49,7 +49,9 @@
   {% include 'listings/_next_page.html' %}
 {% else %}
   <p class="mt-6 rounded-2xl border border-dashed border-mist bg-paper px-4 py-10 text-center text-sm text-mute">
-    {% if selected_sort == "following" %}
+    {% if category and not has_filters %}
+      {% blocktranslate with name=category.name %}No products in {{ name }} yet.{% endblocktranslate %}
+    {% elif selected_sort == "following" %}
       {% translate "You do not follow any farmer yet." %}
       <a href="{% url 'category_index' %}" class="text-leaf-deep underline underline-offset-2 hover:text-leaf">
         {% translate "Browse categories" %}

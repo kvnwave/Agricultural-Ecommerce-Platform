@@ -1663,6 +1663,26 @@ dialog {
   max-height: calc(100dvh - 2rem);
 }
 
+/* The category page's Category menu: a small centred card of links, dimming
+   the page behind it the way the other popups do. */
+.menu-dialog {
+  width: min(22rem, calc(100vw - 2rem));
+  max-height: min(32rem, calc(100dvh - 6rem));
+  padding: 0;
+  /* The list scrolls inside the card, so the card keeps its shape on a short
+     screen instead of growing into a full-page sheet. */
+  overflow: hidden;
+  border: 0;
+  border-radius: 1rem;
+  background-color: var(--color-paper);
+  color: var(--color-ink);
+  box-shadow: 0 24px 48px -28px rgb(15 23 42 / 0.5);
+}
+
+.menu-dialog::backdrop {
+  background-color: rgb(15 23 42 / 0.45);
+}
+
 /* The browse filter sheet is the one popup that is not centred on a phone: it
    rises from the bottom edge, with its top corners round and the page dimmed
    behind it. From 640px it is the card in the middle like every other popup. */

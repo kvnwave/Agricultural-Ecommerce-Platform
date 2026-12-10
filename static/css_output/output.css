@@ -378,6 +378,9 @@
       max-width: 96rem;
     }
   }
+  .-m-1 {
+    margin: calc(var(--spacing) * -1);
+  }
   .-mx-1 {
     margin-inline: calc(var(--spacing) * -1);
   }
@@ -419,6 +422,9 @@
   }
   .mt-auto {
     margin-top: auto;
+  }
+  .-mr-1 {
+    margin-right: calc(var(--spacing) * -1);
   }
   .mr-auto {
     margin-right: auto;
@@ -561,6 +567,9 @@
   .max-h-\[calc\(100dvh-1rem\)\] {
     max-height: calc(100dvh - 1rem);
   }
+  .max-h-full {
+    max-height: 100%;
+  }
   .min-h-0 {
     min-height: 0px;
   }
@@ -633,6 +642,9 @@
   .w-40 {
     width: calc(var(--spacing) * 40);
   }
+  .w-56 {
+    width: calc(var(--spacing) * 56);
+  }
   .w-\[5\.75rem\] {
     width: 5.75rem;
   }
@@ -660,6 +672,9 @@
   .max-w-6xl {
     max-width: var(--container-6xl);
   }
+  .max-w-\[7rem\] {
+    max-width: 7rem;
+  }
   .max-w-\[12rem\] {
     max-width: 12rem;
   }
@@ -683,6 +698,9 @@
   }
   .min-w-4 {
     min-width: calc(var(--spacing) * 4);
+  }
+  .min-w-5 {
+    min-width: calc(var(--spacing) * 5);
   }
   .min-w-full {
     min-width: 100%;
@@ -1622,6 +1640,9 @@
       --tw-ring-color: color-mix(in oklab, var(--color-black) 5%, transparent);
     }
   }
+  .ring-leaf {
+    --tw-ring-color: var(--color-leaf);
+  }
   .ring-leaf\/20 {
     --tw-ring-color: color-mix(in srgb, #8DB355 20%, transparent);
     @supports (color: color-mix(in lab, red, red)) {
@@ -1639,6 +1660,10 @@
   }
   .ring-paper {
     --tw-ring-color: var(--color-paper);
+  }
+  .ring-offset-2 {
+    --tw-ring-offset-width: 2px;
+    --tw-ring-offset-shadow: var(--tw-ring-inset, ) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);
   }
   .outline {
     outline-style: var(--tw-outline-style);
@@ -1998,6 +2023,9 @@
     }
     .sm\:w-44 {
       width: calc(var(--spacing) * 44);
+    }
+    .sm\:max-w-none {
+      max-width: none;
     }
     .sm\:flex-1 {
       flex: 1;
@@ -3384,6 +3412,20 @@ dialog {
   margin: auto;
   max-width: calc(100vw - 2rem);
   max-height: calc(100dvh - 2rem);
+}
+.menu-dialog {
+  width: min(22rem, calc(100vw - 2rem));
+  max-height: min(32rem, calc(100dvh - 6rem));
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 1rem;
+  background-color: var(--color-paper);
+  color: var(--color-ink);
+  box-shadow: 0 24px 48px -28px rgb(15 23 42 / 0.5);
+}
+.menu-dialog::backdrop {
+  background-color: rgb(15 23 42 / 0.45);
 }
 .filter-sheet {
   width: 100%;

@@ -663,6 +663,104 @@ class CategoryDetailTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
 
+    def test_a_filter_narrows_within_the_category(self):
+        cheap = self.make_listing(
+            "Cheap tomatoes", self.tomato, price=Decimal("20.00")
+        )
+
+        response = self.client.get(
+            self.detail_url(self.tomato), {"max_price": "50"}
+        )
+
+        self.assertContains(response, cheap.title)
+        self.assertNotContains(response, self.tomato_listing.title)
+        # A sibling category's product never appears, filter or not.
+        self.assertNotContains(response, self.okra_listing.title)
+
+    def test_a_condition_filter_applies_here_too(self):
+        response = self.client.get(
+            self.detail_url(self.tomato), {"condition": "overripe"}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.context["selected_condition"], "overripe")
+        self.assertEqual(list(response.context["listings"]), [])
+
+    def test_sorting_keeps_the_category(self):
+        self.make_listing("Cheap tomatoes", self.tomato, price=Decimal("20.00"))
+
+        response = self.client.get(
+            self.detail_url(self.tomato), {"sort": "price"}
+        )
+
+        rows = list(response.context["listings"])
+        self.assertEqual(rows[0].title, "Cheap tomatoes")
+        self.assertEqual({row.category_id for row in rows}, {self.tomato.pk})
+
+    def test_the_strip_lists_the_children_on_a_parent_page(self):
+        response = self.client.get(self.detail_url(self.vegetables))
+
+        tiles = [tile["category"] for tile in response.context["strip_tiles"]]
+        self.assertIn(self.tomato, tiles)
+        self.assertTrue(response.context["strip_all"]["current"])
+        self.assertContains(response, "Subcategories")
+
+    def test_a_subcategory_strip_marks_itself(self):
+        response = self.client.get(self.detail_url(self.okra))
+
+        current = [
+            tile["category"]
+            for tile in response.context["strip_tiles"]
+            if tile["current"]
+        ]
+        self.assertEqual(current, [self.okra])
+        self.assertFalse(response.context["strip_all"]["current"])
+        self.assertIn(
+            f"/categories/{self.vegetables.public_id}/",
+            response.context["strip_all"]["url"],
+        )
+
+    def test_a_category_without_children_has_no_strip(self):
+        # A subcategory always has siblings to show; the empty row is a
+        # parent that no child points at.
+        lonely = Category.objects.create(name="Lonely", slug="lonely")
+
+        response = self.client.get(self.detail_url(lonely))
+
+        self.assertEqual(response.context["strip_tiles"], [])
+        self.assertNotContains(response, "Subcategories")
+
+    def test_the_category_links_carry_the_filters(self):
+        response = self.client.get(
+            self.detail_url(self.okra), {"max_price": "50"}
+        )
+
+        urls = [item["url"] for item in response.context["menu_categories"]]
+        self.assertTrue(urls)
+        self.assertTrue(all("max_price=50" in url for url in urls))
+
+    def test_the_category_menu_is_a_centred_dialog(self):
+        # A list of every parent category does not fit a dropdown inside the
+        # filter bar, so the control opens a dialog like every other popup.
+        response = self.client.get(self.detail_url(self.okra))
+
+        self.assertContains(response, 'class="menu-dialog"')
+        self.assertContains(response, 'aria-controls="category-menu"')
+        self.assertContains(response, "data-close-category-menu")
+
+    def test_the_sheet_has_no_category_row_here(self):
+        response = self.client.get(self.detail_url(self.tomato))
+
+        self.assertNotContains(response, 'id="filter-category"')
+
+    def test_the_page_answers_the_instant_search_fragment(self):
+        response = self.client.get(
+            self.detail_url(self.tomato), HTTP_X_LISTINGS_FRAGMENT="1"
+        )
+
+        self.assertTemplateUsed(response, "listings/_results.html")
+        self.assertNotContains(response, "<html")
+
 
 class ListingImageTests(TestCase):
     def setUp(self):

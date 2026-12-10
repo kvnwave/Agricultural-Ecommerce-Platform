@@ -24,6 +24,11 @@
 
   <div class="mt-4 min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pb-1">
     <div class="overflow-hidden rounded-2xl bg-paper shadow-sm divide-y divide-mist">
+      {% comment %}
+        A category page hides this row: the category is its URL, and the
+        page's own strip and menu change it.
+      {% endcomment %}
+      {% if not hide_category_row %}
       <details class="group">
         <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 [&::-webkit-details-marker]:hidden">
           <span class="text-sm font-medium text-ink">{% translate "Category" %}</span>
@@ -45,6 +50,7 @@
           </select>
         </div>
       </details>
+      {% endif %}
 
       <details class="group">
         <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 [&::-webkit-details-marker]:hidden">

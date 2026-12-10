@@ -221,6 +221,7 @@ Use `python manage.py createsuperuser` for staff access.
 | `static/js/profile-dialog.js` | Opens, focuses, and closes the edit-profile dialog; upgrades the server-rendered open dialog to a modal |
 | `static/js/email-change.js` | Ticks down the email-change resend cooldown and re-enables the button |
 | `static/js/category-picker.js` | Listing form: branded category panel over the native select, one instance per `[data-category-picker]` field |
+| `static/js/menu-dialog.js` | Category page: opens and closes the centred `#category-menu` dialog of parent-category links |
 | `.github/workflows/` | CI, CodeQL |
 | `requirements-future.txt` | Infrastructure packages not imported yet |
 
@@ -236,7 +237,8 @@ must live under `templates/` and extend `base.html`.
 | `listings/_filter_sheet.html` | Inside `listings.html`'s `#filter-dialog` | The filter sheet: a `<details>` row per filter (Category, Condition, Location, Free or paid), the price card with two handles over a two-tone track, its five labels, its value chips and its From/To boxes, and the `Clear all (n)` / `Show N` footer; every field is part of the page's one GET form |
 | `listings/categories.html` | `category_index` | Parent categories, expandable subcategories, client-side search |
 | `listings/_category_tile.html` | `listings/categories.html` | 48px parent tile: the category's photograph, or its monogram when `icon` is empty; expects `category` |
-| `listings/category_detail.html` | `category_detail` | Shared category page: breadcrumb, title, product count, listing grid |
+| `listings/category_detail.html` | `category_detail` | Shared category page from the "Category expanded" frame: search pill, breadcrumb, title, product count, location row, filter strip (Filter / Category / sort), the subcategory strip, product grid |
+| `listings/_subcategory_strip.html` | `category_detail` | Sideways strip of 92 px subcategory tiles with an "All <parent>" tile first and the current category marked; expects `strip_all` and `strip_tiles` |
 | `listings/_listing_card.html` | Included by browse, category pages and the saved grid | Expects `listing`; square photo with age and menu, title with the save heart, price and location, seller at the bottom |
 | `listings/_card_menu.html` | Both listing cards | More options disclosure: Save/Remove save, Copy link, Report listing (red) |
 | `listings/listing_detail.html` | `listing_detail` | Detail, photos, one action row (message, offer, save), seller footer |
@@ -998,6 +1000,28 @@ Scope: a parent category includes its own and all subcategory listings in both
 the count and the list; a subcategory shows only its own. Only `active` and
 `sold_out` listings from active farmers are counted or shown, matching browse.
 An empty category renders `0 products` instead of hiding the page.
+
+The page carries browse's own controls, and all of them stay inside the
+category: `listings.views.browse_filters` applies `q`, `condition`, `pricing`,
+`location`, `min_price`/`max_price` and `sort` to any queryset, and browse and
+this page both call it (`listings/views.py` keeps the category slug itself).
+The page's one GET form holds the search pill and the filter dialog, so
+`browse-search.js` finds its fields and the page answers
+`X-Listings-Fragment: 1` with `listings/_results.html`. The filter sheet hides
+its Category row here (`hide_category_row`), because the category is the URL.
+
+`strip_all` and `strip_tiles` carry every filter the visitor set, so moving to
+a neighbouring category keeps them; `menu_categories` does the same for the
+Category menu. A parent page lists its children; a subcategory page lists its
+siblings with itself marked `aria-current`. A parent no child points at renders
+no strip. `sort_options` and `selected_sort_label` feed the sort menu.
+
+The Category control opens a centred dialog (`#category-menu`, `.menu-dialog`),
+not a dropdown: the list of every parent category is too tall and too wide to
+hang from a bar in the middle of the page, so it follows the one-popup rule.
+`static/js/menu-dialog.js` opens and closes it, and the links inside carry the
+filters by `urlencode`, so nothing submits. The sort list stays a small
+disclosure, three rows wide, because it fits.
 
 ### Browse and saved listing card
 
