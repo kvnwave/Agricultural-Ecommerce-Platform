@@ -7,6 +7,9 @@
   fetches for the next page. The next-page link keeps working because
   `{% querystring %}` rebuilds it from the current filters.
 {% endcomment %}
+{# The true number of matches, every page, for the filter sheet's Show button. #}
+<span data-result-count class="hidden">{{ page_obj.paginator.count }}</span>
+
 {% if category_banners %}
   <div class="mt-6 flex flex-wrap items-center gap-2 text-sm" data-search-banners>
     <span class="text-mute">{% translate "Browse:" %}</span>

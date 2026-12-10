@@ -834,7 +834,9 @@ REFERENCE_LOOKUP_QUERIES = 2
 LISTING_DETAIL_QUERIES = 4
 # Browse now also counts the whole market for the landing page's banner: the
 # public listing count and the farmer count. Both are constant, not per row.
-BROWSE_PAGE_QUERIES = 6
+# The filter sheet's price card adds one more: the cheapest and dearest
+# asking price, which fixes its two ends and its five labels.
+BROWSE_PAGE_QUERIES = 7
 
 
 class QueryBudgetTests(TestCase):

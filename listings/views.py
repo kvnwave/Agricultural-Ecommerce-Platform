@@ -1,6 +1,6 @@
 import math
 from datetime import timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, InvalidOperation
 from functools import wraps
 from urllib.parse import urlencode
 
@@ -16,6 +16,8 @@ from django.db.models import (
     Exists,
     F,
     IntegerField,
+    Max,
+    Min,
     OuterRef,
     Q,
     Subquery,
@@ -75,6 +77,9 @@ SEARCH_PANEL_SAVED_SEARCHES = 3
 CATEGORY_STRIP_LIMIT = 12
 LOCATION_QUERY_MAX_LENGTH = 100
 LOCATION_MIN_QUERY_LENGTH = 2
+# The price card's handle step: this many stops from the cheapest asking
+# price to the dearest, so both handles always sit on a price a farmer typed.
+PRICE_STEPS = 20
 MARKET_QUERY_MAX_LENGTH = 255
 # Nearby markets are straight-line distances from the typed location. The
 # first radius covers a municipality; when a rural location has nothing mapped
@@ -308,6 +313,29 @@ def saved_search_url(search):
     return f"{base}?{urlencode(params)}" if params else base
 
 
+def price_range(low, high):
+    """The price card's ends, its handle step and its five scale labels.
+
+    The ends are whole peso steps, which keeps both handles on a price a farmer
+    typed, and the labels are the four quarters between them.
+    """
+
+    span = high - low
+    step = max(
+        Decimal("1"),
+        (span / PRICE_STEPS).quantize(Decimal("1"), rounding=ROUND_CEILING),
+    )
+    start = (low / step).to_integral_value(rounding=ROUND_FLOOR) * step
+    end = start + step * PRICE_STEPS
+    scale = [
+        (start + (end - start) * Decimal(quarter) / Decimal(4)).quantize(
+            Decimal("1")
+        )
+        for quarter in range(5)
+    ]
+    return {"low": start, "high": end, "step": step}, scale
+
+
 def listings_view(request):
     """Landing page and public marketplace: search, tabs, filters, grid."""
 
@@ -379,6 +407,16 @@ def listings_view(request):
         if place and place.name.casefold() != location_query.casefold():
             match |= Q(meetup_location__icontains=place.name)
         listings = listings.filter(match)
+
+    # The price card's ends are measured on the matches so far, before the band
+    # itself, so its labels do not change while a handle moves.
+    ends = listings.filter(price__isnull=False).aggregate(
+        low=Min("price"), high=Max("price")
+    )
+    price_bounds = None
+    price_scale = []
+    if ends["low"] is not None:
+        price_bounds, price_scale = price_range(ends["low"], ends["high"])
 
     # A price range never matches a free listing, whose price is NULL.
     min_price = parse_price(request.GET.get("min_price"))
@@ -500,6 +538,34 @@ def listings_view(request):
             ),
             "min_price": min_price,
             "max_price": max_price,
+            # The sheet's rows show their current answer, and the footer counts
+            # the five filters (the search text is not one of them).
+            "category_label": next(
+                (
+                    category.name
+                    for category in categories
+                    if category.slug == category_slug
+                ),
+                _("All"),
+            ),
+            "condition_label": dict(Listing.Condition.choices).get(
+                condition, _("Any")
+            ),
+            "pricing_label": {"free": _("Free"), "paid": _("Paid")}.get(
+                pricing, _("Any")
+            ),
+            "filter_count": sum(
+                bool(value)
+                for value in (
+                    category_slug,
+                    condition,
+                    pricing,
+                    location_query,
+                    min_price is not None or max_price is not None,
+                )
+            ),
+            "price_bounds": price_bounds,
+            "price_scale": price_scale,
             "has_filters": bool(
                 query
                 or category_slug
@@ -618,16 +684,17 @@ def listing_suggestions(request):
     )
 
 
-@login_required
 @require_http_methods(["GET"])
 def location_suggestions(request):
-    """JSON place suggestions for the listing form's Location field.
+    """JSON place suggestions for a location field.
 
     Searches the PSA PSGC list (``listings/locations.py``) rather than a
     public geocoder: those carry cities but not barangays -- Lucena's Market
     View is missing from OpenStreetMap entirely -- and Nominatim's usage
-    policy forbids autocomplete. Login-gated because only a signed-in farmer
-    reaches the form, so this can never become an open proxy.
+    policy forbids autocomplete. The listing form and the browse filter both
+    reach it, so anonymous visitors are served too; the per-visitor throttle,
+    the two-character floor and the result cap keep it from becoming an open
+    proxy.
     """
 
     query = (request.GET.get("q") or "").strip()[:LOCATION_QUERY_MAX_LENGTH]

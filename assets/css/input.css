@@ -1653,3 +1653,135 @@ html.js .flash-dismiss {
     }
   }
 }
+
+/* Every popup opens in the middle of the screen, on every width: the filter
+   dialog, the over-stock confirmation and the offer modal all inherit this.
+   A dialog's own classes can still narrow it. */
+dialog {
+  margin: auto;
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100dvh - 2rem);
+}
+
+/* The browse filter sheet is the one popup that is not centred on a phone: it
+   rises from the bottom edge, with its top corners round and the page dimmed
+   behind it. From 640px it is the card in the middle like every other popup. */
+.filter-sheet {
+  width: 100%;
+  max-width: 100%;
+  max-height: calc(100dvh - 1rem);
+  margin: auto auto 0;
+  padding: 0;
+  border: 0;
+  border-radius: 1.5rem 1.5rem 0 0;
+  background-color: var(--color-mist);
+  color: var(--color-ink);
+  /* The sheet's own column scrolls; the dialog never does, so its footer
+     cannot end up under a phone's toolbar. */
+  overflow: hidden;
+}
+
+.filter-sheet::backdrop {
+  background-color: rgb(15 23 42 / 0.45);
+}
+
+@media (min-width: 640px) {
+  .filter-sheet {
+    width: min(28rem, calc(100vw - 2rem));
+    max-height: calc(100dvh - 4rem);
+    margin: auto;
+    border-radius: 1.5rem;
+  }
+}
+
+/* The price card's band and its two chosen chips. The script moves the custom
+   properties and CSS does the placing, so the CSP never sees an inline style. */
+[data-price-card] {
+  --from: 0%;
+  --to: 100%;
+}
+
+[data-price-bar] {
+  left: var(--from);
+  width: calc(var(--to) - var(--from));
+}
+
+[data-chip-min] {
+  left: var(--from);
+}
+
+[data-chip-max] {
+  left: var(--to);
+}
+
+/* Two handles on one track: the inputs lie over each other and only a thumb
+   takes the pointer, so the nearer handle moves and the pair cannot cross. */
+.price-range {
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  height: 2rem;
+  transform: translateY(-50%);
+}
+
+.price-range input[type="range"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 2rem;
+  margin: 0;
+  background: transparent;
+  -webkit-appearance: none;
+  appearance: none;
+  pointer-events: none;
+}
+
+.price-range input[type="range"]::-webkit-slider-runnable-track {
+  height: 2rem;
+  background: transparent;
+}
+
+.price-range input[type="range"]::-moz-range-track {
+  height: 2rem;
+  background: transparent;
+}
+
+.price-range input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  pointer-events: auto;
+  width: 1.25rem;
+  height: 1.25rem;
+  margin-top: 0.375rem;
+  border: 3px solid var(--color-leaf-solid);
+  border-radius: 9999px;
+  background-color: var(--color-paper);
+  cursor: grab;
+}
+
+.price-range input[type="range"]::-moz-range-thumb {
+  pointer-events: auto;
+  width: 1.25rem;
+  height: 1.25rem;
+  border: 3px solid var(--color-leaf-solid);
+  border-radius: 9999px;
+  background-color: var(--color-paper);
+  cursor: grab;
+}
+
+.price-range input[type="range"]:focus-visible::-webkit-slider-thumb {
+  outline: 2px solid var(--color-leaf);
+  outline-offset: 2px;
+}
+
+.price-range input[type="range"]:focus-visible::-moz-range-thumb {
+  outline: 2px solid var(--color-leaf);
+  outline-offset: 2px;
+}
+
+/* The page column is at least as tall as the visible screen. `100dvh` is the
+   fallback; `static/js/viewport-height.js` publishes the real visible height as
+   `--app-vh`, which is what a phone's bottom toolbar and the keyboard change. */
+body {
+  min-height: 100dvh;
+  min-height: var(--app-vh, 100dvh);
+}

@@ -1,0 +1,194 @@
+{% load i18n %}
+{% comment %}
+  The browse filter sheet: groups of white rows on a light canvas, each row a
+  <details> so it opens its control without JavaScript. The form is the page's
+  one GET form, so every field here still submits on its own.
+{% endcomment %}
+{% comment %}
+  The sheet is a column: a fixed header, a scrolling middle, a fixed footer. The
+  buttons must stay reachable on a short phone screen.
+{% endcomment %}
+<div class="flex max-h-[calc(100dvh-1rem)] flex-col px-4 pt-3 sm:max-h-[calc(100dvh-4rem)]">
+  <div data-sheet-handle aria-hidden="true" class="mx-auto mb-3 h-1.5 w-10 shrink-0 rounded-full bg-ink/15 sm:hidden"></div>
+
+  <div class="flex shrink-0 items-center justify-between gap-3">
+    <span class="w-9"></span>
+    <h2 id="filter-title" class="text-lg font-semibold text-ink">{% translate "Filter" %}</h2>
+    <button type="button" data-close-filters aria-label="{% translate 'Close' %}"
+            class="inline-flex h-9 w-9 items-center justify-center rounded-full text-ink transition hover:bg-paper focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+      <svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M18 6 6 18M6 6l12 12"/>
+      </svg>
+    </button>
+  </div>
+
+  <div class="mt-4 min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pb-1">
+    <div class="overflow-hidden rounded-2xl bg-paper shadow-sm divide-y divide-mist">
+      <details class="group">
+        <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 [&::-webkit-details-marker]:hidden">
+          <span class="text-sm font-medium text-ink">{% translate "Category" %}</span>
+          <span class="flex min-w-0 items-center gap-1">
+            <span class="truncate text-sm text-mute" data-row-value="category" data-empty="{% translate 'All' %}">{{ category_label }}</span>
+            <svg aria-hidden="true" class="h-4 w-4 shrink-0 text-mute transition group-open:rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m9 6 6 6-6 6"/>
+            </svg>
+          </span>
+        </summary>
+        <div class="px-4 pb-4">
+          <label class="sr-only" for="filter-category">{% translate "Category" %}</label>
+          <select id="filter-category" name="category"
+                  class="w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
+            <option value="">{% translate "All categories" %}</option>
+            {% for category in categories %}
+              <option value="{{ category.slug }}"{% if category.slug == selected_category %} selected{% endif %}>{{ category.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </details>
+
+      <details class="group">
+        <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 [&::-webkit-details-marker]:hidden">
+          <span class="text-sm font-medium text-ink">{% translate "Condition" %}</span>
+          <span class="flex min-w-0 items-center gap-1">
+            <span class="truncate text-sm text-mute" data-row-value="condition" data-empty="{% translate 'Any' %}">{{ condition_label }}</span>
+            <svg aria-hidden="true" class="h-4 w-4 shrink-0 text-mute transition group-open:rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m9 6 6 6-6 6"/>
+            </svg>
+          </span>
+        </summary>
+        <div class="px-4 pb-4">
+          <label class="sr-only" for="filter-condition">{% translate "Condition" %}</label>
+          <select id="filter-condition" name="condition"
+                  class="w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
+            <option value="">{% translate "Any condition" %}</option>
+            {% for value, label in conditions %}
+              <option value="{{ value }}"{% if value == selected_condition %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </details>
+
+      <details class="group">
+        <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 [&::-webkit-details-marker]:hidden">
+          <span class="text-sm font-medium text-ink">{% translate "Location" %}</span>
+          <span class="flex min-w-0 items-center gap-1">
+            <span class="truncate text-sm text-mute" data-row-value="location" data-empty="{% translate 'Anywhere' %}">{{ selected_location|default_if_none:'' }}</span>
+            <svg aria-hidden="true" class="h-4 w-4 shrink-0 text-mute transition group-open:rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m9 6 6 6-6 6"/>
+            </svg>
+          </span>
+        </summary>
+        <div class="px-4 pb-4">
+          <label class="sr-only" for="filter-location">{% translate "Meet-up place" %}</label>
+          <input id="filter-location" name="location" type="text" value="{{ selected_location }}"
+                 autocomplete="off" placeholder="{% translate 'Barangay, city or market' %}"
+                 data-suggest-url="{% url 'location_suggestions' %}"
+                 class="w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink placeholder:text-mute focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
+          <ul data-location-list role="listbox" aria-label="{% translate 'Place suggestions' %}"
+              class="mt-2 max-h-56 overflow-y-auto rounded-xl border border-mist bg-paper py-1" hidden></ul>
+        </div>
+      </details>
+    </div>
+
+    <section class="rounded-2xl bg-paper px-4 py-3.5 shadow-sm" data-price-card>
+      <div class="flex items-center justify-between gap-3">
+        <h3 class="text-sm font-medium text-ink">{% translate "Price" %}</h3>
+        {% if price_bounds %}
+          <span class="text-xs text-mute" data-price-range-label>
+            {% blocktranslate with low=price_bounds.low|floatformat:0 high=price_bounds.high|floatformat:0 %}₱{{ low }} to ₱{{ high }}{% endblocktranslate %}
+          </span>
+        {% endif %}
+      </div>
+
+      {% if price_bounds %}
+        {# The chosen two ride above their handles; an end chip carries the ends. #}
+        <div class="relative mt-3 h-6">
+          <span class="absolute left-0 top-0 rounded-md bg-mist px-1.5 py-0.5 text-[11px] font-medium text-ink/60">₱{{ price_bounds.low|floatformat:0 }}</span>
+          <span class="absolute right-0 top-0 rounded-md bg-mist px-1.5 py-0.5 text-[11px] font-medium text-ink/60">₱{{ price_bounds.high|floatformat:0 }}</span>
+          <span data-chip-min
+                class="absolute top-0 -translate-x-1/2 rounded-md bg-leaf-solid px-1.5 py-0.5 text-[11px] font-semibold text-white"{% if min_price is None %} hidden{% endif %}>₱{% if min_price is not None %}{{ min_price|floatformat:0 }}{% else %}{{ price_bounds.low|floatformat:0 }}{% endif %}</span>
+          <span data-chip-max
+                class="absolute top-0 -translate-x-1/2 rounded-md bg-leaf-solid px-1.5 py-0.5 text-[11px] font-semibold text-white"{% if max_price is None %} hidden{% endif %}>₱{% if max_price is not None %}{{ max_price|floatformat:0 }}{% else %}{{ price_bounds.high|floatformat:0 }}{% endif %}</span>
+        </div>
+
+        <div class="relative mt-1 flex h-8 items-center">
+          <span aria-hidden="true" class="absolute inset-x-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-mist"></span>
+          <span aria-hidden="true" data-price-bar class="absolute top-1/2 h-1 -translate-y-1/2 rounded-full bg-leaf-solid"></span>
+          <span aria-hidden="true" class="absolute left-0 top-1/2 h-3 w-px -translate-y-1/2 bg-ink/15"></span>
+          <span aria-hidden="true" class="absolute left-1/4 top-1/2 h-3 w-px -translate-y-1/2 bg-ink/15"></span>
+          <span aria-hidden="true" class="absolute left-1/2 top-1/2 h-3 w-px -translate-y-1/2 bg-ink/15"></span>
+          <span aria-hidden="true" class="absolute left-3/4 top-1/2 h-3 w-px -translate-y-1/2 bg-ink/15"></span>
+          <span aria-hidden="true" class="absolute right-0 top-1/2 h-3 w-px -translate-y-1/2 bg-ink/15"></span>
+
+          <div class="price-range">
+            <input type="range" data-price-min
+                   min="{{ price_bounds.low|floatformat:0 }}" max="{{ price_bounds.high|floatformat:0 }}" step="{{ price_bounds.step|floatformat:0 }}"
+                   value="{% if min_price is not None %}{{ min_price|floatformat:0 }}{% else %}{{ price_bounds.low|floatformat:0 }}{% endif %}"
+                   aria-label="{% translate 'Lowest price' %}">
+            <input type="range" data-price-max
+                   min="{{ price_bounds.low|floatformat:0 }}" max="{{ price_bounds.high|floatformat:0 }}" step="{{ price_bounds.step|floatformat:0 }}"
+                   value="{% if max_price is not None %}{{ max_price|floatformat:0 }}{% else %}{{ price_bounds.high|floatformat:0 }}{% endif %}"
+                   aria-label="{% translate 'Highest price' %}">
+          </div>
+        </div>
+
+        <div class="mt-1 flex justify-between text-[11px] text-mute">
+          {% for value in price_scale %}<span>{{ value|floatformat:0 }}</span>{% endfor %}
+        </div>
+
+        <div class="mt-3 grid grid-cols-2 gap-3">
+          <div>
+            <label for="filter-min-price" class="text-xs font-medium text-ink">{% translate "From (₱)" %}</label>
+            <input id="filter-min-price" name="min_price" type="number" min="0" step="0.01" inputmode="decimal"
+                   value="{{ min_price|default_if_none:'' }}" data-price-min-box
+                   class="mt-1 w-full rounded-xl border border-transparent bg-mist/50 px-3 py-2.5 text-sm text-ink focus:border-leaf focus:bg-paper focus:outline-none focus:ring-2 focus:ring-leaf/40">
+          </div>
+          <div>
+            <label for="filter-max-price" class="text-xs font-medium text-ink">{% translate "To (₱)" %}</label>
+            <input id="filter-max-price" name="max_price" type="number" min="0" step="0.01" inputmode="decimal"
+                   value="{{ max_price|default_if_none:'' }}" data-price-max-box
+                   class="mt-1 w-full rounded-xl border border-transparent bg-mist/50 px-3 py-2.5 text-sm text-ink focus:border-leaf focus:bg-paper focus:outline-none focus:ring-2 focus:ring-leaf/40">
+          </div>
+        </div>
+        <p class="mt-2 text-xs text-mute">{% translate "Free listings have no price, so a range leaves them out." %}</p>
+      {% else %}
+        <p class="mt-2 text-sm text-mute">{% translate "No priced listing matches these filters." %}</p>
+      {% endif %}
+    </section>
+
+    <div class="overflow-hidden rounded-2xl bg-paper shadow-sm">
+      <details class="group">
+        <summary class="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 [&::-webkit-details-marker]:hidden">
+          <span class="text-sm font-medium text-ink">{% translate "Free or paid" %}</span>
+          <span class="flex min-w-0 items-center gap-1">
+            <span class="truncate text-sm text-mute" data-row-value="pricing" data-empty="{% translate 'Any' %}">{{ pricing_label }}</span>
+            <svg aria-hidden="true" class="h-4 w-4 shrink-0 text-mute transition group-open:rotate-90" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="m9 6 6 6-6 6"/>
+            </svg>
+          </span>
+        </summary>
+        <div class="px-4 pb-4">
+          <label class="sr-only" for="filter-pricing">{% translate "Price" %}</label>
+          <select id="filter-pricing" name="pricing"
+                  class="w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
+            <option value="">{% translate "Free or paid" %}</option>
+            {% for value, label in pricing_options %}
+              <option value="{{ value }}"{% if value == selected_pricing %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+      </details>
+    </div>
+  </div>
+
+  <div class="mt-3 flex shrink-0 items-center gap-2 border-t border-ink/5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3">
+    <button type="button" data-clear-filters
+            class="flex-1 rounded-full bg-paper px-4 py-3 text-sm font-semibold text-ink ring-1 ring-mist transition hover:ring-leaf focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+      {% translate "Clear all" %}<span data-filter-count-wrap{% if not filter_count %} hidden{% endif %}> (<span data-filter-count>{{ filter_count }}</span>)</span>
+    </button>
+    <button type="submit"
+            class="flex-1 rounded-full bg-ink px-4 py-3 text-sm font-semibold text-white transition hover:bg-ink/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+      {% translate "Show" %} <span data-result-total>{{ page_obj.paginator.count }}</span>
+    </button>
+  </div>
+</div>

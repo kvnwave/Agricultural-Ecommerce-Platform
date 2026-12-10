@@ -3148,14 +3148,16 @@ class LocationSuggestionTests(TestCase):
         self.assertEqual(self.labels("l"), [])
         self.assertLessEqual(len(self.labels("lucena")), 8)
 
-    def test_anonymous_visitors_are_sent_to_login(self):
+    def test_anonymous_visitors_are_served(self):
+        """The browse filter offers places to a visitor who is not signed in."""
+
         response = self.client.get(self.url, {"q": "lucena"})
         self.client.logout()
         anonymous = self.client.get(self.url, {"q": "lucena"})
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(anonymous.status_code, 302)
-        self.assertIn(reverse("account_login"), anonymous.url)
+        self.assertEqual(anonymous.status_code, 200)
+        self.assertTrue(anonymous.json()["suggestions"])
 
     @override_settings(
         MARKETPLACE_RATE_LIMITS_ENABLED=True,
@@ -5117,3 +5119,143 @@ class PerformanceBudgetTests(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertLessEqual(len(queries), 12)
         self.assertLess(elapsed, 3)
+
+
+class BrowseFilterSheetTests(TestCase):
+    """The filter sheet: its price card, its filter count and its live total."""
+
+    def setUp(self):
+        self.farmer = create_farmer("sheet-farmer")
+        self.category, _ = Category.objects.get_or_create(name="Tomato")
+
+    def a_listing(self, price, title=None):
+        return Listing.objects.create(
+            farmer=self.farmer,
+            category=self.category,
+            title=title or f"Tomato at {price}",
+            description="Fresh tomatoes from the farm.",
+            price=Decimal(price),
+            unit=Listing.Unit.KILOGRAM,
+            stock_quantity=Decimal("10"),
+            status=Listing.Status.ACTIVE,
+            available_on="2026-12-01",
+            meetup_location="Lucena City, Quezon",
+        )
+
+    def test_price_ends_cover_every_priced_match(self):
+        self.a_listing("10.00")
+        self.a_listing("50.00")
+        self.a_listing("120.00")
+
+        bounds = self.client.get(reverse("listings")).context["price_bounds"]
+
+        self.assertLessEqual(bounds["low"], Decimal("10"))
+        self.assertGreaterEqual(bounds["high"], Decimal("120"))
+        self.assertGreaterEqual(bounds["step"], Decimal("1"))
+        self.assertEqual(bounds["step"] * 20, bounds["high"] - bounds["low"])
+
+    def test_scale_labels_run_from_the_low_end_to_the_high_end(self):
+        self.a_listing("10.00")
+        self.a_listing("50.00")
+        self.a_listing("120.00")
+
+        response = self.client.get(reverse("listings"), {"min_price": "100"})
+
+        page = response.context
+        scale = page["price_scale"]
+        # Five labels, the ends of the card, measured before the band applies.
+        self.assertEqual(len(scale), 5)
+        self.assertEqual(scale[0], page["price_bounds"]["low"])
+        self.assertEqual(scale[-1], page["price_bounds"]["high"])
+        self.assertEqual(sorted(scale), scale)
+        # The low end sits on the step below the cheapest asking price.
+        self.assertLessEqual(page["price_bounds"]["low"], Decimal("10"))
+
+    def test_a_free_listing_is_outside_the_price_card(self):
+        Listing.objects.create(
+            farmer=self.farmer,
+            category=self.category,
+            title="Free tomato crate",
+            description="Pick up today.",
+            is_free=True,
+            unit=Listing.Unit.KILOGRAM,
+            stock_quantity=Decimal("4"),
+            status=Listing.Status.ACTIVE,
+            available_on="2026-12-01",
+            meetup_location="Lucena City, Quezon",
+        )
+
+        response = self.client.get(reverse("listings"))
+
+        self.assertIsNone(response.context["price_bounds"])
+        self.assertEqual(response.context["price_scale"], [])
+
+    def test_filter_count_ignores_the_search_text(self):
+        self.a_listing("10.00")
+
+        page = self.client.get(reverse("listings"), {"q": "tomato"}).context
+        self.assertEqual(page["filter_count"], 0)
+
+        page = self.client.get(
+            reverse("listings"),
+            {
+                "q": "tomato",
+                "category": self.category.slug,
+                "condition": Listing.Condition.FRESH,
+                "pricing": "paid",
+                "location": "Lucena",
+                "min_price": "5",
+            },
+        ).context
+        self.assertEqual(page["filter_count"], 5)
+
+    def test_results_carry_the_true_total(self):
+        for index in range(30):
+            self.a_listing("10.00", title=f"Tomato batch {index}")
+
+        response = self.client.get(
+            reverse("listings"), headers={"x-listings-fragment": "1"}
+        )
+
+        self.assertEqual(response.context["page_obj"].paginator.count, 30)
+        self.assertContains(
+            response, '<span data-result-count class="hidden">30</span>', html=False
+        )
+
+    def test_the_sheet_renders_its_rows(self):
+        self.a_listing("40.00")
+
+        response = self.client.get(reverse("listings"))
+
+        self.assertContains(response, 'class="filter-sheet"')
+        self.assertContains(response, 'data-row-value="category"')
+        self.assertContains(response, "data-clear-filters")
+        self.assertContains(response, "data-location-list")
+        self.assertContains(response, "data-price-card")
+        self.assertContains(response, "data-chip-min")
+        self.assertContains(response, "data-price-bar")
+
+
+class PublicLocationSuggestionTests(TestCase):
+    """The browse filter's place row reaches the PSGC lookup signed out."""
+
+    def setUp(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        PhilippinePlace.objects.create(
+            psgc_code="045624000",
+            level=PhilippinePlace.Level.MUNICIPALITY,
+            name="Lucena City",
+            province_name="Quezon",
+            region_name="CALABARZON",
+        )
+
+    def test_an_anonymous_visitor_gets_places(self):
+        response = self.client.get(
+            reverse("location_suggestions"), {"q": "lucena"}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        payload = response.json()
+        self.assertEqual(payload["suggestions"][0]["name"], "Lucena City")

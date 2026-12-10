@@ -33,84 +33,8 @@
       <ul id="search-suggestions" role="listbox" aria-label="{% translate 'Search suggestions' %}"
           class="absolute inset-x-0 top-full z-30 mt-2 hidden max-h-72 overflow-y-auto rounded-2xl border border-mist bg-paper py-1 shadow-lg"></ul>
 
-      <dialog id="filter-dialog" aria-labelledby="filter-title"
-              class="w-full max-w-md rounded-2xl border border-mist bg-paper p-0 text-ink backdrop:bg-ink/40">
-        <div class="p-4 sm:p-5">
-          <div class="flex items-start justify-between gap-3">
-            <h2 id="filter-title" class="text-h6 font-semibold text-ink">{% translate "Filters" %}</h2>
-            <button type="button" data-close-filters
-                    class="rounded-lg px-2 py-1 text-sm text-mute-strong transition hover:bg-mist hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
-              {% translate "Close" %}
-            </button>
-          </div>
-
-          <div class="mt-4 space-y-3">
-            <div>
-              <label for="filter-category" class="mb-1 block text-sm font-medium text-ink">{% translate "Category" %}</label>
-              <select id="filter-category" name="category"
-                      class="w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
-                <option value="">{% translate "All categories" %}</option>
-                {% for category in categories %}
-                  <option value="{{ category.slug }}"{% if category.slug == selected_category %} selected{% endif %}>{{ category.name }}</option>
-                {% endfor %}
-              </select>
-            </div>
-
-            <div>
-              <label for="filter-condition" class="mb-1 block text-sm font-medium text-ink">{% translate "Condition" %}</label>
-              <select id="filter-condition" name="condition"
-                      class="w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
-                <option value="">{% translate "Any condition" %}</option>
-                {% for value, label in conditions %}
-                  <option value="{{ value }}"{% if value == selected_condition %} selected{% endif %}>{{ label }}</option>
-                {% endfor %}
-              </select>
-            </div>
-
-            <div>
-              <label for="filter-pricing" class="mb-1 block text-sm font-medium text-ink">{% translate "Price" %}</label>
-              <select id="filter-pricing" name="pricing"
-                      class="w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
-                <option value="">{% translate "Free or paid" %}</option>
-                {% for value, label in pricing_options %}
-                  <option value="{{ value }}"{% if value == selected_pricing %} selected{% endif %}>{{ label }}</option>
-                {% endfor %}
-              </select>
-            </div>
-
-            <div>
-              <label for="filter-location" class="mb-1 block text-sm font-medium text-ink">{% translate "Meet-up place" %}</label>
-              <input id="filter-location" name="location" type="text" value="{{ selected_location }}"
-                     placeholder="{% translate 'Barangay or market' %}"
-                     class="w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink placeholder:text-mute focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
-            </div>
-
-            <div class="grid grid-cols-2 gap-2">
-              <div>
-                <label for="filter-min-price" class="mb-1 block text-sm font-medium text-ink">{% translate "Lowest ₱" %}</label>
-                <input id="filter-min-price" name="min_price" type="number" min="0" step="0.01" inputmode="decimal"
-                       value="{{ min_price|default_if_none:'' }}"
-                       class="w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
-              </div>
-              <div>
-                <label for="filter-max-price" class="mb-1 block text-sm font-medium text-ink">{% translate "Highest ₱" %}</label>
-                <input id="filter-max-price" name="max_price" type="number" min="0" step="0.01" inputmode="decimal"
-                       value="{{ max_price|default_if_none:'' }}"
-                       class="w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
-              </div>
-            </div>
-          </div>
-
-          <div class="mt-5 flex items-center justify-between gap-2 border-t border-mist pt-4">
-            <a href="{% url 'listings' %}" class="text-sm font-medium text-leaf-deep underline underline-offset-2 hover:text-leaf">
-              {% translate "Clear all" %}
-            </a>
-            <button type="submit"
-                    class="rounded-xl bg-leaf-solid px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-solid-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf-solid">
-              {% translate "Show results" %}
-            </button>
-          </div>
-        </div>
+      <dialog id="filter-dialog" aria-labelledby="filter-title" class="filter-sheet">
+        {% include 'listings/_filter_sheet.html' %}
       </dialog>
     </form>
 
