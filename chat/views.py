@@ -9,7 +9,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
-from django.db.models import Avg, Count, F, Q
+from django.db.models import Avg, Count, F, OuterRef, Q, Subquery
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -72,15 +72,30 @@ def inbox_order(conversation, viewer):
 
 @login_required
 def inbox(request):
+    # One subquery pair carries the row's preview and its date, so the list
+    # costs the same whether a thread holds one message or a thousand.
+    newest = Message.objects.filter(conversation=OuterRef("pk")).order_by(
+        "-id"
+    )
     as_buyer = (
         Conversation.objects.filter(buyer=request.user)
         .select_related("buyer__profile", "farmer__profile", "listing")
-        .annotate(unread=unread_count("buyer_last_read_at", "farmer"))
+        .prefetch_related("listing__images")
+        .annotate(
+            unread=unread_count("buyer_last_read_at", "farmer"),
+            last_body=Subquery(newest.values("body")[:1]),
+            last_at=Subquery(newest.values("created_at")[:1]),
+        )
     )
     as_farmer = (
         Conversation.objects.filter(farmer=request.user)
         .select_related("buyer__profile", "farmer__profile", "listing")
-        .annotate(unread=unread_count("farmer_last_read_at", "buyer"))
+        .prefetch_related("listing__images")
+        .annotate(
+            unread=unread_count("farmer_last_read_at", "buyer"),
+            last_body=Subquery(newest.values("body")[:1]),
+            last_at=Subquery(newest.values("created_at")[:1]),
+        )
     )
 
     # Two role-specific querysets merge in Python so the sort key can fall back
@@ -93,7 +108,15 @@ def inbox(request):
         reverse=True,
     )
 
-    return render(request, "chat/inbox.html", {"conversations": conversations})
+    return render(
+        request,
+        "chat/inbox.html",
+        {
+            "conversations": conversations,
+            # The header counts threads with anything unread, not messages.
+            "unread_chats": sum(1 for c in conversations if c.unread),
+        },
+    )
 
 
 @login_required
