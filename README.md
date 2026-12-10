@@ -297,7 +297,9 @@ person picks buyer or farmer before Google sends them back.
   and uploads have lower per-action limits on top.
 - A staff account must enrol a TOTP authenticator before any page loads.
 - The CSP is enforced by `SECURE_CSP` and violations are posted to
-  `/csp-report/`; inline scripts use the per-request `csp_nonce`.
+  `/csp-report/`; inline scripts use the per-request `csp_nonce`. The admin
+  path is the one exception: its theme needs `'unsafe-eval'` and inline styles,
+  so `config.admin_csp` replaces the policy there and nowhere else.
 - Uploads are re-encoded to strip EXIF and GPS, capped at 5 MB and 12 megapixels
   each.
 - A local server pointed at the shared Supabase database refuses POST, PUT,

@@ -1,10 +1,11 @@
 from django.contrib import admin
+from unfold.admin import ModelAdmin
 
 from .models import ExternalPrice, ReferencePrice
 
 
 @admin.register(ReferencePrice)
-class ReferencePriceAdmin(admin.ModelAdmin):
+class ReferencePriceAdmin(ModelAdmin):
     """Read-only: the daily command is the only writer of these rows."""
 
     list_display = (
@@ -33,7 +34,7 @@ class ReferencePriceAdmin(admin.ModelAdmin):
 
 
 @admin.register(ExternalPrice)
-class ExternalPriceAdmin(admin.ModelAdmin):
+class ExternalPriceAdmin(ModelAdmin):
     """Read-only: a corrected file is re-imported, not edited by hand."""
 
     list_display = (
