@@ -1,10 +1,11 @@
 from django.contrib import admin
+from unfold.admin import ModelAdmin
 
 from .models import Review
 
 
 @admin.register(Review)
-class ReviewAdmin(admin.ModelAdmin):
+class ReviewAdmin(ModelAdmin):
     """Reviews are written through the marketplace, never by hand."""
 
     list_display = ("reviewee", "role", "rating", "reviewer", "created_at")

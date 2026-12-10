@@ -1,11 +1,12 @@
 from django.contrib import admin
+from unfold.admin import ModelAdmin, TabularInline
 
 from .models import Category, Listing, ListingImage, ListingLike
 from .views import with_likes_total
 
 
 @admin.register(Category)
-class CategoryAdmin(admin.ModelAdmin):
+class CategoryAdmin(ModelAdmin):
     list_display = ("name", "parent", "slug", "public_id")
     list_filter = ("parent",)
     list_select_related = ("parent",)
@@ -13,7 +14,7 @@ class CategoryAdmin(admin.ModelAdmin):
     prepopulated_fields = {"slug": ("name",)}
 
 
-class ListingImageInline(admin.TabularInline):
+class ListingImageInline(TabularInline):
     model = ListingImage
     extra = 0
     # The form and ListingImage.clean enforce the same cap; this is the admin
@@ -23,7 +24,7 @@ class ListingImageInline(admin.TabularInline):
 
 
 @admin.register(Listing)
-class ListingAdmin(admin.ModelAdmin):
+class ListingAdmin(ModelAdmin):
     list_display = (
         "title",
         "category",
@@ -77,14 +78,14 @@ class ListingAdmin(admin.ModelAdmin):
 
 
 @admin.register(ListingImage)
-class ListingImageAdmin(admin.ModelAdmin):
+class ListingImageAdmin(ModelAdmin):
     list_display = ("listing", "position", "alt_text")
     list_select_related = ("listing",)
     search_fields = ("listing__title",)
 
 
 @admin.register(ListingLike)
-class ListingLikeAdmin(admin.ModelAdmin):
+class ListingLikeAdmin(ModelAdmin):
     list_display = ("user", "listing", "created_at")
     list_select_related = ("user", "listing")
     search_fields = ("user__email", "listing__title")

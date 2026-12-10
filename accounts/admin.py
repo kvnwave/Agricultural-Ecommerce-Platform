@@ -1,5 +1,6 @@
 from django import forms
 from django.contrib import admin
+from unfold.admin import ModelAdmin, StackedInline, TabularInline
 from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 from django.contrib.auth.forms import UserChangeForm as DjangoUserChangeForm
 from django.db import transaction
@@ -8,7 +9,7 @@ from . import usernames
 from .models import Profile, UsernameHistory, User
 
 
-class ProfileInline(admin.StackedInline):
+class ProfileInline(StackedInline):
     model = Profile
     # The profile now has two paths to a user (its owner and the actor who
     # closed it), so the inline must name the one it hangs from.
@@ -17,7 +18,7 @@ class ProfileInline(admin.StackedInline):
     extra = 0
 
 
-class UsernameHistoryInline(admin.TabularInline):
+class UsernameHistoryInline(TabularInline):
     model = UsernameHistory
     fk_name = "user"
     extra = 0
@@ -47,7 +48,7 @@ class UserChangeForm(DjangoUserChangeForm):
 
 
 @admin.register(User)
-class UserAdmin(DjangoUserAdmin):
+class UserAdmin(DjangoUserAdmin, ModelAdmin):
     form = UserChangeForm
     inlines = [ProfileInline, UsernameHistoryInline]
 
@@ -91,7 +92,7 @@ class UserAdmin(DjangoUserAdmin):
 
 
 @admin.register(UsernameHistory)
-class UsernameHistoryAdmin(admin.ModelAdmin):
+class UsernameHistoryAdmin(ModelAdmin):
     list_display = (
         "user",
         "old_username",
@@ -127,7 +128,7 @@ class UsernameHistoryAdmin(admin.ModelAdmin):
 
 
 @admin.register(Profile)
-class ProfileAdmin(admin.ModelAdmin):
+class ProfileAdmin(ModelAdmin):
     list_display = (
         "user",
         "display_name",

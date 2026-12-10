@@ -22,6 +22,7 @@ from config.channels import channel_layer_settings
 from config.database import database_config, is_supabase_database_url
 from config.env import env_bool, load_env_file
 from config.storage import supabase_storage_options
+from config.unfold import UNFOLD
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -106,6 +107,9 @@ INSTALLED_APPS = [
     # Must come first: Daphne replaces runserver with an ASGI server so the
     # chat WebSocket routes work in development without a second process.
     'daphne',
+    # The admin theme. It must load before django.contrib.admin so its
+    # templates are the ones the admin finds.
+    'unfold',
     'django.contrib.admin',
     'django.contrib.auth',
     'django.contrib.contenttypes',
@@ -316,6 +320,10 @@ if GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET:
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'whitenoise.middleware.WhiteNoiseMiddleware',
+    # Before the CSP middleware: responses run in reverse order, so this one
+    # writes the admin's policy last. It replaces the header for the admin
+    # path only; every public page keeps SECURE_CSP.
+    'config.admin_csp.AdminCSPMiddleware',
     'django.middleware.csp.ContentSecurityPolicyMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     # Reads the language cookie/session; must run after sessions and before
@@ -455,9 +463,28 @@ LOCALE_PATHS = [BASE_DIR / 'locale']
 # Rosetta writes locale/fil/LC_MESSAGES/django.po straight from the browser, so
 # the wording can be fixed by someone who speaks Filipino without git or
 # gettext. It is staff-gated and lives under the admin path (see config/urls.py).
+# Django's own LANG_INFO carries no entry for Filipino, and
+# ``get_language_info_list`` raises on a code it cannot find. Anything that
+# lists the configured languages — the admin's language menu, for one — needs
+# the entry, so register it beside the choice that asks for it.
+from django.conf.locale import LANG_INFO  # noqa: E402
+
+LANG_INFO.setdefault(
+    'fil',
+    {
+        'bidi': False,
+        'code': 'fil',
+        'name': 'Filipino',
+        'name_local': 'Filipino',
+    },
+)
+
 ROSETTA_LANGUAGES = [('fil', 'Filipino')]
 ROSETTA_MAIN_LANGUAGE = 'en'
-ROSETTA_SHOW_AT_ADMIN_PANEL = True
+# Rosetta adds its own panel under the admin index. The staff sidebar carries a
+# Translations link instead, so the panel would only repeat it and push the
+# dashboard's own content down.
+ROSETTA_SHOW_AT_ADMIN_PANEL = False
 # Staff accounts edit the catalog; rosetta's own default asks for a superuser,
 # which no one here is.
 ROSETTA_ACCESS_CONTROL_FUNCTION = 'config.permissions.can_edit_translations'

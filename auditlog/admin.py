@@ -1,10 +1,11 @@
 from django.contrib import admin
+from unfold.admin import ModelAdmin
 
 from .models import AuditEntry
 
 
 @admin.register(AuditEntry)
-class AuditEntryAdmin(admin.ModelAdmin):
+class AuditEntryAdmin(ModelAdmin):
     list_display = ("created_at", "actor_label", "action", "subject_label", "source")
     list_filter = ("action", "source")
     search_fields = ("actor_label", "subject_label")
