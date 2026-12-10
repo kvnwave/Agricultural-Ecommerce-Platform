@@ -45,27 +45,40 @@
     }
   }
 
+  // Same bubble as the server-rendered one: own messages sit right in the
+  // green tint, the other party's left in white, each with its own time.
+  // Same 12-hour time the server renders in each bubble.
+  function timeLabel(iso) {
+    var date = iso ? new Date(iso) : new Date();
+    if (isNaN(date.getTime())) {
+      return "";
+    }
+    var hours = date.getHours() % 12 || 12;
+    var minutes = ("0" + date.getMinutes()).slice(-2);
+    return hours + ":" + minutes + (date.getHours() < 12 ? " AM" : " PM");
+  }
+
   function messageItem(message) {
     var own = String(message.sender_id) === String(cfg.user_id);
     var item = document.createElement("li");
     item.dataset.id = String(message.id);
     item.dataset.sender = String(message.sender_id);
     item.className =
-      "max-w-[80%] rounded-xl px-3 py-2 text-sm " +
-      (own ? "ml-auto bg-leaf/10" : "bg-mist/60");
+      "max-w-[85%] rounded-3xl px-4 py-2.5 text-sm text-ink " +
+      (own
+        ? "ml-auto rounded-br-lg bg-leaf/25"
+        : "rounded-bl-lg bg-paper shadow-sm ring-1 ring-black/5");
 
     var body = document.createElement("p");
     body.className = "whitespace-pre-wrap break-words";
     body.textContent = message.body;
 
     var meta = document.createElement("p");
-    meta.className = "mt-1 text-[10px] text-mute";
-    meta.textContent = own ? "You" : "";
+    meta.className = "mt-1 text-[10px] text-mute" + (own ? " text-right" : "");
+    meta.textContent = timeLabel(message.created_at);
 
     item.appendChild(body);
-    if (meta.textContent) {
-      item.appendChild(meta);
-    }
+    item.appendChild(meta);
     return item;
   }
 
