@@ -1,157 +1,145 @@
-{% extends 'base.html' %}
+{% extends 'staffpanel/base.html' %}
 {% load i18n %}
-{% block title %}{% translate "Reports" %}{% endblock %}
 
-{% block content %}
-  <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 py-8">
-    <a href="{% url 'staff_monitor' %}" class="text-sm text-leaf-deep underline hover:text-leaf">← Monitor</a>
+{% block panel_actions %}
+  <nav class="panel-actions" aria-label="Report window">
+    {% for option in window_options %}
+      <a href="?days={{ option }}"
+         class="panel-button{% if option == days %} is-primary{% endif %}">{{ option }} days</a>
+    {% endfor %}
+  </nav>
+{% endblock %}
 
-    <h1 class="mt-4 text-h3 font-semibold text-ink">System reports</h1>
-    <p class="mt-1 text-sm text-mute">
-      Totals for users, products, prices and transactions over the last {{ days }} days.
-    </p>
-
-    <nav class="mt-3 flex gap-2 text-sm" aria-label="Report window">
-      {% for option in window_options %}
-        <a href="?days={{ option }}"
-           class="rounded-full border px-3 py-1 font-semibold transition {% if option == days %}border-leaf bg-leaf/15 text-leaf-deep{% else %}border-mist bg-paper text-ink hover:border-leaf hover:text-leaf-deep{% endif %}">
-          {{ option }} days
-        </a>
+{% block panel_body %}
+  <section class="panel-section">
+    <h2>Users</h2>
+    <dl class="panel-grid-5 panel-facts">
+      <div class="panel-metric">
+        <dt>Accounts</dt>
+        <dd>{{ user_total }}</dd>
+      </div>
+      <div class="panel-metric">
+        <dt>New ({{ days }} days)</dt>
+        <dd>{{ new_users }}</dd>
+      </div>
+      {% for role, count in roles %}
+        <div class="panel-metric">
+          <dt>{{ role|capfirst }}s</dt>
+          <dd>{{ count }}</dd>
+        </div>
       {% endfor %}
-    </nav>
+      <div class="panel-metric">
+        <dt>Suspended</dt>
+        <dd>{{ suspended_users }}</dd>
+      </div>
+    </dl>
+  </section>
 
-    <section class="mt-6">
-      <h2 class="text-h5 font-semibold text-ink">Users</h2>
-      <dl class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        <div class="rounded-2xl border border-mist bg-paper p-4 shadow-sm">
-          <dt class="text-xs font-medium text-mute">Accounts</dt>
-          <dd class="mt-1 text-h4 font-semibold text-ink">{{ user_total }}</dd>
+  <section class="panel-section">
+    <h2>Products</h2>
+    <dl class="panel-grid-3 panel-facts">
+      <div class="panel-metric">
+        <dt>Listings</dt>
+        <dd>{{ listing_total }}</dd>
+      </div>
+      <div class="panel-metric">
+        <dt>Posted ({{ days }} days)</dt>
+        <dd>{{ new_listings }}</dd>
+      </div>
+      {% for state, count in listing_states %}
+        <div class="panel-metric">
+          <dt>{{ state }}</dt>
+          <dd>{{ count }}</dd>
         </div>
-        <div class="rounded-2xl border border-mist bg-paper p-4 shadow-sm">
-          <dt class="text-xs font-medium text-mute">New ({{ days }} days)</dt>
-          <dd class="mt-1 text-h4 font-semibold text-ink">{{ new_users }}</dd>
-        </div>
-        {% for role, count in roles %}
-          <div class="rounded-2xl border border-mist bg-paper p-4 shadow-sm">
-            <dt class="text-xs font-medium text-mute">{{ role|capfirst }}s</dt>
-            <dd class="mt-1 text-h4 font-semibold text-ink">{{ count }}</dd>
-          </div>
-        {% endfor %}
-        <div class="rounded-2xl border border-mist bg-paper p-4 shadow-sm">
-          <dt class="text-xs font-medium text-mute">Suspended</dt>
-          <dd class="mt-1 text-h4 font-semibold text-ink">{{ suspended_users }}</dd>
-        </div>
-      </dl>
-    </section>
+      {% endfor %}
+    </dl>
 
-    <section class="mt-8">
-      <h2 class="text-h5 font-semibold text-ink">Products</h2>
-      <dl class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div class="rounded-2xl border border-mist bg-paper p-4 shadow-sm">
-          <dt class="text-xs font-medium text-mute">Listings</dt>
-          <dd class="mt-1 text-h4 font-semibold text-ink">{{ listing_total }}</dd>
-        </div>
-        <div class="rounded-2xl border border-mist bg-paper p-4 shadow-sm">
-          <dt class="text-xs font-medium text-mute">Posted ({{ days }} days)</dt>
-          <dd class="mt-1 text-h4 font-semibold text-ink">{{ new_listings }}</dd>
-        </div>
-        {% for state, count in listing_states %}
-          <div class="rounded-2xl border border-mist bg-paper p-4 shadow-sm">
-            <dt class="text-xs font-medium text-mute">{{ state }}</dt>
-            <dd class="mt-1 text-h4 font-semibold text-ink">{{ count }}</dd>
-          </div>
-        {% endfor %}
-      </dl>
-
-      {% if by_category %}
-        <div class="mt-4 overflow-x-auto rounded-2xl border border-mist bg-paper shadow-sm">
-          <table class="w-full text-left text-sm">
-            <thead class="border-b border-mist text-xs uppercase tracking-wide text-mute">
+    {% if by_category %}
+      <div class="panel-table-wrap panel-section">
+        <table class="panel-table">
+          <thead>
+            <tr>
+              <th>{% translate "Category" %}</th>
+              <th>{% translate "On sale" %}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in by_category %}
               <tr>
-                <th class="px-4 py-2.5 font-medium">{% translate "Category" %}</th>
-                <th class="px-4 py-2.5 font-medium">{% translate "On sale" %}</th>
+                <td>{{ row.category__name }}</td>
+                <td>{{ row.count }}</td>
               </tr>
-            </thead>
-            <tbody class="divide-y divide-mist">
-              {% for row in by_category %}
-                <tr>
-                  <td class="px-4 py-2.5 text-ink">{{ row.category__name }}</td>
-                  <td class="px-4 py-2.5 text-ink/70">{{ row.count }}</td>
-                </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
-      {% endif %}
-    </section>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  </section>
 
-    <section class="mt-8">
-      <h2 class="text-h5 font-semibold text-ink">Prices</h2>
-      <dl class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3">
-        <div class="rounded-2xl border border-mist bg-paper p-4 shadow-sm">
-          <dt class="text-xs font-medium text-mute">Median asking price</dt>
-          <dd class="mt-1 text-h4 font-semibold text-ink">
-            {% if median_price %}₱{{ median_price|floatformat:2 }}{% else %}—{% endif %}
-          </dd>
-        </div>
-        <div class="rounded-2xl border border-mist bg-paper p-4 shadow-sm">
-          <dt class="text-xs font-medium text-mute">Open price flags</dt>
-          <dd class="mt-1 text-h4 font-semibold text-ink">{{ open_flags }}</dd>
-        </div>
-        <div class="rounded-2xl border border-mist bg-paper p-4 shadow-sm">
-          <dt class="text-xs font-medium text-mute">Open reports</dt>
-          <dd class="mt-1 text-h4 font-semibold text-ink">{{ open_reports }}</dd>
-        </div>
-      </dl>
-    </section>
+  <section class="panel-section">
+    <h2>Prices</h2>
+    <dl class="panel-grid-3 panel-facts">
+      <div class="panel-metric">
+        <dt>Median asking price</dt>
+        <dd>{% if median_price %}₱{{ median_price|floatformat:2 }}{% else %}—{% endif %}</dd>
+      </div>
+      <div class="panel-metric">
+        <dt>Open price flags</dt>
+        <dd>{{ open_flags }}</dd>
+      </div>
+      <div class="panel-metric">
+        <dt>Open reports</dt>
+        <dd>{{ open_reports }}</dd>
+      </div>
+    </dl>
+  </section>
 
-    <section class="mt-8">
-      <h2 class="text-h5 font-semibold text-ink">Transactions</h2>
-      <dl class="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div class="rounded-2xl border border-mist bg-paper p-4 shadow-sm">
-          <dt class="text-xs font-medium text-mute">Deals ({{ days }} days)</dt>
-          <dd class="mt-1 text-h4 font-semibold text-ink">{{ window_deal_count }}</dd>
-        </div>
-        <div class="rounded-2xl border border-mist bg-paper p-4 shadow-sm">
-          <dt class="text-xs font-medium text-mute">Agreed value</dt>
-          <dd class="mt-1 text-h4 font-semibold text-ink">₱{{ window_gross|floatformat:2 }}</dd>
-        </div>
-        <div class="rounded-2xl border border-mist bg-paper p-4 shadow-sm">
-          <dt class="text-xs font-medium text-mute">All-time deals</dt>
-          <dd class="mt-1 text-h4 font-semibold text-ink">{{ deal_total }}</dd>
-        </div>
-        <div class="rounded-2xl border border-mist bg-paper p-4 shadow-sm">
-          <dt class="text-xs font-medium text-mute">All-time value</dt>
-          <dd class="mt-1 text-h4 font-semibold text-ink">₱{{ all_gross|floatformat:2 }}</dd>
-        </div>
-      </dl>
+  <section class="panel-section">
+    <h2>Transactions</h2>
+    <dl class="panel-grid-3 panel-facts">
+      <div class="panel-metric">
+        <dt>Deals ({{ days }} days)</dt>
+        <dd>{{ window_deal_count }}</dd>
+      </div>
+      <div class="panel-metric">
+        <dt>Agreed value</dt>
+        <dd>₱{{ window_gross|floatformat:2 }}</dd>
+      </div>
+      <div class="panel-metric">
+        <dt>All-time deals</dt>
+        <dd>{{ deal_total }}</dd>
+      </div>
+      <div class="panel-metric">
+        <dt>All-time value</dt>
+        <dd>₱{{ all_gross|floatformat:2 }}</dd>
+      </div>
+    </dl>
 
-      <div class="mt-4 grid gap-4 lg:grid-cols-2">
-        <div class="rounded-2xl border border-mist bg-paper p-4 shadow-sm">
-          <h3 class="text-sm font-semibold text-ink">By state</h3>
-          <ul class="mt-2 space-y-1 text-sm text-ink/70">
-            {% for state, count in deal_states %}
-              <li class="flex justify-between gap-4"><span>{{ state }}</span><span class="font-medium text-ink">{{ count }}</span></li>
+    <div class="panel-columns panel-section">
+      <div class="panel-card">
+        <h2>By state</h2>
+        <ul class="panel-plain-list">
+          {% for state, count in deal_states %}
+            <li><span>{{ state }}</span><span class="panel-strong">{{ count }}</span></li>
+          {% endfor %}
+        </ul>
+      </div>
+
+      <div class="panel-card">
+        <h2>Top farmers this window</h2>
+        {% if top_farmers %}
+          <ul class="panel-plain-list">
+            {% for name, row in top_farmers %}
+              <li>
+                <span class="panel-truncate">{{ name }}</span>
+                <span class="panel-strong">₱{{ row.gross|floatformat:2 }} · {{ row.deals }} deal{{ row.deals|pluralize }}</span>
+              </li>
             {% endfor %}
           </ul>
-        </div>
-
-        <div class="rounded-2xl border border-mist bg-paper p-4 shadow-sm">
-          <h3 class="text-sm font-semibold text-ink">Top farmers this window</h3>
-          {% if top_farmers %}
-            <ul class="mt-2 space-y-1 text-sm text-ink/70">
-              {% for name, row in top_farmers %}
-                <li class="flex justify-between gap-4">
-                  <span class="truncate">{{ name }}</span>
-                  <span class="shrink-0 font-medium text-ink">₱{{ row.gross|floatformat:2 }} · {{ row.deals }} deal{{ row.deals|pluralize }}</span>
-                </li>
-              {% endfor %}
-            </ul>
-          {% else %}
-            <p class="mt-2 text-sm text-mute">No deals in this window.</p>
-          {% endif %}
-        </div>
+        {% else %}
+          <p class="panel-meta">No deals in this window.</p>
+        {% endif %}
       </div>
-    </section>
-  </main>
+    </div>
+  </section>
 {% endblock %}

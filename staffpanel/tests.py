@@ -1,8 +1,9 @@
 from datetime import timedelta
 from decimal import Decimal
 
+from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.test import TestCase, override_settings
+from django.test import RequestFactory, SimpleTestCase, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -75,12 +76,14 @@ class MonitorAccessTests(TestCase):
 
         self.assertEqual(response.status_code, 403)
 
-    def test_the_staff_link_shows_only_for_staff(self):
+    def test_the_staff_link_opens_the_control_panel(self):
+        panel = reverse("admin:index")
+
         self.client.force_login(self.buyer)
-        self.assertNotContains(self.client.get(reverse("listings")), self.url)
+        self.assertNotContains(self.client.get(reverse("listings")), panel)
 
         self.client.force_login(self.staff)
-        self.assertContains(self.client.get(reverse("listings")), self.url)
+        self.assertContains(self.client.get(reverse("listings")), panel)
 
 
 @override_settings(STAFF_MFA_REQUIRED=False)
@@ -1608,3 +1611,172 @@ class CapabilityMatrixTests(TestCase):
                 403,
                 name,
             )
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class StaffDashboardTests(TestCase):
+    """The admin index is the dashboard: one queue, and the selected detail."""
+
+    def setUp(self):
+        self.staff = make_user("dash-staff", Profile.Role.FARMER, staff=True)
+        self.farmer = make_user("dash-farmer", Profile.Role.FARMER)
+        self.category = Category.objects.create(name="Dashboard Produce")
+        self.listing = make_listing(
+            self.farmer,
+            self.category,
+            title="Dashboard tomatoes",
+            price=Decimal("300.00"),
+        )
+        self.flag = PriceFlag.objects.create(
+            listing=self.listing,
+            listing_title=self.listing.title,
+            farmer=self.farmer,
+            category_name=self.category.name,
+            price=Decimal("300.00"),
+            unit="kg",
+            median_price=Decimal("100.00"),
+            ratio=Decimal("3.00"),
+            flagged_by=self.staff,
+        )
+        self.report = Report.objects.create(
+            kind=Report.Kind.LISTING,
+            reason=Report.Reason.FRAUD,
+            reporter=self.farmer,
+            listing=self.listing,
+            subject_label=self.listing.title,
+            message="The photos are not of this farm.",
+        )
+        self.client.force_login(self.staff)
+
+    def test_the_admin_index_is_the_dashboard(self):
+        response = self.client.get(reverse("admin:index"))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Dashboard")
+        self.assertContains(response, "Price flag")
+        self.assertContains(response, "Complaint")
+        self.assertContains(response, self.listing.title)
+
+    def test_a_flag_shows_its_evidence(self):
+        response = self.client.get(
+            reverse("admin:index"), {"open": f"flag-{self.flag.pk}"}
+        )
+
+        self.assertContains(response, "Why this is in the queue")
+        self.assertContains(response, "3.00×")
+        self.assertContains(response, "Clear flag")
+
+    def test_a_report_shows_its_message(self):
+        response = self.client.get(
+            reverse("admin:index"), {"open": f"report-{self.report.pk}"}
+        )
+
+        self.assertContains(response, self.report.message)
+        self.assertContains(response, "Resolved")
+
+    def test_a_chip_narrows_the_queue(self):
+        response = self.client.get(reverse("admin:index"), {"kind": "flags"})
+
+        self.assertContains(response, self.listing.title)
+        self.assertNotContains(response, self.report.message)
+
+    def test_an_unknown_selection_falls_back_to_the_first_item(self):
+        response = self.client.get(
+            reverse("admin:index"), {"open": "flag-999999"}
+        )
+
+        self.assertEqual(response.status_code, 200)
+        # The newest open item is selected when the named one is not there.
+        self.assertContains(response, "What to do next")
+
+    def test_the_dashboard_stays_inside_its_query_budget(self):
+        from .dashboard import dashboard_callback
+
+        request = RequestFactory().get(reverse("admin:index"))
+        request.user = self.staff
+
+        with self.assertNumQueries(5):
+            dashboard_callback(request, {})
+
+    def test_clearing_a_flag_returns_to_the_dashboard(self):
+        response = self.client.post(
+            reverse("staff_flag_resolve", args=[self.flag.pk]),
+            {"outcome": PriceFlag.Status.CLEARED, "next": "dashboard"},
+        )
+
+        self.flag.refresh_from_db()
+        self.assertEqual(self.flag.status, PriceFlag.Status.CLEARED)
+        self.assertRedirects(response, reverse("admin:index"))
+
+    def test_a_flag_action_without_next_returns_to_the_queue(self):
+        response = self.client.post(
+            reverse("staff_flag_resolve", args=[self.flag.pk]),
+            {"outcome": PriceFlag.Status.CLEARED},
+        )
+
+        self.assertRedirects(response, reverse("staff_flags"))
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class SidebarBadgeTests(TestCase):
+    def setUp(self):
+        from . import navigation
+
+        self.navigation = navigation
+        self.staff = make_user("badge-staff", Profile.Role.FARMER, staff=True)
+        self.farmer = make_user("badge-farmer", Profile.Role.FARMER)
+        self.category = Category.objects.create(name="Badge Produce")
+        self.listing = make_listing(self.farmer, self.category)
+        self.request = RequestFactory().get("/")
+
+    def test_a_badge_hides_when_the_queue_is_empty(self):
+        self.request.user = self.staff
+
+        self.assertEqual(self.navigation.open_flag_badge(self.request), "")
+        self.assertEqual(self.navigation.open_report_badge(self.request), "")
+
+    def test_a_badge_counts_the_open_items(self):
+        Report.objects.create(
+            kind=Report.Kind.LISTING,
+            reporter=self.farmer,
+            listing=self.listing,
+            subject_label=self.listing.title,
+            message="Something is wrong.",
+        )
+        self.request.user = self.staff
+
+        self.assertEqual(self.navigation.open_report_badge(self.request), 1)
+
+    def test_a_badge_is_empty_for_an_account_that_cannot_use_the_queue(self):
+        staff = make_user("badge-unused", staff=True)
+        buyer = make_user("badge-buyer")
+        Report.objects.create(
+            kind=Report.Kind.OTHER,
+            reporter=self.farmer,
+            subject_label="General report",
+            message="Something is wrong.",
+        )
+        self.request.user = staff
+        self.assertEqual(self.navigation.open_report_badge(self.request), 1)
+
+        self.request.user = buyer
+        self.assertEqual(self.navigation.open_report_badge(self.request), "")
+
+    def test_the_environment_label_names_a_local_run(self):
+        self.request.user = self.staff
+
+        with override_settings(DEBUG=True):
+            self.assertEqual(
+                self.navigation.environment_callback(self.request)[0], "Local"
+            )
+        self.assertEqual(
+            self.navigation.environment_callback(self.request)[0], "Production"
+        )
+
+
+class SidebarNavigationTests(SimpleTestCase):
+    def test_every_sidebar_link_reverses(self):
+        for group in settings.UNFOLD["SIDEBAR"]["navigation"]:
+            for item in group["items"]:
+                with self.subTest(item=item["title"]):
+                    self.assertTrue(str(item["link"]).startswith("/"))

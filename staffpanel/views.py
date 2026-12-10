@@ -35,6 +35,7 @@ from .forms import ReportForm, StaffAccountForm
 from auditlog.models import AuditEntry
 
 from .models import FarmerReport, PriceFlag, Report
+from .panel import panel
 
 # Each feed is a sample: the panel is for spotting something odd today, and the
 # admin remains the place to edit a row.
@@ -88,10 +89,15 @@ def monitor(request):
         for row in Profile.objects.values("role").annotate(count=Count("id"))
     }
 
-    return render(
+    return panel(
         request,
         "staffpanel/monitor.html",
         {
+            "panel_title": "Monitor the marketplace",
+            "panel_sub": (
+                "Recent listings, asking prices and deals. Editing a row "
+                "still happens in the admin."
+            ),
             "farmer_count": roles.get(Profile.Role.FARMER, 0),
             "buyer_count": roles.get(Profile.Role.BUYER, 0),
             "active_count": Listing.objects.filter(
@@ -218,10 +224,15 @@ def audit_log(request):
         entries = entries.filter(created_at__date__lte=end)
 
     page_obj = Paginator(entries, 50).get_page(request.GET.get("page"))
-    return render(
+    return panel(
         request,
         "staffpanel/audit.html",
         {
+            "panel_title": "Staff audit log",
+            "panel_sub": (
+                "Who did what, kept forever. Only staff actions are "
+                "recorded here."
+            ),
             "page_obj": page_obj,
             "entries": page_obj.object_list,
             "actions": AuditEntry.Action.choices,
@@ -242,10 +253,16 @@ def audit_log(request):
 def flags(request):
     """The pricing queue: everything open, then what was settled recently."""
 
-    return render(
+    return panel(
         request,
         "staffpanel/flags.html",
         {
+            "panel_title": "Pricing queue",
+            "panel_sub": (
+                "Flags raised from the monitor. Clearing one says the price "
+                "is fine; actioning one says it was dealt with on the "
+                "listing."
+            ),
             "open_flags": (
                 PriceFlag.objects.filter(status=PriceFlag.Status.OPEN)
                 .select_related("listing", "farmer__profile", "flagged_by")
@@ -260,6 +277,19 @@ def flags(request):
     )
 
 
+def _queue_return(request, fallback):
+    """Where a queue action goes back to.
+
+    The dashboard sends ``next=dashboard``. Only that word is accepted, because
+    a path or a URL in the form body would otherwise become a redirect target
+    an attacker could choose.
+    """
+
+    if request.POST.get("next") == "dashboard":
+        return redirect("admin:index")
+    return redirect(fallback)
+
+
 @capability_required(MODERATE_LISTINGS)
 @require_POST
 def flag_resolve(request, flag_id):
@@ -272,11 +302,11 @@ def flag_resolve(request, flag_id):
         PriceFlag.Status.ACTIONED,
     }:
         messages.error(request, "Choose Cleared or Actioned.")
-        return redirect("staff_flags")
+        return _queue_return(request, "staff_flags")
 
     if not flag.is_open:
         messages.info(request, "That flag was already settled.")
-        return redirect("staff_flags")
+        return _queue_return(request, "staff_flags")
 
     flag.status = outcome
     flag.note = (request.POST.get("note") or "").strip()[:1000]
@@ -298,7 +328,7 @@ def flag_resolve(request, flag_id):
         "“%s” is marked %s."
         % (flag.listing_title, flag.get_status_display().lower()),
     )
-    return redirect("staff_flags")
+    return _queue_return(request, "staff_flags")
 
 
 @login_required
@@ -450,10 +480,12 @@ def report_detail(request, report_id):
             ).order_by("created_at", "id")
         )
 
-    return render(
+    return panel(
         request,
         "staffpanel/report_detail.html",
         {
+            "panel_title": report.subject_label,
+            "panel_sub": "One complaint, with the evidence behind it.",
             "report": report,
             "order": order,
             "conversation": conversation,
@@ -471,10 +503,16 @@ def report_detail(request, report_id):
 def reports(request):
     """The complaint queue: everything open, then what was settled recently."""
 
-    return render(
+    return panel(
         request,
         "staffpanel/reports.html",
         {
+            "panel_title": "Reports and disputes",
+            "panel_sub": (
+                "Complaints filed by buyers and farmers. Resolving one "
+                "records what staff did; dismissing one records why no "
+                "action was needed."
+            ),
             "open_reports": (
                 Report.objects.filter(status=Report.Status.OPEN)
                 .select_related("reporter__profile", "listing", "reported_user__profile")
@@ -498,11 +536,11 @@ def report_resolve(request, report_id):
     outcome = request.POST.get("outcome")
     if outcome not in {Report.Status.RESOLVED, Report.Status.DISMISSED}:
         messages.error(request, "Choose Resolved or Dismissed.")
-        return redirect("staff_reports")
+        return _queue_return(request, "staff_reports")
 
     if not report.is_open:
         messages.info(request, "That report was already settled.")
-        return redirect("staff_reports")
+        return _queue_return(request, "staff_reports")
 
     report.status = outcome
     report.resolution = (request.POST.get("note") or "").strip()[:2000]
@@ -524,7 +562,7 @@ def report_resolve(request, report_id):
         "“%s” is marked %s."
         % (report.subject_label, report.get_status_display().lower()),
     )
-    return redirect("staff_reports")
+    return _queue_return(request, "staff_reports")
 
 
 @capability_required(MODERATE_LISTINGS)
@@ -607,10 +645,16 @@ def users(request):
         )
 
     page_obj = Paginator(accounts, 25).get_page(request.GET.get("page"))
-    return render(
+    return panel(
         request,
         "staffpanel/users.html",
         {
+            "panel_title": "Accounts",
+            "panel_sub": (
+                "Search, roles, suspension and price access. A suspended "
+                "account cannot sign in, and its listings leave the "
+                "marketplace without being deleted."
+            ),
             "page_obj": page_obj,
             "accounts": page_obj.object_list,
             "roles": Profile.Role.choices,
@@ -937,10 +981,15 @@ def admin_commodity_report(request):
     rows.sort(key=lambda row: row["when"], reverse=True)
 
     page_obj = Paginator(rows, 50).get_page(request.GET.get("page"))
-    return render(
+    return panel(
         request,
         "staffpanel/admin_report.html",
         {
+            "panel_title": "Commodity entries per admin",
+            "panel_sub": (
+                "Price entries raised and settled by each staff member, over "
+                "an inclusive date range."
+            ),
             "page_obj": page_obj,
             "rows": page_obj.object_list,
             "summary": sorted(
@@ -971,10 +1020,15 @@ def prices(request):
     compared = comparisons()
     covered = [row for row in compared if row["external"] is not None]
 
-    return render(
+    return panel(
         request,
         "staffpanel/prices.html",
         {
+            "panel_title": "Market prices",
+            "panel_sub": (
+                "The marketplace's own price beside the price the department "
+                "published, per commodity. Read-only."
+            ),
             "comparisons": compared,
             "covered_count": len(covered),
             "missing_count": len(compared) - len(covered),
@@ -1038,10 +1092,15 @@ def analytics(request):
         for row in Listing.objects.values("status").annotate(count=Count("id"))
     ]
 
-    return render(
+    return panel(
         request,
         "staffpanel/analytics.html",
         {
+            "panel_title": "System reports",
+            "panel_sub": (
+                "Totals for users, products, prices and transactions over "
+                f"the last {days} days."
+            ),
             "days": days,
             "window_options": (7, 30, 90),
             "user_total": sum(roles.values()),
@@ -1162,10 +1221,15 @@ def user_report(request, user_id):
         )
         return redirect("staff_user_report", user_id=account.pk)
 
-    return render(
+    return panel(
         request,
         "staffpanel/farmer_report.html",
         {
+            "panel_title": "Farmer report",
+            "panel_sub": (
+                "A snapshot of one farmer's listings, deals and reviews "
+                "over a date range."
+            ),
             "account": account,
             "reports": FarmerReport.objects.filter(farmer=account),
             "default_from": default_from,

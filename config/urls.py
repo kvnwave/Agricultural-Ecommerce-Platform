@@ -49,6 +49,10 @@ urlpatterns = [
     ),
     # Before the admin include: the admin registers a catch-all under this
     # prefix and would swallow the catalog editor.
+    # Before the admin include: the admin registers a catch-all under this
+    # prefix and would swallow the staff pages. Every staff screen lives under
+    # the control panel now; no marketplace page serves staff work.
+    path(f"{settings.DJANGO_ADMIN_PATH}staff/", include("staffpanel.urls")),
     path(f"{settings.DJANGO_ADMIN_PATH}rosetta/", include("rosetta.urls")),
     path(settings.DJANGO_ADMIN_PATH, admin.site.urls),
     path('accounts/', accounts_views.profile_view, name='profile'),
@@ -138,9 +142,6 @@ urlpatterns = [
     # Read-only reference prices: the listing form's fragment, and the
     # history page. Nothing under this prefix writes a price.
     path('prices/', include('pricing.urls')),
-    # Staff monitoring; every view is wrapped in staff_member_required except
-    # the reporter-facing form, which any signed-in account can open.
-    path('staff/', include('staffpanel.urls')),
     path('reports/new/', staffpanel_views.report_create, name='report_create'),
     path('reviews/', include('reviews.urls')),
 ] + static(settings.STATIC_URL, document_root=settings.STATIC_ROOT) + static(
