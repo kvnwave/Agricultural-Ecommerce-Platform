@@ -1,5 +1,5 @@
 {% extends "socialaccount/base_manage.html" %}
-{% load socialaccount %}
+{% load i18n socialaccount %}
 {% comment %}
   Connected accounts, reached from the Security section. This overrides
   allauth's unstyled element markup with the marketplace card; the account
@@ -12,9 +12,9 @@
 
 {% block content %}
   <main id="main" tabindex="-1" class="mx-auto max-w-3xl px-4 py-8">
-    <a href="{% url 'profile' %}?tab=settings" class="text-sm text-leaf-deep underline hover:text-leaf">
-      Back to Security
-    </a>
+    {% url 'profile' as profile_url %}
+    {% translate "Back to Security" as back_label %}
+    {% include 'partials/back_link.html' with back_url=profile_url|add:"?tab=settings" %}
 
     <section class="mt-3 rounded-2xl border border-mist bg-paper p-6 shadow-sm">
       <h1 class="text-h5 font-semibold text-ink">Connected accounts</h1>

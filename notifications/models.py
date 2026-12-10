@@ -17,6 +17,10 @@ class Notification(models.Model):
         PRICE_CHANGE = "price_change", "Market price changed"
         SAVED_SEARCH = "saved_search", "Saved search match"
         REPORT = "report", "New report"
+        OFFER_ACCEPTED = "offer_accepted", "Offer accepted"
+        OFFER_DECLINED = "offer_declined", "Offer declined"
+        REVIEW_RECEIVED = "review_received", "New review"
+        LISTING_RESTOCKED = "listing_restocked", "Back in stock"
 
     recipient = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -47,6 +51,16 @@ class Notification(models.Model):
     )
     saved_search = models.ForeignKey(
         "listings.SavedSearch",
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="notifications",
+    )
+    # The offer a decision row is about, so the page can accept or decline it
+    # straight from the row. SET_NULL: the log keeps the words after the deal
+    # row is gone, it only loses the buttons.
+    offer = models.ForeignKey(
+        "chat.Offer",
         null=True,
         blank=True,
         on_delete=models.SET_NULL,

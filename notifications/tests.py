@@ -12,15 +12,19 @@ from django.utils import timezone, translation
 from accounts.forms import ProfileForm
 from accounts.models import Profile, User
 from chat.models import Conversation, Message, Offer
-from listings.models import Category, Listing
+from listings.models import Category, Listing, ListingLike
 from pricing.services import snapshot
+from reviews.models import Review
 
 from .models import Notification, NotificationDelivery
 from .services import (
     notify_listing_expiring,
+    notify_listing_restocked,
     notify_new_message,
     notify_new_offer,
+    notify_offer_decision,
     notify_price_change,
+    notify_review_received,
 )
 
 
@@ -431,42 +435,183 @@ class NotificationsViewTests(TestCase):
         self.assertContains(response, "For the farmer")
         self.assertNotContains(response, "For the buyer")
 
-    def test_opening_the_page_marks_your_notifications_read(self):
+    def test_opening_the_page_marks_nothing(self):
         mine = self.make_notification(self.farmer)
-        theirs = self.make_notification(self.buyer)
         self.client.force_login(self.farmer)
 
         self.client.get(reverse("notifications"))
 
         mine.refresh_from_db()
+        self.assertIsNone(mine.read_at)
+
+    def test_opening_a_row_marks_that_row_and_follows_its_target(self):
+        mine = self.make_notification(self.farmer)
+        mine.url = reverse("listings")
+        mine.save(update_fields=["url"])
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(
+            reverse("notifications_open", args=[mine.pk])
+        )
+
+        self.assertRedirects(response, reverse("listings"))
+        mine.refresh_from_db()
+        self.assertIsNotNone(mine.read_at)
+
+    def test_a_row_belongs_to_its_recipient(self):
+        theirs = self.make_notification(self.buyer)
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(
+            reverse("notifications_open", args=[theirs.pk])
+        )
+
+        self.assertEqual(response.status_code, 404)
+        theirs.refresh_from_db()
+        self.assertIsNone(theirs.read_at)
+
+    def test_mark_all_as_read_clears_only_mine(self):
+        mine = self.make_notification(self.farmer)
+        theirs = self.make_notification(self.buyer)
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(reverse("notifications_mark_all_read"))
+
+        self.assertRedirects(response, reverse("notifications"))
+        mine.refresh_from_db()
         theirs.refresh_from_db()
         self.assertIsNotNone(mine.read_at)
         self.assertIsNone(theirs.read_at)
 
-    def test_opening_one_page_marks_only_that_page_read(self):
+    def test_mark_all_as_read_keeps_the_tab(self):
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(
+            reverse("notifications_mark_all_read"), {"tab": "deals"}
+        )
+
+        self.assertRedirects(response, f"{reverse('notifications')}?tab=deals")
+
+    def test_a_made_up_tab_cannot_move_the_redirect_off_this_site(self):
+        # CodeQL's untrusted-redirection rule: the posted tab names one of
+        # this page's own addresses, so it can never become a target URL.
+        self.client.force_login(self.farmer)
+
+        response = self.client.post(
+            reverse("notifications_mark_all_read"),
+            {"tab": "https://evil.example/takeover"},
+        )
+
+        self.assertRedirects(response, reverse("notifications"))
+
+    def test_pagination_still_holds_24(self):
         for index in range(25):
             self.make_notification(self.farmer, title=f"Notification {index}")
         self.client.force_login(self.farmer)
 
         response = self.client.get(reverse("notifications"))
-
         self.assertEqual(len(response.context["notifications"]), 24)
-        self.assertEqual(
-            Notification.objects.filter(
-                recipient=self.farmer,
-                read_at__isnull=True,
-            ).count(),
-            1,
-        )
 
         second = self.client.get(reverse("notifications"), {"page": 2})
         self.assertEqual(len(second.context["notifications"]), 1)
-        self.assertEqual(
+
+    def test_a_tab_filters_by_kind_and_counts_unread(self):
+        Notification.objects.create(
+            recipient=self.farmer,
+            kind=Notification.Kind.OFFER,
+            title="Offer row",
+            url="/chat/",
+        )
+        Notification.objects.create(
+            recipient=self.farmer,
+            kind=Notification.Kind.MESSAGE,
+            title="Message row",
+            url="/chat/",
+        )
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(reverse("notifications"), {"tab": "offers"})
+
+        self.assertContains(response, "Offer row")
+        self.assertNotContains(response, "Message row")
+        counts = {tab["key"]: tab["count"] for tab in response.context["tabs"]}
+        self.assertEqual(counts["offers"], 1)
+        self.assertEqual(counts["messages"], 1)
+        self.assertEqual(counts["all"], 2)
+
+    def test_an_unknown_tab_reads_as_all(self):
+        self.make_notification(self.farmer)
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(
+            reverse("notifications"), {"tab": "nonsense"}
+        )
+
+        self.assertEqual(response.context["tab"], "all")
+
+    def test_a_pending_offer_row_can_be_accepted_from_the_log(self):
+        offer = self.make_offer()
+        Notification.objects.create(
+            recipient=self.farmer,
+            actor=self.buyer,
+            kind=Notification.Kind.OFFER,
+            conversation=self.conversation,
+            listing=self.listing,
+            offer=offer,
+            title="New offer from Buyer",
+            url=reverse("chat_thread", args=[self.conversation.public_id]),
+        )
+        self.client.force_login(self.farmer)
+
+        # The notice is written after the deal commits, so the test has to
+        # run the queued callbacks.
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                reverse(
+                    "chat_offer_respond",
+                    args=[self.conversation.public_id, offer.public_id],
+                ),
+                {"action": "accept", "next": "log"},
+            )
+
+        self.assertRedirects(response, f"{reverse('notifications')}?tab=deals")
+        offer.refresh_from_db()
+        self.assertEqual(offer.status, Offer.Status.ACCEPTED)
+        self.assertTrue(
             Notification.objects.filter(
-                recipient=self.farmer,
-                read_at__isnull=True,
-            ).count(),
-            0,
+                recipient=self.buyer,
+                kind=Notification.Kind.OFFER_ACCEPTED,
+            ).exists()
+        )
+
+    def test_a_settled_offer_row_shows_no_buttons(self):
+        offer = self.make_offer()
+        offer.status = Offer.Status.DECLINED
+        offer.save(update_fields=["status"])
+        Notification.objects.create(
+            recipient=self.farmer,
+            actor=self.buyer,
+            kind=Notification.Kind.OFFER,
+            conversation=self.conversation,
+            listing=self.listing,
+            offer=offer,
+            title="New offer from Buyer",
+            url=reverse("chat_thread", args=[self.conversation.public_id]),
+        )
+        self.client.force_login(self.farmer)
+
+        response = self.client.get(reverse("notifications"))
+
+        self.assertNotContains(response, 'value="accept"')
+
+    def make_offer(self):
+        return Offer.objects.create(
+            conversation=self.conversation,
+            buyer=self.buyer,
+            unit_price=Decimal("8.00"),
+            unit=Listing.Unit.KILOGRAM,
+            quantity=Decimal("2.00"),
+            listing_price=self.listing.price,
         )
 
     def test_empty_state(self):
@@ -486,6 +631,10 @@ class NotificationsViewTests(TestCase):
         self.assertContains(response, "Notifications")
 
         self.client.get(reverse("notifications"))
+        response = self.client.get(reverse("listings"))
+        self.assertEqual(response.context["unread_notifications_count"], 2)
+
+        self.client.post(reverse("notifications_mark_all_read"))
 
         response = self.client.get(reverse("listings"))
         self.assertEqual(response.context["unread_notifications_count"], 0)
@@ -495,6 +644,124 @@ class NotificationsViewTests(TestCase):
 
         self.assertEqual(response.context["unread_notifications_count"], 0)
         self.assertNotContains(response, f'href="{reverse("notifications")}"')
+
+
+class OfferDecisionNoticeTests(TestCase):
+    def setUp(self):
+        self.farmer, self.buyer, self.listing, self.conversation = create_conversation()
+        self.offer = Offer.objects.create(
+            conversation=self.conversation,
+            buyer=self.buyer,
+            unit_price=Decimal("8.00"),
+            unit=Listing.Unit.KILOGRAM,
+            quantity=Decimal("2.00"),
+            listing_price=self.listing.price,
+        )
+
+    def decide(self, status):
+        Offer.objects.filter(pk=self.offer.pk).update(status=status)
+        return notify_offer_decision(self.offer.pk)
+
+    def test_an_accepted_offer_tells_the_buyer(self):
+        notification = self.decide(Offer.Status.ACCEPTED)
+
+        self.assertEqual(notification.recipient, self.buyer)
+        self.assertEqual(notification.kind, Notification.Kind.OFFER_ACCEPTED)
+        self.assertEqual(notification.offer, self.offer)
+        self.assertIn("accepted your offer", notification.title)
+        self.assertIn("8.00", notification.body)
+        self.assertEqual(
+            notification.url,
+            reverse("chat_thread", args=[self.conversation.public_id]),
+        )
+
+    def test_a_declined_offer_tells_the_buyer(self):
+        notification = self.decide(Offer.Status.DECLINED)
+
+        self.assertEqual(notification.kind, Notification.Kind.OFFER_DECLINED)
+        self.assertIn("declined your offer", notification.title)
+
+    def test_the_decision_row_queues_no_email(self):
+        # The thread message that carries the decision already queues one.
+        self.decide(Offer.Status.ACCEPTED)
+
+        self.assertFalse(NotificationDelivery.objects.exists())
+
+    def test_a_pending_offer_writes_nothing(self):
+        self.assertIsNone(notify_offer_decision(self.offer.pk))
+        self.assertFalse(Notification.objects.exists())
+
+
+class ReviewNoticeTests(TestCase):
+    def setUp(self):
+        self.farmer, self.buyer, self.listing, self.conversation = create_conversation()
+        self.offer = Offer.objects.create(
+            conversation=self.conversation,
+            buyer=self.buyer,
+            unit_price=Decimal("8.00"),
+            unit=Listing.Unit.KILOGRAM,
+            quantity=Decimal("2.00"),
+            listing_price=self.listing.price,
+            status=Offer.Status.ACCEPTED,
+        )
+        self.review = Review.objects.create(
+            offer=self.offer,
+            reviewer=self.buyer,
+            reviewee=self.farmer,
+            role=Review.Role.SELLER,
+            rating=5,
+            body="Fresh tomatoes,\npacked well.",
+        )
+
+    def test_the_rated_side_hears_about_the_review(self):
+        notification = notify_review_received(self.review.pk)
+
+        self.assertEqual(notification.recipient, self.farmer)
+        self.assertEqual(notification.actor, self.buyer)
+        self.assertEqual(notification.kind, Notification.Kind.REVIEW_RECEIVED)
+        self.assertIn("rated you 5 out of 5", notification.title)
+        self.assertEqual(notification.body, "Fresh tomatoes, packed well.")
+        self.assertTrue(notification.url.endswith("?tab=reviews"))
+
+    def test_the_review_email_is_queued_once(self):
+        notify_review_received(self.review.pk)
+
+        delivery = NotificationDelivery.objects.get()
+        self.assertEqual(delivery.dedupe_key, f"review:{self.review.pk}")
+
+        still_one = notify_review_received(self.review.pk)
+
+        self.assertTrue(Notification.objects.filter(pk=still_one.pk).exists())
+
+
+class RestockNoticeTests(TestCase):
+    def setUp(self):
+        self.farmer, self.buyer, self.listing, self.conversation = create_conversation()
+        self.saver = create_user("restock-saver")
+        ListingLike.objects.create(user=self.saver, listing=self.listing)
+        ListingLike.objects.create(user=self.farmer, listing=self.listing)
+
+    def test_each_saver_hears_once_and_the_owner_never(self):
+        since = self.listing.updated_at
+
+        created = notify_listing_restocked(self.listing.pk, since=since)
+
+        self.assertEqual([row.recipient for row in created], [self.saver])
+        self.assertEqual(created[0].kind, Notification.Kind.LISTING_RESTOCKED)
+        self.assertIn("back on the market", created[0].title)
+
+        self.assertEqual(
+            notify_listing_restocked(self.listing.pk, since=since),
+            [],
+        )
+
+    def test_a_sold_out_listing_is_not_announced(self):
+        Listing.objects.filter(pk=self.listing.pk).mark_sold_out()
+
+        self.assertEqual(
+            notify_listing_restocked(self.listing.pk, since=self.listing.updated_at),
+            [],
+        )
 
 
 class NotificationPreferenceFormTests(TestCase):

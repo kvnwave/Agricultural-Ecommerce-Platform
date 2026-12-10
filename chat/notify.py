@@ -17,3 +17,13 @@ def notify_new_offer(offer_id):
     from notifications.services import notify_new_offer as create_offer_notification
 
     return create_offer_notification(offer_id)
+
+
+def notify_offer_decision(offer_id):
+    """Tell the buyer the seller accepted or declined, for the activity log."""
+
+    from notifications.services import (
+        notify_offer_decision as create_decision_notification,
+    )
+
+    return create_decision_notification(offer_id)

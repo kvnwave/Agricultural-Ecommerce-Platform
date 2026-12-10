@@ -32,4 +32,5 @@ def asset_versions(request):
         "scroll_js_version": _version("static/js/browse-scroll.js"),
         "search_js_version": _version("static/js/browse-search.js"),
         "gallery_js_version": _version("static/js/listing-gallery.js"),
+        "menu_js_version": _version("static/js/menu-dialog.js"),
     }

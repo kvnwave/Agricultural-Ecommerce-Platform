@@ -746,3 +746,232 @@ msgstr[1] "%(n)s taon ang nakalipas"
 
 msgid "You arrange the drop-off with the buyer in chat once you agree."
 msgstr "Ikaw ang mag-aayos ng paghahatid sa buyer sa chat kapag nagkasundo na kayo."
+
+msgid "Search Products"
+msgstr "Maghanap ng Produkto"
+
+msgid "Manage"
+msgstr "Pamahalaan"
+
+msgid "Fresh produce from local farms"
+msgstr "Sariwang ani mula sa mga lokal na bukid"
+
+msgid "Farmers"
+msgstr "Mga magsasaka"
+
+msgid "Newest"
+msgstr "Pinakabago"
+
+msgid "Lowest price"
+msgstr "Pinakamababang presyo"
+
+msgid "Free first"
+msgstr "Libre muna"
+
+msgid "Followed farmers"
+msgstr "Mga sinusubaybayang magsasaka"
+
+msgid "You do not follow any farmer yet."
+msgstr "Wala ka pang sinusubaybayang magsasaka."
+
+msgid "Sort listings"
+msgstr "Ayusin ang mga listahan"
+
+msgid "Browse categories"
+msgstr "Mag-browse ng mga kategorya"
+
+msgid "Marketplace today"
+msgstr "Merkado ngayon"
+
+msgid "Liked listings"
+msgstr "Mga nagustuhang listahan"
+
+msgid "Show profile"
+msgstr "Ipakita ang profile"
+
+msgid "Account settings"
+msgstr "Mga setting ng account"
+
+msgid "Profile menu"
+msgstr "Menu ng profile"
+
+msgid "Show all"
+msgstr "Ipakita lahat"
+
+msgid "This switches your account to a farmer account. It cannot be undone."
+msgstr "Gagawin nitong farmer account ang iyong account. Hindi na ito maibabalik."
+
+msgid "%(count)s unread chat"
+msgid_plural "%(count)s unread chats"
+msgstr[0] "%(count)s hindi pa nabasang chat"
+msgstr[1] "%(count)s hindi pa nabasang chat"
+
+msgid "Inbox"
+msgstr "Inbox"
+
+msgid "No unread chats"
+msgstr "Walang hindi pa nabasang chat"
+
+msgid "No messages yet"
+msgstr "Wala pang mensahe"
+
+msgid "All messages"
+msgstr "Lahat ng mensahe"
+
+msgid "Close"
+msgstr "Isara"
+
+msgid "Offer"
+msgstr "Alok"
+
+msgid "No offer yet"
+msgstr "Wala pang alok"
+
+msgid "Last offer declined"
+msgstr "Tinanggihan ang huling alok"
+
+msgid "Agreed price ₱%(price)s / %(unit)s"
+msgstr "Napagkasunduang presyo ₱%(price)s / %(unit)s"
+
+msgid "Offer pending ₱%(price)s / %(unit)s"
+msgstr "Naghihintay ng sagot ang alok ₱%(price)s / %(unit)s"
+
+msgid "Chat"
+msgstr "Chat"
+
+msgid "Conversation sections"
+msgstr "Mga seksyon ng usapan"
+
+msgid "View profile"
+msgstr "Tingnan ang profile"
+
+msgid "Back to listings"
+msgstr "Bumalik sa mga listahan"
+
+msgid "Back to messages"
+msgstr "Bumalik sa mga mensahe"
+
+msgid "Back to profile"
+msgstr "Bumalik sa profile"
+
+msgid "Back to Security"
+msgstr "Bumalik sa Seguridad"
+
+msgid "Filter"
+msgstr "Salain"
+
+msgid "Show"
+msgstr "Ipakita"
+
+msgid "All"
+msgstr "Lahat"
+
+msgid "Any"
+msgstr "Kahit ano"
+
+msgid "Anywhere"
+msgstr "Kahit saan"
+
+msgid "Location"
+msgstr "Lugar"
+
+msgid "Lowest price"
+msgstr "Pinakamababang presyo"
+
+msgid "Highest price"
+msgstr "Pinakamataas na presyo"
+
+msgid "₱%(low)s to ₱%(high)s"
+msgstr "₱%(low)s hanggang ₱%(high)s"
+
+msgid "Free listings have no price, so a range leaves them out."
+msgstr "Walang presyo ang mga libreng listahan, kaya hindi sila kasama sa saklaw."
+
+msgid "No priced listing matches these filters."
+msgstr "Walang listahang may presyo ang tugma sa mga filter na ito."
+
+msgid "Barangay, city or market"
+msgstr "Barangay, lungsod o palengke"
+
+msgid "Place suggestions"
+msgstr "Mga mungkahing lugar"
+
+msgid "Clear all"
+msgstr "Alisin lahat"
+
+msgid "From (₱)"
+msgstr "Mula sa (₱)"
+
+msgid "To (₱)"
+msgstr "Hanggang (₱)"
+
+msgid "Your notifications"
+msgstr "Iyong mga abiso"
+
+msgid "Mark all as read"
+msgstr "Markahan lahat bilang nabasa"
+
+msgid "Notification types"
+msgstr "Mga uri ng abiso"
+
+msgid "Unread"
+msgstr "Hindi pa nabasa"
+
+msgid "%(counter)s unread"
+msgid_plural "%(counter)s unread"
+msgstr[0] "%(counter)s hindi pa nabasa"
+msgstr[1] "%(counter)s hindi pa nabasa"
+
+msgid "ago"
+msgstr "ang nakalipas"
+
+msgid "Offers"
+msgstr "Mga alok"
+
+msgid "Market"
+msgstr "Merkado"
+
+msgid "Today"
+msgstr "Ngayon"
+
+msgid "Yesterday"
+msgstr "Kahapon"
+
+msgid "Accept"
+msgstr "Tanggapin"
+
+msgid "Decline"
+msgstr "Tumanggi"
+
+msgid "%(n)s min ago"
+msgid_plural "%(n)s min ago"
+msgstr[0] "%(n)s min ang nakalipas"
+msgstr[1] "%(n)s min ang nakalipas"
+
+msgid "%(n)s hr ago"
+msgid_plural "%(n)s hr ago"
+msgstr[0] "%(n)s oras ang nakalipas"
+msgstr[1] "%(n)s oras ang nakalipas"
+
+msgid "%(n)s day ago"
+msgid_plural "%(n)s days ago"
+msgstr[0] "%(n)s araw ang nakalipas"
+msgstr[1] "%(n)s araw ang nakalipas"
+
+msgid "No products in %(name)s yet."
+msgstr "Wala pang produkto sa %(name)s."
+
+msgid "Home"
+msgstr "Simula"
+
+msgid "Breadcrumb"
+msgstr "Landas"
+
+msgid "Subcategories"
+msgstr "Mga subkategorya"
+
+msgid "Search in this category"
+msgstr "Maghanap sa kategoryang ito"
+
+msgid "All %(name)s"
+msgstr "Lahat ng %(name)s"

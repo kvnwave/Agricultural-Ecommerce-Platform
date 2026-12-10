@@ -1,0 +1,16 @@
+{% comment %}
+  A page's way back: one arrow and no text, the way the thread header does it.
+  Expects `back_url` and `back_label`; the label names the link for screen
+  readers and shows on hover.
+
+  Usage:
+    {% url 'listings' as back_url %}
+    {% translate "Back to listings" as back_label %}
+    {% include 'partials/back_link.html' %}
+{% endcomment %}
+<a href="{{ back_url }}" aria-label="{{ back_label }}" title="{{ back_label }}"
+   class="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-ink transition hover:bg-mist focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+  <svg aria-hidden="true" class="h-5 w-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>
+  </svg>
+</a>

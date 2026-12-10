@@ -757,8 +757,8 @@ class SavedSearch(models.Model):
             parts.append(f"up to ₱{self.max_price:.2f}")
         return parts
 
-    def matches(self, listing):
-        """Whether a listing satisfies every saved criterion.
+    def filter_queryset(self, queryset=None):
+        """Apply every saved criterion to a listing queryset.
 
         Search words use the browse page's rule (every word must appear in a
         searchable column); the rest are the same equality and range filters
@@ -766,7 +766,7 @@ class SavedSearch(models.Model):
         price is NULL.
         """
 
-        matches = Listing.objects.filter(pk=listing.pk)
+        matches = Listing.objects.all() if queryset is None else queryset
         for term in self.query.split():
             matches = matches.filter(
                 models.Q(title__icontains=term)
@@ -788,7 +788,22 @@ class SavedSearch(models.Model):
             matches = matches.filter(price__gte=self.min_price)
         if self.max_price is not None:
             matches = matches.filter(price__lte=self.max_price)
-        return matches.exists()
+        return matches
+
+    def matches(self, listing):
+        """Whether one listing satisfies every saved criterion."""
+
+        return self.filter_queryset(Listing.objects.filter(pk=listing.pk)).exists()
+
+    def public_matches(self):
+        """The market's answer to this search right now.
+
+        The landing page's chip counts only public rows, so a sold, archived
+        or expired listing cannot inflate a saved search the visitor cannot
+        open.
+        """
+
+        return self.filter_queryset(Listing.objects.public())
 
     def __str__(self):
         return f"{self.label} for {self.user}"

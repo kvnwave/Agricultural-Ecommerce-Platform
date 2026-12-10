@@ -9,6 +9,7 @@ from django.views.decorators.http import require_http_methods
 
 from chat.models import Offer
 from config.throttling import allow as allow_request
+from notifications.services import notify_review_received
 
 from .forms import ReviewForm
 from .models import Review
@@ -84,6 +85,14 @@ def review_create(request, offer_public_id):
                 # the save is its own transaction so that failure is contained.
                 with transaction.atomic():
                     review.save()
+                    # The rated side hears about it once the row is committed,
+                    # through the same bell and email outbox as every other
+                    # event.
+                    transaction.on_commit(
+                        lambda review_pk=review.pk: notify_review_received(
+                            review_pk
+                        )
+                    )
             except IntegrityError:
                 # A double submit lost the race with the unique constraint.
                 messages.info(request, "You already reviewed this deal.")

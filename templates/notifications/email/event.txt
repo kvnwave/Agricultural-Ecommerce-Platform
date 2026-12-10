@@ -1,0 +1,7 @@
+{{ notification.title }}
+
+{{ notification.body }}
+
+Open it here: {{ url }}
+
+Turn these emails off in your profile: {{ profile_url }}

@@ -42,8 +42,10 @@
       </form>
     {% endif %}
 
-    <p class="mt-6 text-sm">
-      <a href="{% url 'profile' %}" class="text-leaf-deep underline hover:text-leaf">Back to profile</a>
+    <p class="mt-6">
+      {% url 'profile' as back_url %}
+      {% translate "Back to profile" as back_label %}
+      {% include 'partials/back_link.html' %}
     </p>
   </main>
 {% endblock %}

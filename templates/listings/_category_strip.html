@@ -1,0 +1,49 @@
+{% load i18n %}
+{% comment %}
+  The landing page's sideways strip of parent categories, as in the Figma
+  frame: a photograph tile with the name under it, and the fourth tile half
+  visible so the row reads as scrollable.
+
+  Context: `category_tiles`, the parent categories. A parent without a
+  photograph keeps the monogram the category index uses.
+{% endcomment %}
+{% if category_tiles %}
+  <section class="mt-5" aria-labelledby="category-strip-title">
+    <h2 id="category-strip-title" class="text-sm font-semibold text-ink">{% translate "Categories" %}</h2>
+    <ul class="mt-3 flex gap-3 overflow-x-auto pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+      {% for category in category_tiles %}
+        <li class="w-[5.75rem] shrink-0">
+          <a href="{% url 'category_detail' category.public_id category.slug %}"
+             class="block rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+            {% if category.icon %}
+              <img src="{{ category.icon.url }}" alt="" width="92" height="92" loading="lazy"
+                   class="h-[5.75rem] w-[5.75rem] rounded-2xl bg-mist object-cover">
+            {% else %}
+              <span aria-hidden="true"
+                    class="grid h-[5.75rem] w-[5.75rem] place-items-center rounded-2xl bg-mist text-2xl font-semibold text-mute-strong">
+                {{ category.name|slice:":1" }}
+              </span>
+            {% endif %}
+            <span class="mt-1.5 block truncate text-center text-xs text-ink">{{ category.name }}</span>
+          </a>
+        </li>
+      {% endfor %}
+      {# The last tile of the row: the way to the full category page. #}
+      <li class="w-[5.75rem] shrink-0">
+        <a href="{% url 'category_index' %}"
+           class="block rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+          <span aria-hidden="true"
+                class="grid h-[5.75rem] w-[5.75rem] place-items-center rounded-2xl border border-dashed border-mute/50 bg-mist text-mute-strong">
+            <svg class="h-6 w-6" viewBox="0 0 24 24" fill="currentColor">
+              <rect x="3" y="3" width="7" height="7" rx="1.5"/>
+              <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+              <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+              <rect x="14" y="14" width="7" height="7" rx="1.5"/>
+            </svg>
+          </span>
+          <span class="mt-1.5 block truncate text-center text-xs font-medium text-leaf-deep">{% translate "Show all" %}</span>
+        </a>
+      </li>
+    </ul>
+  </section>
+{% endif %}

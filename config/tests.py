@@ -889,12 +889,13 @@ class StaticFilesTests(SimpleTestCase):
     def test_request_cap_runs_after_authentication(self):
         middleware = settings.MIDDLEWARE
 
-        self.assertEqual(
-            middleware.index("config.ratelimit.RequestRateLimitMiddleware"),
+        # Order, not adjacency: a middleware may sit between them as long as
+        # the cap still runs after the identity is known.
+        self.assertLess(
             middleware.index(
                 "django.contrib.auth.middleware.AuthenticationMiddleware"
-            )
-            + 1,
+            ),
+            middleware.index("config.ratelimit.RequestRateLimitMiddleware"),
         )
 
     def test_static_files_use_compressed_manifest_storage(self):
@@ -1263,4 +1264,32 @@ class TemplateCommentTests(SimpleTestCase):
             [],
             "these lines open a {# comment that does not close on the line; "
             "use {% comment %} ... {% endcomment %} instead",
+        )
+
+
+class HtmxRedirectTests(TestCase):
+    """A login prompt must load the login page, not swap it into the page.
+
+    htmx follows a 3xx with XHR and puts the target page's HTML inside the
+    element that asked, so an expired session turned the login page into a
+    chunk of the listing it was clicked from.
+    """
+
+    def test_an_htmx_request_that_needs_a_login_navigates_to_it(self):
+        response = self.client.get(
+            reverse("security_card"), headers={"hx-request": "true"}
+        )
+
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(
+            response["HX-Redirect"],
+            f"{reverse('account_login')}?next={reverse('security_card')}",
+        )
+        self.assertFalse(response.content)
+
+    def test_a_plain_request_still_answers_with_a_redirect(self):
+        response = self.client.get(reverse("security_card"))
+
+        self.assertRedirects(
+            response, f"{reverse('account_login')}?next={reverse('security_card')}"
         )

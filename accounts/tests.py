@@ -1610,6 +1610,31 @@ class BaseNavigationTests(TestCase):
         nav = response.content.decode().split("<nav", 1)[1].split("</nav>", 1)[0]
         self.assertNotIn("Become a farmer", nav)
 
+    def test_the_avatar_opens_the_account_menu(self):
+        self.client.force_login(self.buyer)
+
+        response = self.client.get(reverse("listings"))
+
+        self.assertContains(response, 'id="profile-menu"')
+        self.assertContains(response, "data-profile-menu-open")
+        for label in (
+            "Profile",
+            "Start selling",
+            "Account settings",
+            "Log out",
+        ):
+            self.assertContains(response, label)
+        # The upgrade is one way, so the menu says so before the click.
+        self.assertContains(
+            response,
+            "This switches your account to a farmer account. It cannot be undone.",
+        )
+
+    def test_anonymous_visitors_have_no_account_sheet(self):
+        response = self.client.get(reverse("listings"))
+
+        self.assertNotContains(response, 'id="profile-menu"')
+
     def test_farmer_navigation_shows_selling_links(self):
         self.client.force_login(self.farmer)
 

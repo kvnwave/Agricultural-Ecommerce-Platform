@@ -179,6 +179,7 @@ Use `python manage.py createsuperuser` for staff access.
 | --- | --- |
 | `config/` | Settings, root URLs, database URL handling, storage options |
 | `config/mailjet.py` | Django email backend for Mailjet's HTTPS Send API, used when `MAILJET_API_KEY`/`MAILJET_SECRET_KEY` are set so production mail does not need SMTP |
+| `config/htmx.py` | `HtmxRedirectMiddleware`: a redirect answered to an htmx request becomes `204` plus `HX-Redirect`, so an expired session loads the login page instead of swapping it into the element that asked |
 | `config/permissions.py` | The staff powers — market data, moderation, staff creation — and `capability_required`; `accounts/templatetags/permissions.py` exposes the same check to templates as `can` |
 | `accounts/` | Custom user, profile, signup, username policy, role upgrade, allauth adapters |
 | `listings/` | Categories, listings, images, likes, views, forms, admin, demo-data command |
@@ -214,11 +215,13 @@ Use `python manage.py createsuperuser` for staff access.
 | `static/js/browse-search.js` | Browse only: debounced instant results, search suggestions, and the search box plus filter `<dialog>` controls |
 | `static/js/listing-likes.js` | Live card save counts and saved-grid refresh |
 | `static/js/card-menu.js` | Card More options menu: closes on Escape/outside click, copies a listing link |
+| `static/js/viewport-height.js` | Every page: publishes `visualViewport.height` as `--app-vh`, which the body's minimum height and the thread's full-height column read, so a phone's bottom toolbar and keyboard cannot cover the composer |
 | `static/js/flash.js` | Notification dismissal, auto-hide, and popups for failed htmx requests |
 | `static/js/security-dialogs.js` | Opens, focuses, and closes the Settings Email/Username/Password dialogs |
 | `static/js/profile-dialog.js` | Opens, focuses, and closes the edit-profile dialog; upgrades the server-rendered open dialog to a modal |
 | `static/js/email-change.js` | Ticks down the email-change resend cooldown and re-enables the button |
 | `static/js/category-picker.js` | Listing form: branded category panel over the native select, one instance per `[data-category-picker]` field |
+| `static/js/menu-dialog.js` | Category page: opens and closes the centred `#category-menu` dialog of parent-category links |
 | `.github/workflows/` | CI, CodeQL |
 | `requirements-future.txt` | Infrastructure packages not imported yet |
 
@@ -230,14 +233,16 @@ must live under `templates/` and extend `base.html`.
 | Template | Used by | Notes |
 | --- | --- | --- |
 | `base.html` | Every page | Header, navigation, messages, blocks |
-| `listings/listings.html` | `listings_view` | Browse: search box, filter dialog, results fragment |
+| `listings/listings.html` | `listings_view` | Browse: search box, saved-search panel, category strip, banner, sort tabs with a `Filters` button, the filter sheet's `<dialog>`, results fragment |
+| `listings/_filter_sheet.html` | Inside `listings.html`'s `#filter-dialog` | The filter sheet: a `<details>` row per filter (Category, Condition, Location, Free or paid), the price card with two handles over a two-tone track, its five labels, its value chips and its From/To boxes, and the `Clear all (n)` / `Show N` footer; every field is part of the page's one GET form |
 | `listings/categories.html` | `category_index` | Parent categories, expandable subcategories, client-side search |
 | `listings/_category_tile.html` | `listings/categories.html` | 48px parent tile: the category's photograph, or its monogram when `icon` is empty; expects `category` |
-| `listings/category_detail.html` | `category_detail` | Shared category page: breadcrumb, title, product count, listing grid |
-| `listings/_listing_card.html` | Included by browse and saved pages | Expects `listing`; see "Browse and saved listing card" |
+| `listings/category_detail.html` | `category_detail` | Shared category page from the "Category expanded" frame: search pill, breadcrumb, title, product count, location row, filter strip (Filter / Category / sort), the subcategory strip, product grid |
+| `listings/_subcategory_strip.html` | `category_detail` | Sideways strip of 92 px subcategory tiles with an "All <parent>" tile first and the current category marked; expects `strip_all` and `strip_tiles` |
+| `listings/_listing_card.html` | Included by browse, category pages and the saved grid | Expects `listing`; square photo with age and menu, title with the save heart, price and location, seller at the bottom |
 | `listings/_card_menu.html` | Both listing cards | More options disclosure: Save/Remove save, Copy link, Report listing (red) |
 | `listings/listing_detail.html` | `listing_detail` | Detail, photos, one action row (message, offer, save), seller footer |
-| `listings/_like_button.html` | htmx response from `listing_like_toggle` | Expects `listing`, `is_liked`; `compact=True` renders the round card heart |
+| `listings/_like_button.html` | htmx response from `listing_like_toggle` | Expects `listing`, `is_liked`; `compact=True` renders the round cover heart, `bare=True` the plain heart in a card's title row |
 | `listings/liked_listings.html` | `liked_listings` | Saved page shell; the grid lives in `_saved_results.html` |
 | `listings/_saved_results.html` | `liked_listings` and its fragment response | Saved grid, pagination and empty state; swapped in by `static/js/listing-likes.js` |
 | `listings/my_listings.html` | `my_listings` | Farmer dashboard; still the post-create/edit/delete landing page |
@@ -263,6 +268,7 @@ must live under `templates/` and extend `base.html`.
 | `partials/flash.html` | `base.html` and `account/base_auth.html` | Level-aware message stack in one fixed top-center slot; every message is rendered server-side, plus the icon sprite `flash.js` also references |
 | `partials/form_errors.html` | Listing, profile, username, review forms | Top-of-form error summary; expects `form` |
 | `partials/avatar.html` | Profile and seller displays | Expects `avatar_user` or current `user`; `avatar_class` overrides the default `h-10 w-10` |
+| `partials/back_link.html` | Page headers: listing detail, review form, username change, connected accounts, thread | One arrow and no text; expects `back_url` and `back_label`, the label naming the link for screen readers |
 | `partials/category_picker.html` | Listing form, saved searches, price history | Expects `picker_id` and either `field` or `categories` + `selected_category_pk`; the select is what submits |
 | `accounts/accounts.html` | `profile_view` | Owner shopfront: header, Listings / About / Reviews / Sales / Orders / Settings tabs, edit-profile dialog |
 | `accounts/public_profile.html` | `farmer_profile` | Read-only seller shopfront: header, Listings / About / Reviews tabs, public listings |
@@ -285,15 +291,16 @@ must live under `templates/` and extend `base.html`.
 | `account/base_entrance.html`, `account/base_manage.html` | allauth shells | Extend `base.html` |
 | `account/login.html`, `account/signup.html` | allauth login/signup | Add Google buttons |
 | `socialaccount/base_entrance.html`, `socialaccount/base_manage.html` | allauth social shells | Extend `base.html` |
-| `chat/inbox.html` | `inbox` (URL name `chat`) | Conversation list with unread badges |
-| `chat/thread.html` | `chat_thread` | Messages, send form, history script |
+| `chat/inbox.html` | `inbox` (URL name `chat`) | Inbox: unread count, then one hairline row per thread — avatar, name, listing title, last-message preview, date, listing photo, unread badge and the Bulk order chip; expects `conversations` (each with `other`, `unread`, `last_body`, `last_at`) and `unread_chats` |
+| `chat/thread.html` | `chat_thread` | Thread: icon back link, who and their rating, a `View profile` link for a farmer, the listing card as a plain summary, the offer panel pinned under it (its own scroll cap), the bubble transcript with `Load older messages` and 12-hour times, and the pill composer that ends the column; there is no tab strip and no modal, the page empties the `footer` block, and its `<main>` is `flex-1`, so the composer holds the bottom of the visible screen above a phone's bottom toolbar |
 | `chat/chat.html` | none | Retired placeholder; kept for history |
-| `notifications/notifications.html` | `notifications_view` | Paginated list; opening marks items read |
+| `notifications/notifications.html` | `notifications_view` | Activity log: count tabs, day groups, avatar rows with an unread dot, quoted message previews, Decline/Accept on a pending offer, Mark all as read |
 | `notifications/email/new_message.txt` / `.html` | Delivery command | New-message email; text part plus HTML alternative |
 | `notifications/email/new_offer.txt` / `.html` | Delivery command | New-offer email; text part plus HTML alternative |
 | `notifications/email/listing_expiring.txt` / `.html` | Delivery command | Listing-expiry reminder email; text part plus HTML alternative |
 | `notifications/email/price_change.txt` / `.html` | Delivery command | Market-price-change email to a farmer with a paid listing |
 | `notifications/email/saved_search.txt` / `.html` | Delivery command | Saved-search match email to the visitor who saved it |
+| `notifications/email/event.txt` / `.html` | Delivery command | Shared email for a kind with no template of its own: new review, back in stock |
 | `partials/language_switch.html` | Both shells | One green POST button offering the other language; the marketplace footer and the auth shell's page footer |
 | `locale/fil/LC_MESSAGES/django.po` / `.mo` | `compile_po.py` | Filipino catalog; edit the `.po`, then compile it |
 | `listings/saved_searches.html` | `saved_searches` | Create form plus the signed-in visitor's alerts and remove buttons |
@@ -301,7 +308,8 @@ must live under `templates/` and extend `base.html`.
 | `email/_button.html` | Emails with a call to action | Green pill button; expects `url` and `label` |
 | `account/email/<name>_subject.txt`, `<name>_message.txt` / `.html` | allauth | Subjects and bodies for the six account emails |
 | `accounts/email/email_change_code`, `_confirm`, `_done` (`.txt` / `.html`) | `accounts/emails.py` | Sign-in code, confirm-new-address and address-changed mails |
-| `home.html` | `home` | Landing page: hero, how it works, sell-produce call to action |
+| `listings/_search_panel.html` | `listings.html` | Landing saved-search panel: heading, up to three chips with match counts, `Manage`; expects `saved_search_chips` |
+| `listings/_category_strip.html` | `listings.html` | "Categories" heading, then a sideways strip of parent-category photo tiles that ends with a `Show all` tile to `/categories/`; expects `category_tiles` |
 | `privacy.html` | `privacy_notice` | RA 10173 notice: what is collected, why, retention, a Security section, owner choices; signup and the footer link it |
 | `bare.html` | Error pages (500), allauth shells | Minimal shell without navigation |
 
@@ -560,7 +568,7 @@ within 10 seconds, and any marketplace action within 3 seconds. The
 `PerformanceBudgetTests` seed 300 listings and assert both the wall-clock bound
 and a constant query budget for browse search/filters, listing detail with its
 reference panel, and price history. On the development machine that dataset
-measured roughly 70 ms (5 queries) for browse, 28 ms (4) for a listing detail,
+measured roughly 70 ms (7 queries) for browse, 28 ms (4) for a listing detail,
 and 29 ms (4) for history; those numbers are a baseline, not a 500-user load
 test. Keeping the query count flat is what makes the page cost independent of
 catalogue size.
@@ -641,18 +649,40 @@ Do not add a second header, navigation, or logout form. The navigation shows:
   marketplace. It currently renders the word `logo` as a placeholder, in the
   header and in `partials/logo.html` on the auth pages; swap both when a logo
   asset exists.
-- Browse and Categories for everyone. Categories opens
-  `/categories/`, which is otherwise reachable only from a search result.
-  (There is still no search box on the browse page; see the note under Browse.)
-- Saved, Messages, Notifications, Profile, and Log out for signed-in users.
+- Categories for everyone (the grid icon). It opens `/categories/`, which is
+  otherwise reachable only from a search result. The brand covers Browse.
+- Saved, Messages, Notifications and the avatar for signed-in users.
   Messages opens the chat inbox at `/chat/`, so buyers and farmers can return
   to a conversation without starting a new inquiry. Notifications shows the
-  user's unread count.
-- "Sell produce" only for signed-in farmers. The dashboard is reached from the
-  profile page's Listings tab; there is no separate "My listings" nav link.
-- "Start selling", Saved, Profile, and Log out for signed-in buyers. "Start
-  selling" opens the profile page's upgrade section (`#start-selling`). The
-  browse page carries no duplicate "Saved listings" / "Sell produce" /
+  user's unread count as a badge on the bell.
+- Every icon link carries its icon at every width and adds its label from
+  `sm` (640 px), following the Figma "Final" frames on a phone and keeping
+  readable text navigation on a desktop. The icon-only phone state is named
+  by the link's `aria-label`.
+- A page's way back is one arrow and no text (`partials/back_link.html`), as
+  the thread header does; the arrow names itself through `back_label`.
+- Every popup is a `<dialog>` and sits in the middle of the screen: one rule
+  in `assets/css/input.css` gives every dialog `margin: auto` and caps it at
+  the viewport minus two rems, so the filter dialog, the over-stock
+  confirmation and the profile dialog line up. The one exception is the browse
+  filter sheet, which rises from the bottom edge below 640px and is centred
+  above it (`assets/css/input.css`).
+- No search box and no "Saved searches" link live in the header: the landing
+  page's search pill owns search, and its saved-search panel links to
+  `/listings/saved-searches/`.
+- No selling pill and no Log out button sit in the header. The selling entry
+  and Log out belong to the account sheet, so the header stays short.
+- The avatar is a button, not a link: it opens `#profile-menu`, a card that
+  hangs below the icon (the header is its positioning box). The card carries
+  the account's name and email beside the avatar, then Profile (`/accounts/`),
+  Sell produce for a farmer (`/listings/new/`) or a green Start selling for a
+  buyer (`/accounts/#start-selling`) with the one-line warning that the switch
+  cannot be undone, Account settings (`/accounts/?tab=settings`), and Log out
+  below a divider, which is the one POST form. `static/js/profile-menu.js`
+  toggles it, moves focus to the first item, closes it on Escape or an outside
+  click, and keeps the button's `aria-expanded` in step. It is not rendered for
+  anonymous visitors.
+- The browse page carries no duplicate "Saved listings" / "Sell produce" /
   "Become a farmer" link row; the header is the only navigation.
 - Staff for staff accounts only: opens `/staff/monitor/`. A staff account must
   enrol an authenticator before any page loads, because
@@ -660,6 +690,12 @@ Do not add a second header, navigation, or logout form. The navigation shows:
 - Log in and Sign up for anonymous visitors.
 
 ### Feedback and error display
+
+An htmx request that hits a redirect — the usual one is a session that ended
+and sent a like or a dialog to `/accounts/login/` — must load that page, not
+swap it into the element it came from. `config.htmx.HtmxRedirectMiddleware`
+answers such a request with `204 No Content` and `HX-Redirect`, which htmx
+follows with a full page load.
 
 Every Django message from every view renders through
 `templates/partials/flash.html`, in both shells: `base.html` and the standalone
@@ -704,7 +740,7 @@ one-off notice.
 
 | Path | URL name | Methods | Access | Template |
 | --- | --- | --- | --- | --- |
-| `/` | `home` | GET | Public | `home.html` |
+| `/` | `home` | GET | Public | `listings/listings.html` (the same view as `/listings/`) |
 | `/privacy/` | `privacy_notice` | GET | Public | `privacy.html` |
 | `/categories/` | `category_index` | use GET | Public | `listings/categories.html` |
 | `/categories/<public_id>/<slug>/` | `category_detail` | GET | Public | `listings/category_detail.html` |
@@ -712,7 +748,7 @@ one-off notice.
 | `/listings/` | `listings` | any (use GET) | Public | `listings/listings.html` |
 | `/listings/suggest/` | `listing_suggestions` | GET | Public | JSON (`q`; category and listing-title autocomplete) |
 | `/listings/<uuid>/` | `listing_detail` | any (use GET) | Public; owner can preview non-public | `listings/listing_detail.html` |
-| `/listings/locations/` | `location_suggestions` | GET | Signed in | JSON (`q`; PSGC place suggestions for the listing form) |
+| `/listings/locations/` | `location_suggestions` | GET | Public | JSON (`q`; PSGC place suggestions for the listing form and the browse filter's location row; throttled per client) |
 | `/listings/markets/` | `nearby_markets` | GET | Signed in | JSON (`location`; nearest `PublicMarket` rows for the listing form) |
 | `/listings/<uuid>/like/` | `listing_like_toggle` | POST | Signed in | `listings/_like_button.html` for htmx, otherwise redirect |
 | `/listings/<uuid>/status/` | `listing_status` | POST | Owner | Redirects to `my_listings` |
@@ -767,6 +803,8 @@ one-off notice.
 | `/chat/<uuid>/offer/` | `chat_offer_create` | POST | Buyer participant | Redirects to `chat_thread` |
 | `/chat/<uuid>/offer/<offer-uuid>/respond/` | `chat_offer_respond` | POST | Farmer participant | Redirects to `chat_thread` |
 | `/notifications/` | `notifications` | GET | Signed in | `notifications/notifications.html` |
+| `/notifications/read/` | `notifications_mark_all_read` | POST | Signed in | Redirects to `notifications`, keeping `?tab=` |
+| `/notifications/<int:pk>/open/` | `notifications_open` | GET | Signed in, recipient | Redirects to the row's stored path |
 | `/i18n/setlang/` | `set_language` | POST | Public | Redirects to `next` (or back) after setting the language |
 | `/listings/saved-searches/` | `saved_searches` | GET | Signed in | `listings/saved_searches.html` |
 | `/listings/saved-searches/new/` | `saved_search_create` | POST | Signed in | Redirects to `saved_searches`; invalid input re-renders the page |
@@ -824,19 +862,73 @@ Context:
 | `selected_condition` | string | Submitted condition value |
 | `selected_pricing` | string | Submitted pricing value |
 | `selected_location` | string | Trimmed `location`, cut to 100 characters |
+| `category_label` | string | The chosen category's name, or `All`: the sheet's row value |
+| `condition_label` | string | The chosen condition's label, or `Any` |
+| `pricing_label` | string | `Free`, `Paid` or `Any` |
+| `filter_count` | int | The five filters in play, for `Clear all (n)`; the search text is not one |
+| `price_bounds` | dict or `None` | `low`, `high` and `step` of the price card; `None` when no match has a price |
+| `price_scale` | list of 5 decimals | The card's labels, low end to high end in quarters, measured before the band |
 | `min_price` | `Decimal` or `None` | Parsed floor for `price`; `None` when ignored |
 | `max_price` | `Decimal` or `None` | Parsed ceiling for `price`; `None` when ignored |
 | `category_banners` | list | Up to three categories matching the search, linked above the results |
+| `category_tiles` | list | Parent categories for the landing strip, at most 12 |
+| `stats` | dict | `listings`, `farmers`, `categories`: the whole market, not the filtered page |
+| `sort_options` | list of `(value, label)` | The tabs; `following` is absent for an anonymous visitor |
+| `selected_sort` | string | `newest`, `price`, `free` or `following`; `newest` when ignored |
+| `saved_search_chips` | list | Signed-in visitor's three newest saved searches, each with `label`, `count` and `url` |
 | `fuzzy_applied` | boolean | True when the typo fallback produced the results |
 
-The page renders the heading and the listing grid only: there is no search or
-filter card while the design is being finalized in Figma, so the browse page
-has no controls of its own. The view still honours `q`, `category`,
-`condition`, `pricing`, `location`, `min_price`, `max_price`, and the
-`X-Listings-Fragment` fragment request, so a filter link elsewhere keeps
-working; only the form is absent. When the design lands, the controls build a
-plain GET form and `{% querystring %}` in the next-page link already keeps
-every filter across pages.
+The page is the landing page and the marketplace in one, following the Figma
+"Final" landing frames: an `sr-only` `h1` (the frame has no visible heading),
+the search pill, the saved-search panel, the parent-category strip, the
+market-count banner, the sort tabs with a `Filters` button, then the grid.
+It is one plain GET form (`browse-filters`) holding the pill, a hidden
+`sort` field and the filter `<dialog>`, so every control works without
+JavaScript and keeps the others: the tabs are `{% querystring %}` links, the
+next-page link keeps every filter, and an `X-Listings-Fragment` request gets
+`listings/_results.html` alone.
+
+The filter sheet is one `<dialog>` raised from the bottom edge on a phone and
+centred from 640px, holding grouped white rows. It is a column: the handle and
+title stay fixed, the rows scroll inside their own box (`min-h-0 flex-1
+overflow-y-auto`), and the `Clear all` / `Show` footer stays fixed at the bottom
+above `env(safe-area-inset-bottom)`, so a short screen still shows the buttons.
+The dialog itself never scrolls (`overflow: hidden`), so a focused field cannot
+drag the footer out of view. Each row is a `<details>` whose summary shows the
+current answer, so it opens without JavaScript. A multi-line template comment
+must use `{% comment %}`, because `{# ... #}` only spans one line and a
+multi-line one is printed as text, which pushes the sheet down by its height. The price
+card measures the priced matches before the band applies: `low` to `high` in
+whole-peso steps, so both handles stay on prices that exist, with five labels in
+quarters under the track. A thin track runs grey outside the chosen band and
+green inside, and the two chosen values ride above their handles as green chips
+(a chip whose handle is at an end stays hidden, because the end chip carries
+that number). The script moves `--from` and `--to` custom properties on
+`[data-price-card]` and CSS places the band and chips, because the CSP allows no
+inline style. The two ₱ boxes are the form's `min_price` and `max_price` (and
+only carry a value while the band is narrower than the ends, so a visitor who
+ignores the slider still sees free listings), and the footer counts the five
+filters and shows the true total, read from `[data-result-count]` in the results
+fragment. The location row asks `/listings/locations/` for places two
+characters in. `browse-search.js` owns all of this; without it the form still
+submits and the sheet closes.
+
+`sort` rules: `newest` keeps the followed-farmers-first order; `price` orders
+by price ascending with free (null-priced) listings last; `free` puts free
+listings first; `following` keeps only followed farmers' listings and is
+ignored for an anonymous visitor, who also does not see its tab. An unknown
+value falls back to `newest`. Sorting never changes the saved-search criteria:
+the `Save this search` form carries the filters, not the tab.
+
+The saved-search panel opens when the pill gets focus and closes on Escape, an
+outside click or the first typed character, when the suggestions take over
+(`browse-search.js` owns both). A chip links to that saved search's own
+filters; `SavedSearch.public_matches()` counts only public listings, so the
+badge cannot promise a row the visitor cannot open.
+
+The banner counts the whole market on every request: the public listing
+count, the number of farmers with a public listing, and the category count.
+That is two extra queries; they are constants, not per-row work.
 
 Browse has no numbered page links: `listings/_next_page.html` renders one real
 "Load more listings" link inside `[data-listing-sentinel]`, and
@@ -908,6 +1000,28 @@ Scope: a parent category includes its own and all subcategory listings in both
 the count and the list; a subcategory shows only its own. Only `active` and
 `sold_out` listings from active farmers are counted or shown, matching browse.
 An empty category renders `0 products` instead of hiding the page.
+
+The page carries browse's own controls, and all of them stay inside the
+category: `listings.views.browse_filters` applies `q`, `condition`, `pricing`,
+`location`, `min_price`/`max_price` and `sort` to any queryset, and browse and
+this page both call it (`listings/views.py` keeps the category slug itself).
+The page's one GET form holds the search pill and the filter dialog, so
+`browse-search.js` finds its fields and the page answers
+`X-Listings-Fragment: 1` with `listings/_results.html`. The filter sheet hides
+its Category row here (`hide_category_row`), because the category is the URL.
+
+`strip_all` and `strip_tiles` carry every filter the visitor set, so moving to
+a neighbouring category keeps them; `menu_categories` does the same for the
+Category menu. A parent page lists its children; a subcategory page lists its
+siblings with itself marked `aria-current`. A parent no child points at renders
+no strip. `sort_options` and `selected_sort_label` feed the sort menu.
+
+The Category control opens a centred dialog (`#category-menu`, `.menu-dialog`),
+not a dropdown: the list of every parent category is too tall and too wide to
+hang from a bar in the middle of the page, so it follows the one-popup rule.
+`static/js/menu-dialog.js` opens and closes it, and the links inside carry the
+filters by `urlencode`, so nothing submits. The sort list stays a small
+disclosure, three rows wide, because it fits.
 
 ### Browse and saved listing card
 
@@ -1756,15 +1870,48 @@ active listing must hold stock. An accepted offer also turns the offer panel int
 
 ### Notifications — `/notifications/`
 
-Context: `page_obj` (24 per page), `notifications` (the current page, newest
-first). `GET` only and login-gated. The context processor
+The page is the visitor's own activity log: what happened, what it was worth,
+and a row to open or settle. Context: `page_obj` (24 per page),
+`notifications` (the current page), `day_groups` (Today, Yesterday, then a
+date), `tabs` (key, label, unread count, active, url), `tab` and
+`unread_total`. `GET` only and login-gated. The context processor
 `notifications.context_processors.unread_count` supplies
 `unread_notifications_count` to `base.html`; the nav link and badge appear
-only for signed-in users.
+only for signed-in users, and the badge counts unread rows only.
 
-Opening the page marks the notifications it shows read in one `update()`,
-matching the chat thread's "opening marks read" behavior. Other pages and
-other users' rows are untouched.
+Read state is manual. Opening the page marks nothing; a row opens
+`notifications_open` (`/notifications/<pk>/open/`), which marks that row read
+and redirects to its stored path (another user's row is a 404, and a stored
+path that is not this host falls back to the page). "Mark all as read" posts
+to `notifications_mark_all_read` (`/notifications/read/`) with the current
+`tab`. The tabs are All, Offers, Messages, Deals, Reviews and Market; each
+shows its unread count, an unknown `?tab=` reads as All, and the strip
+scrolls sideways on a phone. `report` rows belong to staff and appear only
+under All.
+
+Kinds: `message`, `offer`, `offer_accepted`, `offer_declined`,
+`review_received`, `listing_restocked`, `listing_expiry`, `price_change`,
+`saved_search` and `report`. A farmer's pending `offer` row carries Decline
+and Accept buttons that post to `chat_offer_respond` with `next=log`, so the
+answer returns to `?tab=deals` instead of opening the thread. A settled offer
+row shows no buttons.
+
+### What writes a row
+
+- A new message, a new offer and the worker notices keep their existing
+  writers.
+- Accepting or declining writes `offer_accepted` / `offer_declined` for the
+  buyer, with the amount and the listing. In-app only: the decision is also
+  written into the thread as a message, and that message's notification
+  already queues the email.
+- A review writes `review_received` for the rated side, with the stars and the
+  note's preview, linking to `?tab=reviews`. One queued email.
+- A sold-out listing that returns to the market (the dashboard's Restore, or an
+  edit back to `active`) writes `listing_restocked` for every user who saved
+  it, never its owner, once per restock: the row must be newer than the
+  `sold_out_at` read before the restore cleared it. One queued email per
+  saver.
+- A follow still writes nothing, by design.
 
 ### Market-price change notices
 
@@ -1780,6 +1927,10 @@ median, the unit and the direction, and links to the history filtered to that
 day, which is also what makes a repeat run (or a backfill of a day already
 announced) idempotent. An unchanged median writes nothing. `--date` selects
 the trading day; `--dry-run` reports the moved commodities without writing.
+
+A kind with no template of its own (review, restock) renders through
+`notifications/email/event.txt` / `.html`, which shows the row's title, body
+and link, so a new kind needs no template pair of its own.
 
 New messages create one `Notification` per message for the recipient (never
 the sender), plus at most one queued email per conversation per 10 minutes;

@@ -1089,9 +1089,14 @@ class OfferTests(TestCase):
         with self.captureOnCommitCallbacks(execute=True):
             self.client.post(self.respond_url(offer), {"action": "decline"})
 
-        notification = Notification.objects.get(recipient=self.buyer)
-        self.assertEqual(notification.kind, Notification.Kind.MESSAGE)
-        self.assertEqual(notification.conversation, self.conversation)
+        # The decision reaches the buyer twice on purpose: as the thread
+        # message it is written into, and as its own log row with the amount.
+        rows = Notification.objects.filter(recipient=self.buyer)
+        self.assertEqual(rows.count(), 2)
+        message_row = rows.get(kind=Notification.Kind.MESSAGE)
+        self.assertEqual(message_row.conversation, self.conversation)
+        decision_row = rows.get(kind=Notification.Kind.OFFER_DECLINED)
+        self.assertEqual(decision_row.conversation, self.conversation)
         self.assertEqual(
             NotificationDelivery.objects.filter(
                 dedupe_key=f"chat:{self.conversation.pk}"

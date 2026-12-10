@@ -1,8 +1,11 @@
 // Instant marketplace search: a debounced result refresh plus an
 // autocomplete list for the browse page's search box.
 //
+// The filter sheet runs on the same form: its handle pair, its live count and
+// its Clear all are conveniences over fields that already submit.
+//
 // The page still works without this file: the form submits normally and the
-// server renders the same results. This only removes the page reload.
+// server renders the same results.
 
 (function () {
   "use strict";
@@ -13,10 +16,20 @@
   var results = document.getElementById("listing-results");
   var status = document.getElementById("search-status");
   var dialog = document.getElementById("filter-dialog");
-  var openFilters = document.querySelector("[data-open-filters]");
+  // A page may offer more than one way in: the category page has the
+  // location row and the strip's Filter button.
+  var openFilters = document.querySelectorAll("[data-open-filters]");
+  var panel = document.getElementById("search-panel");
 
   if (!form || !input || !suggestions || !results) {
     return;
+  }
+
+  var resultTimer = null;
+  var latestRequest = 0;
+
+  function field(name) {
+    return form.elements.namedItem(name);
   }
 
   // The filters live in a native dialog; the same form submits either way.
@@ -24,12 +37,137 @@
     if (dialog && dialog.open) dialog.close();
   }
 
-  if (dialog) {
-    if (openFilters) {
-      openFilters.addEventListener("click", function () {
-        if (!dialog.open) dialog.showModal();
-      });
+  // --- The filter sheet -------------------------------------------------
+
+  var sheet = {
+    priceMin: dialog && dialog.querySelector("[data-price-min]"),
+    priceMax: dialog && dialog.querySelector("[data-price-max]"),
+    minBox: document.getElementById("filter-min-price"),
+    maxBox: document.getElementById("filter-max-price"),
+    card: dialog && dialog.querySelector("[data-price-card]"),
+    chipMin: dialog && dialog.querySelector("[data-chip-min]"),
+    chipMax: dialog && dialog.querySelector("[data-chip-max]"),
+    clear: dialog && dialog.querySelector("[data-clear-filters]"),
+    countWrap: dialog && dialog.querySelector("[data-filter-count-wrap]"),
+    count: dialog && dialog.querySelector("[data-filter-count]"),
+    total: dialog && dialog.querySelector("[data-result-total]"),
+    location: document.getElementById("filter-location"),
+    locationList: dialog && dialog.querySelector("[data-location-list]"),
+  };
+
+  // A band narrower than the slider's own ends is a real filter; the full
+  // band is not, so a visitor who never touches the price keeps free listings.
+  function bandActive() {
+    if (!sheet.priceMin) return false;
+    return (
+      Number(sheet.priceMin.value) > Number(sheet.priceMin.min) ||
+      Number(sheet.priceMax.value) < Number(sheet.priceMax.max)
+    );
+  }
+
+  function drawBand() {
+    if (!sheet.card || !sheet.priceMin) return;
+    var low = Number(sheet.priceMin.min);
+    var high = Number(sheet.priceMax.max);
+    var span = high - low || 1;
+    var from = ((Number(sheet.priceMin.value) - low) / span) * 100;
+    var to = ((Number(sheet.priceMax.value) - low) / span) * 100;
+
+    // Custom properties through the CSSOM: the CSP blocks inline styles, not
+    // the style object.
+    sheet.card.style.setProperty("--from", Math.min(from, to).toFixed(2) + "%");
+    sheet.card.style.setProperty("--to", Math.max(from, to).toFixed(2) + "%");
+
+    // A chip that would sit on an end chip is noise, so the end carries it.
+    if (sheet.chipMin) {
+      sheet.chipMin.textContent = "₱" + sheet.priceMin.value;
+      sheet.chipMin.hidden = Number(sheet.priceMin.value) <= low;
     }
+    if (sheet.chipMax) {
+      sheet.chipMax.textContent = "₱" + sheet.priceMax.value;
+      sheet.chipMax.hidden = Number(sheet.priceMax.value) >= high;
+    }
+  }
+
+  function syncBoxes() {
+    if (!sheet.minBox || !sheet.priceMin) return;
+    sheet.minBox.value = bandActive() ? sheet.priceMin.value : "";
+    sheet.maxBox.value = bandActive() ? sheet.priceMax.value : "";
+  }
+
+  function boxToHandles() {
+    if (!sheet.priceMin) return;
+    var low = Number(sheet.priceMin.min);
+    var high = Number(sheet.priceMin.max);
+    var min = sheet.minBox.value.trim();
+    var max = sheet.maxBox.value.trim();
+    if (min !== "") {
+      sheet.priceMin.value = String(Math.min(Math.max(Number(min), low), high));
+    }
+    if (max !== "") {
+      sheet.priceMax.value = String(Math.min(Math.max(Number(max), low), high));
+    }
+    if (Number(sheet.priceMin.value) > Number(sheet.priceMax.value)) {
+      var swap = sheet.priceMin.value;
+      sheet.priceMin.value = sheet.priceMax.value;
+      sheet.priceMax.value = swap;
+    }
+    drawBand();
+    updateCount();
+  }
+
+  function activeFilters() {
+    var count = 0;
+    ["category", "condition", "pricing"].forEach(function (name) {
+      var control = field(name);
+      if (control && control.value) count += 1;
+    });
+    var location = field("location");
+    if (location && location.value.trim()) count += 1;
+    if (bandActive()) count += 1;
+    return count;
+  }
+
+  function updateCount() {
+    if (!sheet.count) return;
+    var count = activeFilters();
+    sheet.count.textContent = String(count);
+    if (sheet.countWrap) sheet.countWrap.hidden = count === 0;
+  }
+
+  function updateRowValues() {
+    if (!dialog) return;
+    ["category", "condition", "pricing", "location"].forEach(function (name) {
+      var control = field(name);
+      var target = dialog.querySelector('[data-row-value="' + name + '"]');
+      if (!control || !target) return;
+      var text = control.value.trim();
+      if (control.tagName === "SELECT") {
+        text = control.value ? control.options[control.selectedIndex].text.trim() : "";
+      }
+      target.textContent = text || target.getAttribute("data-empty");
+    });
+  }
+
+  function refreshSheet() {
+    drawBand();
+    syncBoxes();
+    updateRowValues();
+    updateCount();
+  }
+
+  function refreshSoon() {
+    window.clearTimeout(resultTimer);
+    resultTimer = window.setTimeout(refreshResults, 250);
+  }
+
+  if (dialog) {
+    Array.prototype.forEach.call(openFilters, function (button) {
+      button.addEventListener("click", function () {
+        if (!dialog.open) dialog.showModal();
+        refreshSheet();
+      });
+    });
     Array.prototype.forEach.call(
       dialog.querySelectorAll("[data-close-filters]"),
       function (button) {
@@ -40,20 +178,169 @@
     dialog.addEventListener("click", function (event) {
       if (event.target === dialog) closeFilters();
     });
+
+    Array.prototype.forEach.call(dialog.querySelectorAll("select"), function (select) {
+      select.addEventListener("change", function () {
+        refreshSheet();
+        refreshResults();
+      });
+    });
+
+    refreshSheet();
+  }
+
+  if (sheet.priceMin && sheet.priceMax) {
+    sheet.priceMin.addEventListener("input", function () {
+      if (Number(sheet.priceMin.value) > Number(sheet.priceMax.value)) {
+        sheet.priceMin.value = sheet.priceMax.value;
+      }
+      refreshSheet();
+      refreshSoon();
+    });
+    sheet.priceMax.addEventListener("input", function () {
+      if (Number(sheet.priceMax.value) < Number(sheet.priceMin.value)) {
+        sheet.priceMax.value = sheet.priceMin.value;
+      }
+      refreshSheet();
+      refreshSoon();
+    });
+  }
+
+  if (sheet.minBox && sheet.maxBox) {
+    [sheet.minBox, sheet.maxBox].forEach(function (box) {
+      box.addEventListener("input", function () {
+        boxToHandles();
+        refreshSoon();
+      });
+    });
+  }
+
+  if (sheet.clear) {
+    sheet.clear.addEventListener("click", function () {
+      ["category", "condition", "pricing"].forEach(function (name) {
+        var control = field(name);
+        if (control) control.value = "";
+      });
+      var location = field("location");
+      if (location) location.value = "";
+      hidePlaces();
+      if (sheet.priceMin) {
+        sheet.priceMin.value = sheet.priceMin.min;
+        sheet.priceMax.value = sheet.priceMax.max;
+      }
+      refreshSheet();
+      refreshResults();
+    });
+  }
+
+  // --- The location row's place list ------------------------------------
+
+  var placeTimer = null;
+
+  function hidePlaces() {
+    if (!sheet.locationList) return;
+    sheet.locationList.hidden = true;
+    sheet.locationList.innerHTML = "";
+  }
+
+  function fetchPlaces() {
+    if (!sheet.location || !sheet.locationList) return;
+    var query = sheet.location.value.trim();
+    var url = sheet.location.getAttribute("data-suggest-url");
+    if (query.length < 2 || !url) {
+      hidePlaces();
+      return;
+    }
+
+    fetch(url + "?q=" + encodeURIComponent(query), {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    })
+      .then(function (response) {
+        return response.ok ? response.json() : null;
+      })
+      .then(function (payload) {
+        var places = (payload && payload.suggestions) || [];
+        if (!places.length || sheet.location.value.trim() !== query) {
+          hidePlaces();
+          return;
+        }
+        sheet.locationList.innerHTML = "";
+        places.forEach(function (place) {
+          var item = document.createElement("li");
+          var button = document.createElement("button");
+          button.type = "button";
+          button.setAttribute("role", "option");
+          button.className =
+            "flex w-full items-baseline justify-between gap-2 px-3 py-2 text-left text-sm text-ink hover:bg-mist";
+          button.textContent = place.label;
+          if (place.kind) {
+            var kind = document.createElement("span");
+            kind.className = "shrink-0 text-xs text-mute";
+            kind.textContent = place.kind;
+            button.appendChild(kind);
+          }
+          button.addEventListener("click", function () {
+            // The filter matches the place's own name, so the label's parents
+            // do not have to appear in every listing's meet-up text.
+            sheet.location.value = place.name;
+            hidePlaces();
+            refreshSheet();
+            refreshResults();
+          });
+          item.appendChild(button);
+          sheet.locationList.appendChild(item);
+        });
+        sheet.locationList.hidden = false;
+      })
+      .catch(hidePlaces);
+  }
+
+  if (sheet.location) {
+    sheet.location.addEventListener("input", function () {
+      window.clearTimeout(placeTimer);
+      updateRowValues();
+      placeTimer = window.setTimeout(fetchPlaces, 180);
+    });
+    sheet.location.addEventListener("blur", function () {
+      window.setTimeout(hidePlaces, 150);
+    });
+  }
+
+  // --- The saved-search panel -------------------------------------------
+
+  // The saved-search panel sits under the pill. Focus shows it, a typed
+  // character or Escape closes it, and so does a click anywhere else, because
+  // it covers the category strip while it is open.
+  function openPanel() {
+    if (panel) panel.classList.remove("hidden");
+  }
+
+  function closePanel() {
+    if (panel) panel.classList.add("hidden");
+  }
+
+  if (panel) {
+    input.addEventListener("focus", openPanel);
+    document.addEventListener("click", function (event) {
+      if (event.target === input || panel.contains(event.target)) {
+        return;
+      }
+      closePanel();
+    });
   }
 
   var suggestUrl = input.getAttribute("data-suggest-url");
   var options = [];
   var activeIndex = -1;
   var suggestTimer = null;
-  var resultTimer = null;
-  var latestRequest = 0;
 
   function searchUrl() {
     var url = new URL(window.location.href);
     var data = new FormData(form);
     [
       "q",
+      "sort",
       "category",
       "condition",
       "pricing",
@@ -104,6 +391,7 @@
     }
     input.value = option.query;
     hideSuggestions();
+    closePanel();
     refreshResults();
   }
 
@@ -206,10 +494,13 @@
         }
         window.history.replaceState(null, "", url.toString());
 
-        var cards = results.querySelectorAll("article").length;
+        // The true total, every page, so the sheet's button never shows the
+        // 24 cards on this page as the whole answer.
+        var total = results.querySelector("[data-result-count]");
+        var count = total ? Number(total.textContent.trim()) : 0;
+        if (sheet.total) sheet.total.textContent = String(count);
         if (status) {
-          status.textContent =
-            cards === 1 ? "1 listing" : cards + " listings";
+          status.textContent = count === 1 ? "1 listing" : count + " listings";
         }
       })
       .catch(function () {
@@ -220,6 +511,7 @@
   }
 
   input.addEventListener("input", function () {
+    closePanel();
     window.clearTimeout(suggestTimer);
     window.clearTimeout(resultTimer);
 
@@ -247,6 +539,7 @@
       }
     } else if (event.key === "Escape") {
       hideSuggestions();
+      closePanel();
     }
   });
 
@@ -258,6 +551,7 @@
   form.addEventListener("submit", function (event) {
     event.preventDefault();
     hideSuggestions();
+    closePanel();
     closeFilters();
     refreshResults();
   });

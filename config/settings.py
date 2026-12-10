@@ -324,6 +324,9 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    # An htmx request that is sent to login must load the login page, not swap
+    # it into the element that asked.
+    'config.htmx.HtmxRedirectMiddleware',
     # Coarse app-wide cap, after authentication so the identity is the account.
     'config.ratelimit.RequestRateLimitMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',

@@ -3,119 +3,109 @@
 {% block title %}{% translate "Browse produce" %}{% endblock %}
 
 {% block content %}
-  <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 py-8">
-    <h1 class="text-h3 font-semibold text-ink">{% translate "Browse produce" %}</h1>
+  <main id="main" tabindex="-1" class="mx-auto max-w-6xl px-4 pb-10 pt-4 sm:pt-6">
+    {# The frame has no visible heading; the page still needs one for reading order. #}
+    <h1 class="sr-only">{% translate "Browse produce" %}</h1>
 
     {% comment %}
-      One GET form holds both the search box and the filter dialog, so the
-      page works without JavaScript and the script reads every field from it.
-      The dialog stays open on a normal submit; the script closes it.
+      One GET form holds the search pill and the filter dialog, so the page
+      works without JavaScript and the script reads every field from it. The
+      dialog stays open on a normal submit; the script closes it.
     {% endcomment %}
-    <form id="browse-filters" method="get" action="{% url 'listings' %}" role="search"
-          class="mt-5 rounded-2xl border border-mist bg-paper p-3 shadow-sm sm:p-4">
-      <div class="flex flex-wrap items-center gap-2">
-        <div class="relative min-w-0 flex-1">
-          <label for="search-input" class="sr-only">{% translate "Search produce" %}</label>
-          <input id="search-input" name="q" type="search" value="{{ query }}"
-                 data-suggest-url="{% url 'listing_suggestions' %}"
-                 autocomplete="off" role="combobox" aria-autocomplete="list"
-                 aria-expanded="false" aria-controls="search-suggestions"
-                 placeholder="{% translate 'Tomatoes, okra, a farm…' %}"
-                 class="w-full rounded-xl border border-mist bg-paper px-3.5 py-2.5 text-sm text-ink placeholder:text-mute focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
-          <ul id="search-suggestions" role="listbox" aria-label="{% translate 'Search suggestions' %}"
-              class="absolute z-20 mt-1 hidden max-h-72 w-full overflow-y-auto rounded-xl border border-mist bg-paper py-1 shadow-lg"></ul>
-        </div>
-        <button type="submit"
-                class="rounded-xl bg-leaf-solid px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-leaf-solid-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf-solid">
-          {% translate "Search" %}
-        </button>
-        <button type="button" data-open-filters aria-haspopup="dialog" aria-controls="filter-dialog"
-                class="rounded-xl border border-mist px-4 py-2.5 text-sm font-semibold text-ink transition hover:border-leaf hover:text-leaf-deep focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
-          {% if has_filters %}{% translate "Filters · on" %}{% else %}{% translate "Filters" %}{% endif %}
-        </button>
+    <form id="browse-filters" method="get" action="{% url 'listings' %}" role="search" class="relative">
+      <div class="flex items-center gap-2 rounded-full bg-mist px-4 py-3 focus-within:ring-2 focus-within:ring-leaf/40">
+        <svg aria-hidden="true" class="h-5 w-5 shrink-0 text-mute-strong" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <circle cx="11" cy="11" r="7"/>
+          <path d="m20 20-3.5-3.5"/>
+        </svg>
+        <label for="search-input" class="sr-only">{% translate "Search produce" %}</label>
+        <input id="search-input" name="q" type="search" value="{{ query }}"
+               data-suggest-url="{% url 'listing_suggestions' %}"
+               autocomplete="off" role="combobox" aria-autocomplete="list"
+               aria-expanded="false" aria-controls="search-suggestions"
+               placeholder="{% translate 'Search Products' %}"
+               class="w-full bg-transparent text-sm text-ink placeholder:text-mute-strong focus:outline-none [&::-webkit-search-cancel-button]:appearance-none">
       </div>
-      <p id="search-status" class="mt-2 text-xs text-mute" role="status" aria-live="polite"></p>
+      <input type="hidden" name="sort" value="{{ selected_sort }}">
 
-      <dialog id="filter-dialog" aria-labelledby="filter-title"
-              class="w-full max-w-md rounded-2xl border border-mist bg-paper p-0 text-ink backdrop:bg-ink/40">
-        <div class="p-4 sm:p-5">
-          <div class="flex items-start justify-between gap-3">
-            <h2 id="filter-title" class="text-h6 font-semibold text-ink">{% translate "Filters" %}</h2>
-            <button type="button" data-close-filters
-                    class="rounded-lg px-2 py-1 text-sm text-mute transition hover:bg-mist hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
-              {% translate "Close" %}
-            </button>
-          </div>
+      {% include 'listings/_search_panel.html' %}
 
-          <div class="mt-4 space-y-3">
-            <div>
-              <label for="filter-category" class="mb-1 block text-sm font-medium text-ink">{% translate "Category" %}</label>
-              <select id="filter-category" name="category"
-                      class="w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
-                <option value="">{% translate "All categories" %}</option>
-                {% for category in categories %}
-                  <option value="{{ category.slug }}"{% if category.slug == selected_category %} selected{% endif %}>{{ category.name }}</option>
-                {% endfor %}
-              </select>
-            </div>
+      <ul id="search-suggestions" role="listbox" aria-label="{% translate 'Search suggestions' %}"
+          class="absolute inset-x-0 top-full z-30 mt-2 hidden max-h-72 overflow-y-auto rounded-2xl border border-mist bg-paper py-1 shadow-lg"></ul>
 
-            <div>
-              <label for="filter-condition" class="mb-1 block text-sm font-medium text-ink">{% translate "Condition" %}</label>
-              <select id="filter-condition" name="condition"
-                      class="w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
-                <option value="">{% translate "Any condition" %}</option>
-                {% for value, label in conditions %}
-                  <option value="{{ value }}"{% if value == selected_condition %} selected{% endif %}>{{ label }}</option>
-                {% endfor %}
-              </select>
-            </div>
-
-            <div>
-              <label for="filter-pricing" class="mb-1 block text-sm font-medium text-ink">{% translate "Price" %}</label>
-              <select id="filter-pricing" name="pricing"
-                      class="w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
-                <option value="">{% translate "Free or paid" %}</option>
-                {% for value, label in pricing_options %}
-                  <option value="{{ value }}"{% if value == selected_pricing %} selected{% endif %}>{{ label }}</option>
-                {% endfor %}
-              </select>
-            </div>
-
-            <div>
-              <label for="filter-location" class="mb-1 block text-sm font-medium text-ink">{% translate "Meet-up place" %}</label>
-              <input id="filter-location" name="location" type="text" value="{{ selected_location }}"
-                     placeholder="{% translate 'Barangay or market' %}"
-                     class="w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink placeholder:text-mute focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
-            </div>
-
-            <div class="grid grid-cols-2 gap-2">
-              <div>
-                <label for="filter-min-price" class="mb-1 block text-sm font-medium text-ink">{% translate "Lowest ₱" %}</label>
-                <input id="filter-min-price" name="min_price" type="number" min="0" step="0.01" inputmode="decimal"
-                       value="{{ min_price|default_if_none:'' }}"
-                       class="w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
-              </div>
-              <div>
-                <label for="filter-max-price" class="mb-1 block text-sm font-medium text-ink">{% translate "Highest ₱" %}</label>
-                <input id="filter-max-price" name="max_price" type="number" min="0" step="0.01" inputmode="decimal"
-                       value="{{ max_price|default_if_none:'' }}"
-                       class="w-full rounded-xl border border-mist bg-paper px-3 py-2 text-sm text-ink focus:border-leaf focus:outline-none focus:ring-2 focus:ring-leaf/40">
-              </div>
-            </div>
-          </div>
-
-          <div class="mt-5 flex items-center justify-between gap-2 border-t border-mist pt-4">
-            <a href="{% url 'listings' %}" class="text-sm font-medium text-leaf-deep underline underline-offset-2 hover:text-leaf">
-              {% translate "Clear all" %}
-            </a>
-            <button type="submit"
-                    class="rounded-xl bg-leaf-solid px-4 py-2 text-sm font-semibold text-white transition hover:bg-leaf-solid-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf-solid">
-              {% translate "Show results" %}
-            </button>
-          </div>
-        </div>
+      <dialog id="filter-dialog" aria-labelledby="filter-title" class="filter-sheet">
+        {% include 'listings/_filter_sheet.html' %}
       </dialog>
     </form>
+
+    {% include 'listings/_category_strip.html' %}
+
+    {% comment %}
+      The market banner: the marketplace's own green, with one real produce
+      photograph behind it and a green veil that keeps the white text at
+      contrast. A clone without category photos gets the plain green card.
+    {% endcomment %}
+    <section class="relative mt-6 overflow-hidden rounded-3xl bg-leaf-solid" aria-labelledby="market-stats-title">
+      {% if banner_photo %}
+        <img src="{{ banner_photo }}" alt="" loading="lazy"
+             class="absolute inset-0 h-full w-full object-cover opacity-25">
+        <div aria-hidden="true" class="absolute inset-0 bg-gradient-to-r from-leaf-solid via-leaf-solid/85 to-leaf-solid/40"></div>
+      {% endif %}
+      <div class="relative px-5 py-6">
+        <p class="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-white/80">
+          <svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 21V9"/>
+            <path d="M12 13c0-3 2.5-5.5 6-5.5 0 3.5-2.5 5.5-6 5.5Z"/>
+            <path d="M12 17c0-2.5-2-4.5-5-4.5 0 2.8 2 4.5 5 4.5Z"/>
+          </svg>
+          {% translate "Marketplace today" %}
+        </p>
+        <h2 id="market-stats-title" class="mt-1.5 text-h6 font-semibold text-white">
+          {% translate "Fresh produce from local farms" %}
+        </h2>
+        <dl class="mt-4 grid grid-cols-3 divide-x divide-white/20 text-center">
+          <div>
+            <dd class="text-2xl font-semibold leading-tight text-white">{{ stats.listings }}</dd>
+            <dt class="mt-0.5 text-[11px] uppercase tracking-wide text-white/80">{% translate "Listings" %}</dt>
+          </div>
+          <div>
+            <dd class="text-2xl font-semibold leading-tight text-white">{{ stats.farmers }}</dd>
+            <dt class="mt-0.5 text-[11px] uppercase tracking-wide text-white/80">{% translate "Farmers" %}</dt>
+          </div>
+          <div>
+            <dd class="text-2xl font-semibold leading-tight text-white">{{ stats.categories }}</dd>
+            <dt class="mt-0.5 text-[11px] uppercase tracking-wide text-white/80">{% translate "Categories" %}</dt>
+          </div>
+        </dl>
+      </div>
+    </section>
+
+    <div class="mt-5 flex items-end gap-2 border-b border-mist">
+      <nav class="min-w-0 flex-1" aria-label="{% translate 'Sort listings' %}">
+        <ul class="flex gap-5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+          {% for value, label in sort_options %}
+            <li class="shrink-0">
+              {% if value == selected_sort %}
+                <span aria-current="page"
+                      class="block whitespace-nowrap border-b-2 border-leaf pb-2 text-sm font-semibold text-ink">{{ label }}</span>
+              {% else %}
+                <a href="{% querystring sort=value page=None %}"
+                   class="block whitespace-nowrap border-b-2 border-transparent pb-2 text-sm text-ink/70 hover:text-ink">{{ label }}</a>
+              {% endif %}
+            </li>
+          {% endfor %}
+        </ul>
+      </nav>
+      <button type="button" data-open-filters aria-haspopup="dialog" aria-controls="filter-dialog"
+              class="mb-1.5 inline-flex shrink-0 items-center gap-1.5 rounded-full border border-mist px-3 py-1.5 text-xs font-semibold text-ink transition hover:border-leaf focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-leaf">
+        <svg aria-hidden="true" class="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M4 6h16M7 12h10M10 18h4"/>
+        </svg>
+        {% translate "Filters" %}
+      </button>
+    </div>
+
+    <p id="search-status" class="mt-2 text-xs text-mute" role="status" aria-live="polite"></p>
 
     <div id="listing-results">
       {% include 'listings/_results.html' %}

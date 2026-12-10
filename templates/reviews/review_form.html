@@ -4,9 +4,9 @@
 
 {% block content %}
   <main id="main" tabindex="-1" class="mx-auto max-w-xl px-4 py-8">
-    <a href="{% url 'chat_thread' conversation.public_id %}" class="text-sm text-leaf-deep underline hover:text-leaf">
-      ← Back to messages
-    </a>
+    {% url 'chat_thread' conversation.public_id as back_url %}
+    {% translate "Back to messages" as back_label %}
+    {% include 'partials/back_link.html' %}
 
     <h1 class="mt-4 text-h3 font-semibold text-ink">How was your deal?</h1>
     <p class="mt-1 text-sm text-mute">

@@ -1,0 +1,33 @@
+{% load i18n %}
+{% comment %}
+  The landing page's saved-search panel: what the Figma frame calls "Saved /
+  Past query". It opens when the search pill gets focus and closes on Escape,
+  an outside click, or the first typed character (the suggestions take over).
+
+  Context: `saved_search_chips`, a list of dicts with `label`, `count` and
+  `url`. The panel is not rendered at all when the visitor has none, so an
+  anonymous visitor and a new account get no empty box.
+{% endcomment %}
+{% if saved_search_chips %}
+  <div id="search-panel" data-search-panel
+       class="absolute inset-x-0 top-full z-30 mt-2 hidden rounded-2xl border border-mist bg-paper p-4 shadow-lg">
+    <div class="flex items-center justify-between gap-3">
+      <p class="text-sm font-semibold text-ink">{% translate "Saved searches" %}</p>
+      <a href="{% url 'saved_searches' %}"
+         class="text-sm font-medium text-leaf-deep underline underline-offset-2 hover:text-leaf">
+        {% translate "Manage" %}
+      </a>
+    </div>
+    <ul class="mt-3 flex flex-wrap gap-2">
+      {% for chip in saved_search_chips %}
+        <li>
+          <a href="{{ chip.url }}"
+             class="inline-flex items-center gap-2 rounded-full border border-ink/25 px-3 py-1.5 text-sm text-ink transition hover:border-leaf hover:text-leaf-deep">
+            <span class="max-w-[12rem] truncate">{{ chip.label }}</span>
+            <span class="rounded-full bg-red-600 px-1.5 text-[11px] font-semibold leading-4 text-white">{{ chip.count }}</span>
+          </a>
+        </li>
+      {% endfor %}
+    </ul>
+  </div>
+{% endif %}

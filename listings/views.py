@@ -1,6 +1,6 @@
 import math
 from datetime import timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, InvalidOperation
 from functools import wraps
 from urllib.parse import urlencode
 
@@ -14,7 +14,10 @@ from django.db.models import (
     BooleanField,
     Count,
     Exists,
+    F,
     IntegerField,
+    Max,
+    Min,
     OuterRef,
     Q,
     Subquery,
@@ -26,12 +29,16 @@ from django.shortcuts import get_object_or_404, redirect, render, resolve_url
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.utils.translation import gettext_lazy as _
 from django.views.decorators.http import require_http_methods, require_POST
 
 from accounts.locations import capture_barangay
 from accounts.models import Follow, Profile, User
 from config.throttling import allow as allow_request, client_address
-from notifications.services import notify_saved_search_matches
+from notifications.services import (
+    notify_listing_restocked,
+    notify_saved_search_matches,
+)
 from pricing.services import MIN_SAMPLE, latest_reference
 
 from . import locations as places
@@ -54,8 +61,28 @@ SUGGESTION_LIMIT = 8
 # nothing. Growing past this needs a trigram index, not a bigger window.
 FUZZY_CANDIDATE_LIMIT = 1000
 SEARCH_BANNER_COUNT = 3
+# The landing page's tabs. Each one is a real order or filter, so a tab is a
+# plain link and works with no JavaScript.
+SORT_NEWEST = "newest"
+SORT_PRICE = "price"
+SORT_FREE = "free"
+SORT_FOLLOWING = "following"
+SORT_VALUES = (SORT_NEWEST, SORT_PRICE, SORT_FREE, SORT_FOLLOWING)
+SORT_OPTIONS = (
+    (SORT_NEWEST, _("Newest")),
+    (SORT_PRICE, _("Lowest price")),
+    (SORT_FREE, _("Free first")),
+    (SORT_FOLLOWING, _("Followed farmers")),
+)
+# Saved searches the landing page's panel lists before its "Manage" link.
+SEARCH_PANEL_SAVED_SEARCHES = 3
+# Parent categories in the landing page's sideways strip.
+CATEGORY_STRIP_LIMIT = 12
 LOCATION_QUERY_MAX_LENGTH = 100
 LOCATION_MIN_QUERY_LENGTH = 2
+# The price card's handle step: this many stops from the cheapest asking
+# price to the dearest, so both handles always sit on a price a farmer typed.
+PRICE_STEPS = 20
 MARKET_QUERY_MAX_LENGTH = 255
 # Nearby markets are straight-line distances from the typed location. The
 # first radius covers a municipality; when a rural location has nothing mapped
@@ -260,14 +287,69 @@ def search_banners(tokens, categories):
     return [category for _, _, category in scored[:SEARCH_BANNER_COUNT]]
 
 
-def listings_view(request):
-    """Public marketplace with portable ORM search and basic filters."""
+def saved_search_params(search):
+    """The browse query parameters of one saved search."""
 
-    categories = list(Category.objects.all())
-    listings = browse_listings()
-    listings = with_is_liked(with_likes_total(listings), request.user)
-    listings = with_follow_boost(listings, request.user)
+    params = {}
+    if search.query:
+        params["q"] = search.query
+    if search.category_id:
+        params["category"] = search.category.slug
+    if search.condition:
+        params["condition"] = search.condition
+    if search.pricing:
+        params["pricing"] = search.pricing
+    if search.location:
+        params["location"] = search.location
+    if search.min_price is not None:
+        params["min_price"] = f"{search.min_price:.2f}"
+    if search.max_price is not None:
+        params["max_price"] = f"{search.max_price:.2f}"
+    return params
 
+
+def saved_search_url(search):
+    """The landing page chip's link: the marketplace, already filtered."""
+
+    params = saved_search_params(search)
+    base = reverse("listings")
+    return f"{base}?{urlencode(params)}" if params else base
+
+
+def price_range(low, high):
+    """The price card's ends, its handle step and its five scale labels.
+
+    The ends are whole peso steps, which keeps both handles on a price a farmer
+    typed, and the labels are the four quarters between them.
+    """
+
+    span = high - low
+    step = max(
+        Decimal("1"),
+        (span / PRICE_STEPS).quantize(Decimal("1"), rounding=ROUND_CEILING),
+    )
+    start = (low / step).to_integral_value(rounding=ROUND_FLOOR) * step
+    end = start + step * PRICE_STEPS
+    scale = [
+        (start + (end - start) * Decimal(quarter) / Decimal(4)).quantize(
+            Decimal("1")
+        )
+        for quarter in range(5)
+    ]
+    return {"low": start, "high": end, "step": step}, scale
+
+
+def browse_filters(request, listings, categories):
+    """Filter and order one listing queryset from the browse query string.
+
+    The marketplace and a category page call this one function, so the
+    two can never disagree about what a filter means. The category
+    parameter is not read here: browse applies it before the call, and a
+    category page never leaves its category. Returns
+    ``(listings, selections)``.
+    """
+
+    base = listings
     query = (request.GET.get("q") or "").strip()[:SEARCH_QUERY_MAX_LENGTH]
     tokens = fuzzy.tokenize(query)
     fuzzy_applied = False
@@ -292,18 +374,10 @@ def listings_view(request):
         if not listings.exists() and search_allowed(request, "search-fuzzy"):
             matched_ids = fuzzy_listing_ids(tokens)
             if matched_ids:
-                listings = browse_listings().filter(pk__in=matched_ids)
-                listings = with_is_liked(with_likes_total(listings), request.user)
-                listings = with_follow_boost(listings, request.user)
+                # Rebuild from the caller's own queryset, so a typo corrected
+                # on a category page stays inside that category.
+                listings = base.filter(pk__in=matched_ids)
                 fuzzy_applied = True
-
-    category_slug = (request.GET.get("category") or "").strip()
-    # An unknown slug is ignored, like an unknown condition, and the dropdown
-    # falls back to "All categories".
-    if category_slug not in {category.slug for category in categories}:
-        category_slug = ""
-    if category_slug:
-        listings = listings.filter(category__slug=category_slug)
 
     condition = (request.GET.get("condition") or "").strip()
     if condition not in Listing.Condition.values:
@@ -332,6 +406,16 @@ def listings_view(request):
             match |= Q(meetup_location__icontains=place.name)
         listings = listings.filter(match)
 
+    # The price card's ends are measured on the matches so far, before the band
+    # itself, so its labels do not change while a handle moves.
+    ends = listings.filter(price__isnull=False).aggregate(
+        low=Min("price"), high=Max("price")
+    )
+    price_bounds = None
+    price_scale = []
+    if ends["low"] is not None:
+        price_bounds, price_scale = price_range(ends["low"], ends["high"])
+
     # A price range never matches a free listing, whose price is NULL.
     min_price = parse_price(request.GET.get("min_price"))
     max_price = parse_price(request.GET.get("max_price"))
@@ -340,8 +424,139 @@ def listings_view(request):
     if max_price is not None:
         listings = listings.filter(price__lte=max_price)
 
+    # The tab strip. An unknown value, and "followed farmers" for a visitor
+    # with no account, fall back to today's newest-first order.
+    sort = (request.GET.get("sort") or "").strip()
+    if sort not in SORT_VALUES:
+        sort = SORT_NEWEST
+    if sort == SORT_FOLLOWING and not request.user.is_authenticated:
+        sort = SORT_NEWEST
+    if sort == SORT_FOLLOWING:
+        listings = listings.filter(
+            farmer__in=Follow.objects.filter(follower=request.user).values(
+                "farmer"
+            )
+        )
+    elif sort == SORT_PRICE:
+        # Free listings hold no price, so a price order puts them last.
+        listings = listings.order_by(
+            F("price").asc(nulls_last=True),
+            "-created_at",
+            "-id",
+        )
+    elif sort == SORT_FREE:
+        listings = listings.order_by("-is_free", "-created_at", "-id")
+
+    return listings, {
+        "query": query,
+        "tokens": tokens,
+        "fuzzy_applied": fuzzy_applied,
+        "selected_condition": condition,
+        "selected_pricing": pricing,
+        "selected_location": location_query,
+        "min_price": min_price,
+        "max_price": max_price,
+        "price_bounds": price_bounds,
+        "price_scale": price_scale,
+        "selected_sort": sort,
+        "condition_label": dict(Listing.Condition.choices).get(
+            condition, _("Any")
+        ),
+        "pricing_label": {"free": _("Free"), "paid": _("Paid")}.get(
+            pricing, _("Any")
+        ),
+        # The search text is not one of the sheet's five filters, and the
+        # category is the caller's own parameter.
+        "filter_count": sum(
+            bool(value)
+            for value in (
+                condition,
+                pricing,
+                location_query,
+                min_price is not None or max_price is not None,
+            )
+        ),
+        "has_filters": bool(
+            query
+            or condition
+            or pricing
+            or location_query
+            or min_price is not None
+            or max_price is not None
+        ),
+    }
+
+
+def listings_view(request):
+    """Landing page and public marketplace: search, tabs, filters, grid."""
+
+    categories = list(Category.objects.all())
+    listings = browse_listings()
+    listings = with_is_liked(with_likes_total(listings), request.user)
+    listings = with_follow_boost(listings, request.user)
+
+    category_slug = (request.GET.get("category") or "").strip()
+    if category_slug not in {category.slug for category in categories}:
+        category_slug = ""
+    if category_slug:
+        listings = listings.filter(category__slug=category_slug)
+
+    listings, selections = browse_filters(request, listings, categories)
     page_obj = Paginator(listings, LISTINGS_PER_PAGE).get_page(
         request.GET.get("page")
+    )
+
+    # The banner counts the whole market, not the filtered page: it is the
+    # marketplace's size, and it must not change when a visitor types.
+    public_listings = Listing.objects.public()
+    stats = {
+        "listings": public_listings.count(),
+        "farmers": public_listings.values("farmer").distinct().count(),
+        # Parent categories, the same groups the strip shows, so the banner
+        # and the row above it describe the same catalogue.
+        "categories": sum(
+            1 for category in categories if category.parent_id is None
+        ),
+    }
+
+    # The search panel: this visitor's saved searches, each with how many
+    # public listings match it today.
+    saved_search_chips = []
+    if request.user.is_authenticated:
+        saved_searches = (
+            SavedSearch.objects.filter(user=request.user)
+            .select_related("category")
+            .order_by("-created_at", "-id")[:SEARCH_PANEL_SAVED_SEARCHES]
+        )
+        for search in saved_searches:
+            saved_search_chips.append(
+                {
+                    "id": search.pk,
+                    "label": search.label,
+                    "count": search.public_matches().count(),
+                    "url": saved_search_url(search),
+                }
+            )
+
+    # "Followed farmers" only means something to a signed-in visitor.
+    sort_options = [
+        option
+        for option in SORT_OPTIONS
+        if option[0] != SORT_FOLLOWING or request.user.is_authenticated
+    ]
+
+    category_tiles = [
+        category for category in categories if category.parent_id is None
+    ][:CATEGORY_STRIP_LIMIT]
+    # The market banner's photograph: the first parent category that has one.
+    # A clone with no photos keeps the plain green card.
+    banner_photo = next(
+        (
+            category.icon.url
+            for category in category_tiles
+            if category.icon
+        ),
+        "",
     )
 
     # The browse page fetches this same view with a fragment header while the
@@ -361,11 +576,8 @@ def listings_view(request):
             "categories": categories,
             "conditions": Listing.Condition.choices,
             "pricing_options": (("free", "Free"), ("paid", "Paid")),
-            "query": query,
+            **selections,
             "selected_category": category_slug,
-            "selected_condition": condition,
-            "selected_pricing": pricing,
-            "selected_location": location_query,
             "selected_category_pk": next(
                 (
                     category.pk
@@ -374,19 +586,28 @@ def listings_view(request):
                 ),
                 None,
             ),
-            "min_price": min_price,
-            "max_price": max_price,
-            "has_filters": bool(
-                query
-                or category_slug
-                or condition
-                or pricing
-                or location_query
-                or min_price is not None
-                or max_price is not None
+            # The sheet's rows show their current answer, and the footer counts
+            # the five filters (the search text is not one of them). Browse
+            # owns the category, so it counts as one more filter here.
+            "category_label": next(
+                (
+                    category.name
+                    for category in categories
+                    if category.slug == category_slug
+                ),
+                _("All"),
             ),
-            "category_banners": search_banners(tokens, categories),
-            "fuzzy_applied": fuzzy_applied,
+            "filter_count": selections["filter_count"]
+            + (1 if category_slug else 0),
+            "has_filters": selections["has_filters"] or bool(category_slug),
+            "category_banners": search_banners(
+                selections["tokens"], categories
+            ),
+            "category_tiles": category_tiles,
+            "banner_photo": banner_photo,
+            "stats": stats,
+            "sort_options": sort_options,
+            "saved_search_chips": saved_search_chips,
         },
     )
 
@@ -488,16 +709,17 @@ def listing_suggestions(request):
     )
 
 
-@login_required
 @require_http_methods(["GET"])
 def location_suggestions(request):
-    """JSON place suggestions for the listing form's Location field.
+    """JSON place suggestions for a location field.
 
     Searches the PSA PSGC list (``listings/locations.py``) rather than a
     public geocoder: those carry cities but not barangays -- Lucena's Market
     View is missing from OpenStreetMap entirely -- and Nominatim's usage
-    policy forbids autocomplete. Login-gated because only a signed-in farmer
-    reaches the form, so this can never become an open proxy.
+    policy forbids autocomplete. The listing form and the browse filter both
+    reach it, so anonymous visitors are served too; the per-visitor throttle,
+    the two-character floor and the result cap keep it from becoming an open
+    proxy.
     """
 
     query = (request.GET.get("q") or "").strip()[:LOCATION_QUERY_MAX_LENGTH]
@@ -664,6 +886,9 @@ def category_detail(request, public_id, slug=None):
     URL instead of 404ing, so an edited category name never breaks a link. A
     parent category rolls up its subcategories; a subcategory shows only its
     own listings. Only public listings are counted, matching browse.
+
+    The page carries its own search, filters and sort, which stay inside the
+    category: a shopper never loses the category by narrowing it.
     """
 
     category = (
@@ -690,27 +915,120 @@ def category_detail(request, public_id, slug=None):
     else:
         category_ids = [category.pk]
 
-    listings = (
-        Listing.objects.public()
-        .filter(category_id__in=category_ids)
-        .select_related("category", "farmer__profile")
-        .prefetch_related("images")
-        .order_by("-created_at", "-id")
-    )
+    listings = browse_listings().filter(category_id__in=category_ids)
     listings = with_is_liked(with_likes_total(listings), request.user)
+    listings = with_follow_boost(listings, request.user)
+
+    categories = list(Category.objects.all())
+    listings, selections = browse_filters(request, listings, categories)
     page_obj = Paginator(listings, LISTINGS_PER_PAGE).get_page(
         request.GET.get("page")
     )
 
+    # Every link on the strip and in the Category menu carries the filters the
+    # shopper already set, so a move to a neighbouring category keeps them.
+    carry = request.GET.copy()
+    carry.pop("page", None)
+    carry.pop("category", None)
+    carry_query = carry.urlencode()
+
+    def category_url(target):
+        url = reverse("category_detail", args=[target.public_id, target.slug])
+        return f"{url}?{carry_query}" if carry_query else url
+
+    if category.parent_id is None:
+        all_tile = {
+            "label": _("All %(name)s") % {"name": category.name},
+            "url": category_url(category),
+            "current": True,
+        }
+        children = category.children.all().order_by("name")
+        tiles = [
+            {"category": child, "url": category_url(child), "current": False}
+            for child in children
+        ]
+    else:
+        parent = category.parent
+        all_tile = {
+            "label": _("All %(name)s") % {"name": parent.name},
+            "url": category_url(parent),
+            "current": False,
+        }
+        # The page itself comes first, marked as current, so the row opens on
+        # where the shopper is; its siblings follow in name order.
+        tiles = [
+            {
+                "category": category,
+                "url": category_url(category),
+                "current": True,
+            }
+        ] + [
+            {
+                "category": child,
+                "url": category_url(child),
+                "current": False,
+            }
+            for child in parent.children.all().order_by("name")
+            if child.pk != category.pk
+        ]
+
+    # The Category menu lists the parent categories, the same groups the
+    # landing strip shows. Moving to one keeps the filters already set.
+    menu_categories = [
+        {
+            "category": parent,
+            "url": category_url(parent),
+            "current": parent.pk == (category.parent_id or category.pk),
+        }
+        for parent in categories
+        if parent.parent_id is None
+    ]
+
+    # "Followed farmers" only means something to a signed-in visitor.
+    sort_options = [
+        option
+        for option in SORT_OPTIONS
+        if option[0] != SORT_FOLLOWING or request.user.is_authenticated
+    ]
+    selected_sort_label = dict(SORT_OPTIONS).get(
+        selections["selected_sort"], SORT_OPTIONS[0][1]
+    )
+
+    # The page fetches itself with this header while the visitor types, so
+    # only the results block is swapped.
+    template = (
+        "listings/_results.html"
+        if request.headers.get("X-Listings-Fragment") == "1"
+        else "listings/category_detail.html"
+    )
+
     return render(
         request,
-        "listings/category_detail.html",
+        template,
         {
+            **selections,
             "category": category,
             # Every product, not just this page, and zero stays visible.
             "product_count": page_obj.paginator.count,
             "page_obj": page_obj,
             "listings": page_obj.object_list,
+            "categories": categories,
+            "conditions": Listing.Condition.choices,
+            "pricing_options": (("free", "Free"), ("paid", "Paid")),
+            "sort_options": sort_options,
+            "selected_sort_label": selected_sort_label,
+            "menu_categories": menu_categories,
+            # The sheet's own category row is hidden here: the strip and the
+            # Category menu change category, and a select would submit this
+            # page with a slug it does not read.
+            "hide_category_row": True,
+            # The results block's saved-search button saves the category too.
+            "selected_category": category.slug,
+            "selected_category_pk": category.pk,
+            "category_label": category.name,
+            "category_banners": [],
+            "strip_all": all_tile,
+            "strip_tiles": tiles,
         },
     )
 
@@ -997,9 +1315,13 @@ def listing_update(request, public_id):
         # against the locked row so concurrent edits cannot both remove one.
         form = ListingForm(request.POST, request.FILES, instance=listing)
         saved = False
+        was_sold_out = False
+        restocked_since = None
         if form.is_valid():
             with transaction.atomic():
                 locked = Listing.objects.select_for_update().get(pk=listing.pk)
+                was_sold_out = locked.status == Listing.Status.SOLD_OUT
+                restocked_since = locked.sold_out_at or locked.updated_at
                 error = photo_total_error(
                     locked.images.count(),
                     form.cleaned_data,
@@ -1017,6 +1339,10 @@ def listing_update(request, public_id):
 
         if saved:
             notify_saved_search_matches(listing.pk)
+            # A sold-out listing edited straight back to active is a restock
+            # too, and the savers hear about it the same way.
+            if was_sold_out and listing.status == Listing.Status.ACTIVE:
+                notify_listing_restocked(listing.pk, since=restocked_since)
             messages.success(request, "Your listing has been updated.")
             return redirect("my_listings")
 
@@ -1097,8 +1423,12 @@ def listing_status(request, public_id):
                 "on the market.",
             )
             return redirect("my_listings")
+        # The restore clears ``sold_out_at``, so the moment it sold out is
+        # read first; the restock notice uses it to stay one per restock.
+        sold_out_at = listing.sold_out_at or listing.updated_at
         Listing.objects.filter(pk=listing.pk).mark_active(stock)
         listing.refresh_from_db(fields=["stock_quantity"])
+        notify_listing_restocked(listing.pk, since=sold_out_at)
         notify_saved_search_matches(listing.pk)
         stock = listing.stock_quantity.normalize()
         messages.success(

@@ -3,19 +3,40 @@
 {% block title %}{% translate "Messages" %}{% endblock %}
 
 {% block content %}
-  <main id="main" tabindex="-1" class="mx-auto max-w-3xl px-4 py-8">
-    <h1 class="text-h3 font-semibold text-ink">{% translate "Messages" %}</h1>
+  <main id="main" tabindex="-1" class="mx-auto max-w-2xl px-4 py-6">
+    <header class="pb-4">
+      <h1 class="text-h4 font-semibold text-ink">{% translate "Inbox" %}</h1>
+      <p class="mt-0.5 text-sm text-mute">
+        {% if unread_chats %}
+          {% blocktranslate count count=unread_chats %}{{ count }} unread chat{% plural %}{{ count }} unread chats{% endblocktranslate %}
+        {% else %}
+          {% translate "No unread chats" %}
+        {% endif %}
+      </p>
+    </header>
 
     {% if conversations %}
-      <ul class="mt-6 space-y-3">
+      <ul class="divide-y divide-mist border-y border-mist">
         {% for c in conversations %}
           <li>
             <a href="{% url 'chat_thread' c.public_id %}"
-               class="flex items-center justify-between gap-4 rounded-2xl border border-mist bg-paper px-4 py-3 shadow-sm transition hover:border-leaf/40">
-              <span class="min-w-0">
-                <span class="block truncate text-sm font-semibold text-ink">{{ c.listing_title }}</span>
-                <span class="mt-0.5 block truncate text-xs text-mute">
-                  {{ c.other.profile.public_name }}
+               class="flex gap-3 py-3.5 transition hover:bg-mist/40 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-leaf">
+              <span class="shrink-0 pt-0.5">
+                {% include 'partials/avatar.html' with avatar_user=c.other avatar_class='h-12 w-12' %}
+              </span>
+
+              <span class="min-w-0 flex-1">
+                <span class="block truncate text-xs text-mute-strong">{{ c.other.profile.public_name }}</span>
+                <span class="mt-0.5 block truncate text-sm font-semibold text-ink">{{ c.listing_title }}</span>
+                <span class="mt-0.5 flex items-center gap-2">
+                  <span class="min-w-0 flex-1 truncate text-sm text-mute">
+                    {% if c.last_body %}{{ c.last_body|truncatechars:70 }}{% else %}{% translate "No messages yet" %}{% endif %}
+                  </span>
+                  {% if c.unread %}
+                    <span class="shrink-0 rounded-full bg-leaf-solid px-2 py-0.5 text-[11px] font-semibold text-white">
+                      {% blocktranslate count count=c.unread %}{{ count }} new{% plural %}{{ count }} new{% endblocktranslate %}
+                    </span>
+                  {% endif %}
                 </span>
                 {% if c.listing and c.listing.bulk_order %}
                   <span class="mt-1 inline-flex rounded-full bg-restock px-2 py-0.5 text-[11px] font-semibold text-ink"
@@ -24,11 +45,31 @@
                   </span>
                 {% endif %}
               </span>
-              {% if c.unread %}
-                <span class="shrink-0 rounded-full bg-leaf-solid px-2.5 py-0.5 text-xs font-semibold text-white">
-                  {% blocktranslate count count=c.unread %}{{ count }} new{% plural %}{{ count }} new{% endblocktranslate %}
-                </span>
-              {% endif %}
+
+              <span class="flex shrink-0 flex-col items-end gap-1">
+                <span class="text-[11px] text-mute">{{ c.last_at|default:c.created_at|date:"M j" }}</span>
+                {% with cover=c.listing.cover_image %}
+                  {% if cover %}
+                    <img
+                      src="{% if cover.thumbnail %}{{ cover.thumbnail.url }}{% else %}{{ cover.image.url }}{% endif %}"
+                      alt=""
+                      width="44"
+                      height="44"
+                      loading="lazy"
+                      class="h-11 w-11 rounded-lg border border-mist object-cover"
+                    >
+                  {% else %}
+                    <span aria-hidden="true"
+                          class="grid h-11 w-11 place-items-center rounded-lg border border-mist bg-mist">
+                      <svg class="h-5 w-5 text-mute/40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                        <rect x="3" y="3" width="18" height="18" rx="2"/>
+                        <circle cx="8.5" cy="8.5" r="1.5"/>
+                        <path d="m21 15-5-5L5 21"/>
+                      </svg>
+                    </span>
+                  {% endif %}
+                {% endwith %}
+              </span>
             </a>
           </li>
         {% endfor %}
