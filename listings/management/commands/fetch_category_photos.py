@@ -1,10 +1,15 @@
-"""Give each parent category the photograph shown on the category index.
+"""Give each category the photograph shown on the category pages.
 
-The index draws a real picture of the produce beside each parent row. The
+The category index draws a real picture of the produce beside every row, and
+the category page's sideways strip draws one per subcategory tile. The
 pictures come from the same place the demo listings get theirs: the lead image
 of the produce's Wikipedia article, which is a photograph of *that* subject,
 on Wikimedia Commons under a free licence, with its author, licence and file
 page recorded.
+
+A parent category names its article in ``ARTICLES``. A subcategory's article is
+looked up from its name, and the hit is accepted only when its title starts
+with that name, so a search for "pollard" cannot land on an unrelated page.
 
 The bytes go through whichever storage backend is configured, so a clone
 without Supabase keys writes to ``media/`` and a configured environment
@@ -16,6 +21,8 @@ Run it once after the taxonomy is seeded:
 
 A category that already has a photo is left alone unless ``--overwrite`` is
 passed, so a picture replaced by hand in the admin survives a re-run.
+``--parents-only`` keeps the scope of the first run, which photographed the 19
+parents and left the subcategories to their dot.
 """
 
 import json
@@ -27,23 +34,24 @@ from django.core.files.base import ContentFile
 from django.core.management.base import BaseCommand
 from PIL import Image, ImageOps
 
-from listings.demo_photos import subject_photo
+from listings.demo_photos import find_article, subject_photo
 from listings.models import Category
 
 CREDITS_PATH = (
     Path(__file__).resolve().parents[2] / "data" / "category_photo_credits.json"
 )
-# The tile renders at 48px; 256 keeps it crisp on a high-density screen and
-# still costs a few kilobytes.
+# The index tile renders at 48px and the strip tile at 92px; 256 keeps both
+# crisp on a high-density screen and still costs a few kilobytes.
 ICON_SIZE = 256
 ICON_QUALITY = 82
-# Commons answers a burst of requests with 429 and ``subject_photo`` reads that
-# as "no photo", so one request a second keeps a full run inside the limit.
-COMMONS_PAUSE = 1.0
+# Wikimedia answers a burst of requests with 429, so a full run leaves room
+# between categories; `demo_photos` also retries a refusal with backoff.
+# One and a half seconds kept a 271-category run under the limit.
+COMMONS_PAUSE = 1.5
 
-# The Wikipedia article whose lead photograph stands for the category. A
-# parent without an entry is reported and left without a photo, which the
-# index draws as a monogram.
+# The Wikipedia article whose lead photograph stands for the parent category.
+# A parent without an entry falls back to its own name, which is what the 19
+# seeded parents also resolve to.
 ARTICLES = {
     "vegetables": "Vegetable",
     "fruits": "Fruit",
@@ -82,6 +90,26 @@ def square_icon(data):
     return output.getvalue()
 
 
+def clean_name(name):
+    """Drop a trailing gloss in brackets: "Copra Meal (Sapal ng Niyog)".
+
+    The taxonomy carries the Filipino name in brackets for the reader. A
+    Wikipedia lookup must not, because no article is titled that way.
+    """
+
+    stripped = name.split("(", 1)[0].strip()
+    return stripped or name.strip()
+
+
+def article_for(category):
+    """The Wikipedia article that stands for ``category``, or ``""``."""
+
+    explicit = ARTICLES.get(category.slug)
+    if explicit:
+        return explicit
+    return find_article(clean_name(category.name))
+
+
 def load_credits():
     """The attribution already recorded for the seeded photographs."""
 
@@ -103,8 +131,7 @@ def save_credits(entries):
 
 class Command(BaseCommand):
     help = (
-        "Fetch a real photograph for each parent category from Wikimedia "
-        "Commons."
+        "Fetch a real photograph for each category from Wikimedia Commons."
     )
 
     def add_arguments(self, parser):
@@ -112,6 +139,11 @@ class Command(BaseCommand):
             "--overwrite",
             action="store_true",
             help="Replace a category that already has a photograph.",
+        )
+        parser.add_argument(
+            "--parents-only",
+            action="store_true",
+            help="Photograph the parent categories only, as the first run did.",
         )
         parser.add_argument(
             "--dry-run",
@@ -124,15 +156,18 @@ class Command(BaseCommand):
         fetched = skipped = 0
         missing = []
 
-        parents = Category.objects.filter(parent__isnull=True).order_by("name")
-        for category in parents:
+        categories = Category.objects.order_by("name")
+        if options["parents_only"]:
+            categories = categories.filter(parent__isnull=True)
+
+        for category in categories:
             if category.icon and not options["overwrite"]:
                 skipped += 1
                 continue
 
-            article = ARTICLES.get(category.slug)
+            article = article_for(category)
             if not article:
-                missing.append(f"{category.slug}: no article mapped")
+                missing.append(f"{category.slug}: no article for {category.name!r}")
                 continue
 
             time.sleep(COMMONS_PAUSE)
@@ -162,11 +197,17 @@ class Command(BaseCommand):
             if previous and previous != category.icon.name:
                 category.icon.storage.delete(previous)
 
-            credits[category.slug] = credit
+            # The object name is recorded too, so `restore_category_photos`
+            # can point another database at the same picture without a
+            # second download.
+            credits[category.slug] = {**credit, "stored": category.icon.name}
             fetched += 1
             self.stdout.write(
                 f"{category.slug}: {credit['file']} ({credit['licence']})"
             )
+            # A run over 250 categories must not lose the record it has
+            # collected so far if the network drops halfway.
+            save_credits(credits)
 
         if fetched:
             save_credits(credits)

@@ -1293,3 +1293,34 @@ class HtmxRedirectTests(TestCase):
         self.assertRedirects(
             response, f"{reverse('account_login')}?next={reverse('security_card')}"
         )
+
+
+@override_settings(STAFF_MFA_REQUIRED=False)
+class AdminCSPTests(TestCase):
+    """Unfold needs `unsafe-eval`; the public pages must still refuse it."""
+
+    def setUp(self):
+        self.admin = get_user_model().objects.create_superuser(
+            "csp-admin",
+            email="csp-admin@example.com",
+            password="temporary-pass-1",
+        )
+        self.client.force_login(self.admin)
+
+    def test_the_admin_page_allows_what_the_theme_needs(self):
+        response = self.client.get(reverse("admin:index"))
+
+        policy = response.headers["Content-Security-Policy"]
+
+        self.assertIn("script-src 'self' 'unsafe-eval' 'unsafe-inline'", policy)
+        self.assertIn("style-src 'self' 'unsafe-inline'", policy)
+        self.assertIn("report-uri /csp-report/", policy)
+
+    def test_a_public_page_keeps_the_strict_policy(self):
+        policy = self.client.get(reverse("account_login")).headers[
+            "Content-Security-Policy"
+        ]
+
+        self.assertNotIn("'unsafe-eval'", policy)
+        self.assertNotIn("'unsafe-inline'", policy)
+        self.assertIn("script-src 'self'", policy)

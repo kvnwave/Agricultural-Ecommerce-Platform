@@ -1,10 +1,11 @@
 from django.contrib import admin
+from unfold.admin import ModelAdmin
 
 from .models import PriceFlag, Report
 
 
 @admin.register(PriceFlag)
-class PriceFlagAdmin(admin.ModelAdmin):
+class PriceFlagAdmin(ModelAdmin):
     list_display = (
         "listing_title",
         "price",
@@ -20,7 +21,7 @@ class PriceFlagAdmin(admin.ModelAdmin):
 
 
 @admin.register(Report)
-class ReportAdmin(admin.ModelAdmin):
+class ReportAdmin(ModelAdmin):
     list_display = (
         "subject_label",
         "kind",

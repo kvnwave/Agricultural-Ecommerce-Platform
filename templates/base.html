@@ -98,8 +98,13 @@
           {% include 'partials/avatar.html' with avatar_user=user avatar_class='h-7 w-7' %}
         </button>
 
+        {% comment %}
+          Staff work happens in one place: the control panel at the admin path.
+          The marketplace's own staff pages are on their way out, so the header
+          never sends anyone to them.
+        {% endcomment %}
         {% if user|can:'moderate_listings' %}
-          <a href="{% url 'staff_monitor' %}" class="hidden text-sm text-ink/70 hover:text-ink sm:inline">{% translate "Staff" %}</a>
+          <a href="{% url 'admin:index' %}" class="hidden text-sm text-ink/70 hover:text-ink sm:inline">{% translate "Staff" %}</a>
         {% endif %}
 
       {% else %}

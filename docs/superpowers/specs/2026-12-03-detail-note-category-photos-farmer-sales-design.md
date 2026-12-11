@@ -114,8 +114,17 @@ Design:
   already has an icon unless `--overwrite` is passed, and reports the slugs it
   could not fetch. Nothing is fetched at page load.
 - **Credits.** `listings/data/category_photo_credits.json`, keyed by slug, with
-  author, licence and Commons file page — the convention already used by
-  `demo_photo_credits.json`. The command rewrites the entries it seeds.
+  author, licence, Commons file page — the convention already used by
+  `demo_photo_credits.json` — and the stored object name. The command rewrites
+  the entries it seeds.
+- **Restoring a database that lacks the rows.** The photograph name lives in
+  the database, so a deployment pointed at its own database shows the monogram
+  even when the objects are already in the bucket — which is what happened on
+  Render. `restore_category_photos` reads the recorded object name from the
+  credits file, checks that storage holds it, and fills an empty `icon`;
+  `--dry-run` reports first. It downloads nothing and skips a category that
+  already has a photograph. This is the command a new deployment runs after
+  `migrate`, instead of fetching 19 images from Commons a second time.
 - **Template.** A parent row renders `category.icon.url` when the field is set
   and falls back to the current monogram when it is not, so a category added
   before its photo exists still reads. The tile is
@@ -125,9 +134,14 @@ Design:
   No template tag and no view change.
 - **Admin.** `icon` joins `CategoryAdmin`'s fields, so staff can replace a
   photograph that does not read at 48px.
-- **Subcategories.** Each child link gets a 4px `bg-mute` dot before the
-  label; the "All <parent>" link keeps no marker. No monograms remain in the
-  child list.
+- **Subcategories.** A subcategory carries its own photograph too: the index's
+  child link draws a 24px round tile, and the category page's strip draws the
+  92px tile it already had. A child without a photograph keeps the 4px
+  `bg-mute` dot before the label, so the row still reads; the "All <parent>"
+  link keeps no marker. The article for a child is found from its name (the
+  Filipino gloss in brackets dropped) and accepted only when the title starts
+  with that name, which is why an odd name keeps the dot instead of a wrong
+  picture.
 
 ### 3. Farmer sales on the profile
 
@@ -194,6 +208,9 @@ Design:
   preview: `/listings/<id>/`, `/categories/` and `/accounts/?tab=sales`.
 - The same command run against a Supabase-configured environment is what
   populates the bucket; it is not part of the deploy.
+- `python manage.py restore_category_photos --dry-run` against the deployment's
+  database, then without `--dry-run`, restores rows left empty when the fetch
+  ran only against a local database.
 
 ## What is left to the builder
 

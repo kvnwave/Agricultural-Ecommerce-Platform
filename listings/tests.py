@@ -1,7 +1,9 @@
 import io
+import json
 import shutil
 import tempfile
 import time
+import urllib.error
 import uuid
 import warnings
 from datetime import timedelta
@@ -38,6 +40,9 @@ from pricing.services import snapshot
 
 from .category_data import iter_categories
 from .forms import ListingForm, SavedSearchForm
+from .demo_photos import title_matches
+from .management.commands import fetch_category_photos
+from .management.commands.fetch_category_photos import clean_name
 from .management.commands import import_public_markets as import_markets
 from .models import (
     Category,
@@ -4256,6 +4261,298 @@ class ListingLikeTests(TestCase):
         self.listing.delete()
 
         self.assertFalse(ListingLike.objects.exists())
+
+
+class CategoryPhotoLookupTests(TestCase):
+    """A subcategory name resolves only to an article that names it."""
+
+    def test_a_name_matches_its_article_and_a_glossed_title(self):
+        self.assertTrue(title_matches("Beeswax", "Beeswax"))
+        self.assertTrue(title_matches("balut", "Balut (food)"))
+        self.assertTrue(title_matches("Pork belly", "pork  belly"))
+
+    def test_a_longer_unrelated_title_is_refused(self):
+        self.assertFalse(title_matches("Sardine", "Sardine run"))
+        self.assertFalse(title_matches("Meat", "Meatball"))
+        self.assertFalse(title_matches("", "Balut"))
+
+    def test_clean_name_drops_the_filipino_gloss(self):
+        self.assertEqual(
+            clean_name("Copra Meal (Sapal ng Niyog)"), "Copra Meal"
+        )
+        self.assertEqual(clean_name("Honey"), "Honey")
+
+
+class WikimediaRetryTests(TestCase):
+    """A throttled request is retried, not read as a missing photograph."""
+
+    def test_a_429_is_retried_and_then_read(self):
+        from . import demo_photos
+
+        refused = urllib.error.HTTPError(
+            "https://en.wikipedia.org/w/api.php",
+            429,
+            "Too Many Requests",
+            {"Retry-After": "0"},
+            None,
+        )
+        answer = mock.MagicMock()
+        answer.__enter__.return_value = answer
+        answer.read.return_value = b'{"ok": true}'
+
+        with mock.patch.object(
+            demo_photos.urllib.request,
+            "urlopen",
+            side_effect=[refused, answer],
+        ) as opener, mock.patch.object(demo_photos.time, "sleep") as sleeper:
+            payload = demo_photos._get_json(
+                "https://en.wikipedia.org/w/api.php"
+            )
+
+        self.assertEqual(payload, {"ok": True})
+        self.assertEqual(opener.call_count, 2)
+        # One wait paces the next request, one waits out the refusal.
+        self.assertIn(mock.call(2.0), sleeper.call_args_list)
+
+    def test_two_requests_in_a_second_are_spaced_out(self):
+        from . import demo_photos
+
+        previous = demo_photos._last_request_at
+        self.addCleanup(setattr, demo_photos, "_last_request_at", previous)
+        demo_photos._last_request_at = 100.0
+
+        with mock.patch.object(
+            demo_photos.time, "monotonic", return_value=100.2
+        ), mock.patch.object(demo_photos.time, "sleep") as sleeper:
+            demo_photos._pace()
+
+        sleeper.assert_called_once()
+        self.assertAlmostEqual(sleeper.call_args[0][0], 0.8, places=1)
+
+    def test_a_request_after_a_second_waits_for_nothing(self):
+        from . import demo_photos
+
+        previous = demo_photos._last_request_at
+        self.addCleanup(setattr, demo_photos, "_last_request_at", previous)
+        demo_photos._last_request_at = 100.0
+
+        with mock.patch.object(
+            demo_photos.time, "monotonic", return_value=101.5
+        ), mock.patch.object(demo_photos.time, "sleep") as sleeper:
+            demo_photos._pace()
+
+        sleeper.assert_not_called()
+
+    def test_a_missing_page_is_not_retried(self):
+        from . import demo_photos
+
+        missing = urllib.error.HTTPError(
+            "https://en.wikipedia.org/w/api.php", 404, "Not Found", {}, None
+        )
+        with mock.patch.object(
+            demo_photos.urllib.request, "urlopen", side_effect=missing
+        ) as opener, mock.patch.object(demo_photos.time, "sleep"):
+            with self.assertRaises(urllib.error.HTTPError):
+                demo_photos._get_json("https://en.wikipedia.org/w/api.php")
+
+        self.assertEqual(opener.call_count, 1)
+
+
+class FetchCategoryPhotosScopeTests(TestCase):
+    """Subcategories get a photograph, and the credits record it."""
+
+    def setUp(self):
+        self.media_root = tempfile.mkdtemp()
+        self.media_override = override_settings(MEDIA_ROOT=self.media_root)
+        self.media_override.enable()
+        self.addCleanup(self.media_override.disable)
+        self.addCleanup(shutil.rmtree, self.media_root, ignore_errors=True)
+
+        credits_dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, credits_dir, ignore_errors=True)
+        self.credits_path = Path(credits_dir) / "category_photo_credits.json"
+
+        for target, value in (
+            ("CREDITS_PATH", self.credits_path),
+            ("COMMONS_PAUSE", 0),
+            (
+                "subject_photo",
+                lambda article: (
+                    image_bytes(),
+                    {
+                        "article": article,
+                        "file": f"{article}.jpg",
+                        "licence": "CC BY-SA 3.0",
+                        "author": "Test",
+                        "page": "https://commons.wikimedia.org/wiki/File:Test.jpg",
+                    },
+                ),
+            ),
+            ("find_article", lambda name: "Tomato"),
+        ):
+            patcher = mock.patch.object(fetch_category_photos, target, value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+        self.parent = Category.objects.get(slug="vegetables")
+        self.child = Category.objects.create(name="Scope Tomato", parent=self.parent)
+
+    def credits(self):
+        return json.loads(self.credits_path.read_text())
+
+    def test_a_subcategory_is_photographed_and_credited(self):
+        call_command(
+            "fetch_category_photos", stdout=StringIO(), stderr=StringIO()
+        )
+
+        self.parent.refresh_from_db()
+        self.child.refresh_from_db()
+        self.assertTrue(self.parent.icon)
+        self.assertTrue(self.child.icon)
+        self.assertEqual(self.credits()[self.child.slug]["stored"], self.child.icon.name)
+
+    def test_parents_only_leaves_a_subcategory_alone(self):
+        call_command(
+            "fetch_category_photos",
+            "--parents-only",
+            stdout=StringIO(),
+            stderr=StringIO(),
+        )
+
+        self.parent.refresh_from_db()
+        self.child.refresh_from_db()
+        self.assertTrue(self.parent.icon)
+        self.assertFalse(self.child.icon)
+
+    def test_the_index_draws_a_subcategory_photograph(self):
+        name = Path(self.media_root) / "categories/scope-tomato/photo.jpg"
+        name.parent.mkdir(parents=True, exist_ok=True)
+        name.write_bytes(image_bytes())
+        self.child.icon.name = "categories/scope-tomato/photo.jpg"
+        self.child.save(update_fields=["icon"])
+
+        response = self.client.get(reverse("category_index"))
+
+        self.assertContains(
+            response, 'src="/media/categories/scope-tomato/photo.jpg"'
+        )
+
+
+class RestoreCategoryPhotosCommandTests(TestCase):
+    """A database that never fetched the photographs can get them back."""
+
+    def setUp(self):
+        self.media_root = tempfile.mkdtemp()
+        self.media_override = override_settings(MEDIA_ROOT=self.media_root)
+        self.media_override.enable()
+        self.addCleanup(self.media_override.disable)
+        self.addCleanup(shutil.rmtree, self.media_root, ignore_errors=True)
+
+        credits_dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, credits_dir, ignore_errors=True)
+        self.credits_path = Path(credits_dir) / "category_photo_credits.json"
+        patcher = mock.patch.object(
+            fetch_category_photos, "CREDITS_PATH", self.credits_path
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+        self.category = Category.objects.create(name="Restore Produce")
+
+    def record(self, stored):
+        self.credits_path.write_text(
+            json.dumps(
+                {
+                    self.category.slug: {
+                        "file": "Restore.jpg",
+                        "licence": "CC BY-SA 3.0",
+                        "stored": stored,
+                    }
+                }
+            )
+        )
+
+    def store_file(self, name):
+        path = Path(self.media_root) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(image_bytes())
+        return name
+
+    def test_command_restores_the_recorded_object_name(self):
+        name = self.store_file(f"categories/{self.category.slug}/photo.jpg")
+        self.record(name)
+
+        output = StringIO()
+        call_command("restore_category_photos", stdout=output, stderr=StringIO())
+
+        self.category.refresh_from_db()
+        self.assertEqual(self.category.icon.name, name)
+        self.assertIn("1 restored", output.getvalue())
+
+    def test_dry_run_reports_without_writing(self):
+        name = self.store_file(f"categories/{self.category.slug}/photo.jpg")
+        self.record(name)
+
+        output = StringIO()
+        call_command("restore_category_photos", "--dry-run", stdout=output, stderr=StringIO())
+
+        self.category.refresh_from_db()
+        self.assertEqual(self.category.icon.name, "")
+        self.assertIn("would restore", output.getvalue())
+
+    def test_a_subcategory_is_restored_too(self):
+        child = Category.objects.create(name="Restore Child", parent=self.category)
+        name = self.store_file(f"categories/{child.slug}/photo.jpg")
+        self.credits_path.write_text(
+            json.dumps(
+                {
+                    child.slug: {
+                        "file": "Restore.jpg",
+                        "licence": "CC BY-SA 3.0",
+                        "stored": name,
+                    }
+                }
+            )
+        )
+
+        call_command(
+            "restore_category_photos", stdout=StringIO(), stderr=StringIO()
+        )
+
+        child.refresh_from_db()
+        self.assertEqual(child.icon.name, name)
+
+    def test_a_missing_object_is_reported_rather_than_stored(self):
+        self.record(f"categories/{self.category.slug}/gone.jpg")
+
+        stderr = StringIO()
+        call_command(
+            "restore_category_photos", stdout=StringIO(), stderr=stderr
+        )
+
+        self.category.refresh_from_db()
+        self.assertEqual(self.category.icon.name, "")
+        self.assertIn("is not in storage", stderr.getvalue())
+
+    def test_a_category_with_a_photograph_is_left_alone(self):
+        kept = self.store_file("categories/kept/kept.jpg")
+        self.category.icon.name = kept
+        self.category.save(update_fields=["icon"])
+        self.record("categories/other/other.jpg")
+
+        call_command("restore_category_photos", stdout=StringIO(), stderr=StringIO())
+
+        self.category.refresh_from_db()
+        self.assertEqual(self.category.icon.name, kept)
+
+    def test_the_category_index_draws_the_restored_photograph(self):
+        name = self.store_file(f"categories/{self.category.slug}/photo.jpg")
+        self.record(name)
+        call_command("restore_category_photos", stdout=StringIO(), stderr=StringIO())
+
+        response = self.client.get(reverse("category_index"))
+
+        self.assertContains(response, f'src="{settings.MEDIA_URL}{name}"')
 
 
 class DeleteDemoListingsCommandTests(TestCase):

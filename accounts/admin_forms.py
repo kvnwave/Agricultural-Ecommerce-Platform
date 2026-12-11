@@ -6,15 +6,21 @@ counted no failures there, which turned the admin login into an unlimited
 password-guessing oracle for staff accounts.
 """
 
-from django.contrib.admin.forms import AdminAuthenticationForm
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
+from unfold.forms import AuthenticationForm as UnfoldAuthenticationForm
 
 from . import lockout
 
 
-class MarketplaceAdminAuthenticationForm(AdminAuthenticationForm):
-    """Admin login with the same lockout message and counters as allauth."""
+class MarketplaceAdminAuthenticationForm(UnfoldAuthenticationForm):
+    """Admin login with the same lockout message and counters as allauth.
+
+    The base is the admin theme's form, not Django's directly: it adds the
+    widget classes the theme styles, without which the two boxes render with no
+    border and no background. It subclasses Django's
+    ``AdminAuthenticationForm``, so the staff-only check and the rest stand.
+    """
 
     def _staff_user(self, username):
         if not username:

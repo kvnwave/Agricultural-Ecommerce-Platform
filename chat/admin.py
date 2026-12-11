@@ -1,10 +1,11 @@
 from django.contrib import admin
+from unfold.admin import ModelAdmin
 
 from .models import ContactEvent, Conversation, Message, Offer
 
 
 @admin.register(Conversation)
-class ConversationAdmin(admin.ModelAdmin):
+class ConversationAdmin(ModelAdmin):
     list_display = ("listing_title", "buyer", "farmer", "last_message_at")
     list_select_related = ("buyer", "farmer")
     search_fields = ("listing_title", "buyer__email", "farmer__email")
@@ -24,7 +25,7 @@ class ConversationAdmin(admin.ModelAdmin):
 
 
 @admin.register(ContactEvent)
-class ContactEventAdmin(admin.ModelAdmin):
+class ContactEventAdmin(ModelAdmin):
     """The inquiry log: buyer, farmer, listing and when it was opened."""
 
     list_display = (
@@ -52,7 +53,7 @@ class ContactEventAdmin(admin.ModelAdmin):
 
 
 @admin.register(Offer)
-class OfferAdmin(admin.ModelAdmin):
+class OfferAdmin(ModelAdmin):
     """The read-only negotiation log, including each finalized price."""
 
     list_display = (
@@ -86,7 +87,7 @@ class OfferAdmin(admin.ModelAdmin):
 
 
 @admin.register(Message)
-class MessageAdmin(admin.ModelAdmin):
+class MessageAdmin(ModelAdmin):
     list_display = ("conversation", "sender", "created_at")
     list_select_related = ("conversation", "sender")
     search_fields = ("body", "sender__email")
